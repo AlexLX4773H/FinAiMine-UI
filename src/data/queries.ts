@@ -1,0 +1,59 @@
+import { QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import type { NewsQuery } from './contract';
+import { AuthError, NotFoundError } from './errors';
+import { dataSource } from './source';
+
+const STALE_TIME_MS = 5 * 60 * 1000;
+const MAX_RETRIES = 2;
+
+/** No retry when the answer won't change (signed out, unknown symbol); otherwise at most 2 retries. */
+export function shouldRetry(failureCount: number, error: unknown): boolean {
+  if (error instanceof AuthError || error instanceof NotFoundError) return false;
+  return failureCount < MAX_RETRIES;
+}
+
+export const queryDefaults = {
+  queries: { staleTime: STALE_TIME_MS, retry: shouldRetry },
+};
+
+export function createQueryClient(): QueryClient {
+  return new QueryClient({ defaultOptions: queryDefaults });
+}
+
+export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => dataSource.me() });
+
+export const useOverview = () => useQuery({ queryKey: ['overview'], queryFn: () => dataSource.overview() });
+
+export const useStocks = () => useQuery({ queryKey: ['stocks'], queryFn: () => dataSource.stocks() });
+
+export const useStock = (symbol: string) =>
+  useQuery({ queryKey: ['stock', symbol], queryFn: () => dataSource.stock(symbol) });
+
+export const useStockHistory = (symbol: string) =>
+  useQuery({ queryKey: ['stock', symbol, 'history'], queryFn: () => dataSource.stockHistory(symbol) });
+
+export const useNiftyHistory = () =>
+  useQuery({ queryKey: ['index', 'nifty50', 'history'], queryFn: () => dataSource.niftyHistory() });
+
+export const useFunds = () => useQuery({ queryKey: ['funds'], queryFn: () => dataSource.funds() });
+
+export const useFund = (code: string) =>
+  useQuery({ queryKey: ['fund', code], queryFn: () => dataSource.fund(code) });
+
+export const useFundNav = (code: string) =>
+  useQuery({ queryKey: ['fund', code, 'nav'], queryFn: () => dataSource.fundNav(code) });
+
+export const useNewsInfinite = (q: NewsQuery) =>
+  useInfiniteQuery({
+    queryKey: ['news', q],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => dataSource.news({ ...q, cursor: pageParam }),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  });
+
+export const useSearch = (q: string) =>
+  useQuery({
+    queryKey: ['search', q.trim()],
+    queryFn: () => dataSource.search(q.trim()),
+    enabled: q.trim() !== '',
+  });

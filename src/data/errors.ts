@@ -1,0 +1,46 @@
+// Errors the data layer throws. Nothing is swallowed: every failure reaches the UI as one of these.
+
+/** The user is not signed in (HTTP 401). */
+export class AuthError extends Error {
+  constructor(message = 'Login required') {
+    super(message);
+    this.name = 'AuthError';
+  }
+}
+
+/** The API is unreachable, answered 5xx or answered something unusable. */
+export class UnavailableError extends Error {
+  readonly status: number | null;
+  readonly cause: unknown;
+
+  constructor(message = "Can't reach FinAiMine right now.", status: number | null = null, cause?: unknown) {
+    super(message);
+    this.name = 'UnavailableError';
+    this.status = status;
+    this.cause = cause;
+  }
+}
+
+/** The API does not track the requested symbol or code (HTTP 404). */
+export class NotFoundError extends Error {
+  readonly detail: string;
+
+  constructor(detail: string) {
+    super(detail);
+    this.name = 'NotFoundError';
+    this.detail = detail;
+  }
+}
+
+/** A saved-state write lost a race (HTTP 409). Carries the stored state so the caller can merge and retry. */
+export class ConflictError<T = unknown> extends Error {
+  readonly value: T;
+  readonly version: number;
+
+  constructor(value: T, version: number) {
+    super('Saved state changed elsewhere');
+    this.name = 'ConflictError';
+    this.value = value;
+    this.version = version;
+  }
+}

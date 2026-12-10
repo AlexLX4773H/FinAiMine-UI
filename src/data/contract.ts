@@ -1,0 +1,391 @@
+// TypeScript mirror of docs/superpowers/specs/2026-12-10-platform-api-contract.md.
+// FinAiMine-AI mirrors the same contract in api/schemas.py. Change both together, contract file first.
+// Units: prices in rupees, `_pct` fields are percent numbers (1.24 = +1.24%), `_pts` are percentage points.
+// Missing is null. No numeric field is 0 because data is missing.
+
+/** 30 closes or NAVs, oldest first, one per session. */
+export type Spark = (number | null)[];
+
+export type SentimentLabel = 'bullish' | 'bearish' | 'neutral';
+
+export type Role = 'reader' | 'writer' | 'contributor' | 'admin';
+
+/** Present on every top-level response that describes warehouse data. */
+export interface Provenance {
+  /** Latest session or NAV date described, or null when there is no data. */
+  as_of: string | null;
+  /** Comma-separated table keys. "sample" for the sample source. */
+  source: string;
+}
+
+export interface Sentiment7d {
+  bullish: number;
+  bearish: number;
+  neutral: number;
+  avg: number | null;
+}
+
+export interface RowModel {
+  predicted_return_pct: number;
+  implied_close: number;
+  beats_baseline: boolean;
+}
+
+export interface StockRow {
+  symbol: string;
+  ticker: string;
+  name: string;
+  /** Session of `close`. */
+  date: string | null;
+  close: number | null;
+  change: number | null;
+  ret_1d_pct: number | null;
+  ret_1w_pct: number | null;
+  ret_1m_pct: number | null;
+  ret_1y_pct: number | null;
+  excess_1d_pts: number | null;
+  excess_1m_pts: number | null;
+  rsi_14: number | null;
+  delivery_pct: number | null;
+  delivery_avg_20_pct: number | null;
+  delivery_spike: boolean;
+  sentiment_7d: Sentiment7d;
+  model: RowModel | null;
+  pe: number | null;
+  market_cap: number | null;
+  /** Annualised. */
+  volatility_20d_pct: number | null;
+  /** 0..1, where close sits in the 52-week range. */
+  pos_52w: number | null;
+  above_sma_200: boolean | null;
+  spark_30: Spark;
+}
+
+export interface FundRow {
+  code: string;
+  name: string;
+  nav: number | null;
+  nav_date: string | null;
+  ret_1d_pct: number | null;
+  ret_1m_pct: number | null;
+  ret_6m_pct: number | null;
+  ret_1y_pct: number | null;
+  cagr_3y_pct: number | null;
+  spark_30: Spark;
+}
+
+export interface DayCounts {
+  date: string;
+  bullish: number;
+  bearish: number;
+  neutral: number;
+}
+
+export interface MostCovered {
+  symbol: string;
+  count: number;
+}
+
+// GET /api/me
+export interface Me {
+  username: string;
+  role: Role;
+}
+
+// GET /api/market/overview
+export interface IndexBar {
+  date: string;
+  close: number | null;
+}
+
+export interface NiftyOverview {
+  close: number | null;
+  change: number | null;
+  change_pct: number | null;
+  date: string | null;
+  bars_1y: IndexBar[];
+}
+
+export interface Breadth {
+  up: number;
+  down: number;
+  unchanged: number;
+  delivery_spikes: number;
+}
+
+export interface Movers {
+  gainers: StockRow[];
+  losers: StockRow[];
+  delivery_spikes: StockRow[];
+  most_news: StockRow[];
+}
+
+export interface MapTile {
+  symbol: string;
+  name: string;
+  market_cap: number | null;
+  ret_1d_pct: number | null;
+}
+
+export interface SessionCounts {
+  bullish: number;
+  bearish: number;
+  neutral: number;
+}
+
+export interface OverviewSentiment {
+  last_session: SessionCounts;
+  daily_14: DayCounts[];
+  /** Top 5, last session. */
+  most_covered: MostCovered[];
+}
+
+export interface TopEstimate {
+  symbol: string;
+  name: string;
+  predicted_return_pct: number;
+  implied_close: number;
+}
+
+export interface OverviewModel {
+  as_of_date: string | null;
+  rows_total: number;
+  rows_beating: number;
+  /** Median over latest rows. */
+  test_direction_accuracy_pct: number | null;
+  baseline_direction_accuracy_pct: number | null;
+  /** At most 5, only from rows with beats_baseline = true. Empty when rows_beating is 0. */
+  top_up: TopEstimate[];
+  top_down: TopEstimate[];
+}
+
+export interface MarketOverview extends Provenance {
+  nifty: NiftyOverview;
+  breadth: Breadth;
+  movers: Movers;
+  map: MapTile[];
+  sentiment: OverviewSentiment;
+  model: OverviewModel;
+}
+
+// GET /api/stocks
+export interface StocksResponse extends Provenance {
+  nifty_spark_30: Spark;
+  stocks: StockRow[];
+}
+
+// GET /api/stocks/{symbol}
+export interface StockQuote {
+  date: string | null;
+  close: number | null;
+  change: number | null;
+  change_pct: number | null;
+  excess_1d_pts: number | null;
+  prev_close: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  volume: number | null;
+  delivery_qty: number | null;
+  delivery_pct: number | null;
+  delivery_avg_20_pct: number | null;
+  delivery_spike: boolean;
+  week_52_high: number | null;
+  week_52_low: number | null;
+  pos_52w: number | null;
+}
+
+export interface StockTechnicals {
+  rsi_14: number | null;
+  macd: number | null;
+  macd_signal: number | null;
+  macd_hist: number | null;
+  sma_20: number | null;
+  sma_50: number | null;
+  sma_200: number | null;
+  atr_14: number | null;
+  volatility_20d_pct: number | null;
+}
+
+export interface StockModel {
+  as_of_date: string;
+  predicted_return_pct: number;
+  implied_close: number;
+  baseline_return_pct: number;
+  beats_baseline: boolean;
+  test_direction_accuracy_pct: number | null;
+  baseline_direction_accuracy_pct: number | null;
+  test_mae_return_pct: number | null;
+  baseline_mae_return_pct: number | null;
+  model_version: string;
+  horizon: string;
+  train_end_date: string | null;
+}
+
+export interface StockFundamentals {
+  period: string | null;
+  pe: number | null;
+  pb: number | null;
+  eps: number | null;
+  market_cap: number | null;
+  dividend_yield_pct: number | null;
+  profit_margin_pct: number | null;
+  debt_to_equity: number | null;
+  revenue: number | null;
+  net_income: number | null;
+}
+
+export type SentimentDay = DayCounts & { avg: number | null };
+
+export interface StockDetail extends Provenance {
+  symbol: string;
+  ticker: string;
+  name: string;
+  quote: StockQuote;
+  technicals: StockTechnicals;
+  model: StockModel | null;
+  fundamentals: StockFundamentals | null;
+  /** Last 7 dates with data, oldest first. */
+  sentiment_daily: SentimentDay[];
+}
+
+// GET /api/stocks/{symbol}/history
+export interface StockBar {
+  date: string;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  close: number | null;
+  volume: number | null;
+  delivery_pct: number | null;
+  delivery_spike: boolean;
+  avg_sentiment: number | null;
+  news_count: number | null;
+}
+
+export interface StockHistory extends Provenance {
+  symbol: string;
+  /** Oldest first, one per session. */
+  bars: StockBar[];
+}
+
+// GET /api/index/nifty50/history
+export interface IndexHistory extends Provenance {
+  bars: IndexBar[];
+}
+
+// GET /api/funds
+export interface FundsResponse extends Provenance {
+  funds: FundRow[];
+}
+
+// GET /api/funds/{code}
+export interface FundReturns {
+  ret_1m_pct: number | null;
+  ret_3m_pct: number | null;
+  ret_6m_pct: number | null;
+  ret_1y_pct: number | null;
+  cagr_3y_pct: number | null;
+  cagr_5y_pct: number | null;
+  since_start_pct: number | null;
+}
+
+export interface FundDetail extends Provenance {
+  fund: FundRow;
+  returns: FundReturns;
+  history_start: string | null;
+  history_points: number;
+}
+
+// GET /api/funds/{code}/nav
+export interface NavPoint {
+  date: string;
+  nav: number | null;
+}
+
+export interface FundNav extends Provenance {
+  code: string;
+  points: NavPoint[];
+}
+
+// GET /api/news
+export interface NewsItem {
+  /** sha1 of the article URL. */
+  id: string;
+  /** ISO 8601 with offset +05:30. */
+  published_at_ist: string;
+  source: string;
+  headline: string;
+  url: string;
+  /** At most 200 characters, ending on a word and an ellipsis. */
+  snippet: string;
+  /** Every tracked symbol linked to this URL. */
+  symbols: string[];
+  sentiment_label: SentimentLabel | null;
+  sentiment_compound: number | null;
+}
+
+export interface NewsSummary {
+  total: number;
+  bullish: number;
+  bearish: number;
+  neutral: number;
+  daily_14: DayCounts[];
+  most_covered: MostCovered[];
+  sources: string[];
+}
+
+export interface NewsResponse extends Provenance {
+  items: NewsItem[];
+  /** Opaque. Pass back as `cursor`. */
+  next_cursor: string | null;
+  summary: NewsSummary;
+}
+
+/** Query parameters of GET /api/news, in the contract's order. `cursor` is added by the source. */
+export interface NewsQuery {
+  symbols?: string[];
+  sentiment?: SentimentLabel;
+  source?: string;
+  from?: string;
+  to?: string;
+  /** 1 to 100, default 30. */
+  limit?: number;
+}
+
+/** Inclusive YYYY-MM-DD bounds. Omitted means all history. */
+export type DateRange = { from?: string; to?: string };
+
+// GET /api/search
+export type SearchKind = 'stock' | 'fund' | 'index';
+
+export interface SearchResult {
+  kind: SearchKind;
+  id: string;
+  name: string;
+  last: number | null;
+  ret_1d_pct: number | null;
+}
+
+export interface SearchResponse {
+  results: SearchResult[];
+}
+
+// GET and PUT /api/me/state/{key}
+export interface StateRecord {
+  key: string;
+  value: unknown | null;
+  /** 0 and a null value when nothing has been saved. */
+  version: number;
+}
+
+export interface StateWriteBody {
+  value: unknown;
+  /** The version the client last read. */
+  version: number;
+}
+
+export interface StateWriteOk {
+  key: string;
+  version: number;
+}

@@ -1,0 +1,309 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { NewsItem, StockRow } from '../contract';
+import { NotFoundError } from '../errors';
+import { createSampleSource } from './generate';
+import { SAMPLE_EDGE } from './universe';
+
+const source = createSampleSource();
+const ANCHOR = '2026-12-09';
+
+async function allNews(q: Parameters<typeof source.news>[0] = {}): Promise<NewsItem[]> {
+  const items: NewsItem[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await source.news({ ...q, limit: 100, cursor });
+    items.push(...page.items);
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor);
+  return items;
+}
+
+function rowOf(rows: StockRow[], symbol: string): StockRow {
+  const row = rows.find((r) => r.symbol === symbol);
+  if (!row) throw new Error(`no row for ${symbol}`);
+  return row;
+}
+
+describe('createSampleSource', () => {
+  it('is deterministic for a seed', async () => {
+    const a = await createSampleSource(7).stocks();
+    const b = await createSampleSource(7).stocks();
+    expect(a).toEqual(b);
+    expect(await createSampleSource(8).stocks()).not.toEqual(a);
+  });
+
+  it('never reads the clock', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2031-05-05T00:00:00Z'));
+      const later = await createSampleSource().overview();
+      vi.setSystemTime(new Date('2019-01-01T00:00:00Z'));
+      const earlier = await createSampleSource().overview();
+      expect(later).toEqual(earlier);
+      expect(later.as_of).toBe(ANCHOR);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('has 50 stocks and nifty spark of 30', async () => {
+    const res = await source.stocks();
+    expect(res.source).toBe('sample');
+    expect(res.as_of).toBe(ANCHOR);
+    expect(res.stocks).toHaveLength(50);
+    expect(res.nifty_spark_30).toHaveLength(30);
+    for (const row of res.stocks) expect(row.spark_30).toHaveLength(30);
+    const symbols = res.stocks.map((r) => r.symbol);
+    expect(new Set(symbols).size).toBe(50);
+    expect(symbols).toEqual([...symbols].sort());
+  });
+
+  it('includes the required edge cases', async () => {
+    const { stocks } = await source.stocks();
+
+    const noDelivery = rowOf(stocks, SAMPLE_EDGE.noDelivery);
+    expect(noDelivery.delivery_pct).toBeNull();
+    expect(noDelivery.delivery_avg_20_pct).toBeNull();
+    expect(noDelivery.delivery_spike).toBe(false);
+    // The null-close stock has no delivery for its empty latest session either.
+    expect(stocks.filter((r) => r.delivery_pct === null).map((r) => r.symbol).sort()).toEqual(
+      [SAMPLE_EDGE.noDelivery, SAMPLE_EDGE.nullClose].sort(),
+    );
+
+    const nullClose = rowOf(stocks, SAMPLE_EDGE.nullClose);
+    expect(nullClose.close).toBeNull();
+    expect(stocks.filter((r) => r.close === null).map((r) => r.symbol)).toEqual([SAMPLE_EDGE.nullClose]);
+
+    const { funds } = await source.funds();
+    expect(funds).toHaveLength(8);
+    const shortFund = await source.fund(SAMPLE_EDGE.shortFund);
+    expect(shortFund.history_points).toBeGreaterThan(0);
+    expect(shortFund.returns.cagr_3y_pct).toBeNull();
+    expect(shortFund.returns.cagr_5y_pct).toBeNull();
+    expect(shortFund.returns.since_start_pct).not.toBeNull();
+    const underThreeYears = [];
+    for (const f of funds) {
+      const detail = await source.fund(f.code);
+      if (detail.returns.cagr_3y_pct === null) underThreeYears.push(f.code);
+    }
+    expect(underThreeYears).toEqual([SAMPLE_EDGE.shortFund]);
+
+    expect(funds.find((f) => f.code === SAMPLE_EDGE.longNameFund)?.name).toHaveLength(70);
+    expect(funds.filter((f) => f.name.length === 70)).toHaveLength(1);
+
+    const shared = (await allNews()).filter((n) => n.url === SAMPLE_EDGE.sharedUrl);
+    expect(shared).toHaveLength(1);
+    expect(shared[0].symbols).toHaveLength(2);
+    const multi = (await allNews()).filter((n) => n.symbols.length > 1);
+    expect(multi.map((n) => n.url)).toEqual([SAMPLE_EDGE.sharedUrl]);
+  });
+
+  it('never uses 0 for missing', async () => {
+    const history = await source.stockHistory(SAMPLE_EDGE.noDelivery);
+    expect(history.bars.length).toBeGreaterThan(0);
+    for (const bar of history.bars) {
+      expect(bar.delivery_pct).toBeNull();
+      expect(bar.delivery_spike).toBe(false);
+    }
+    const detail = await source.stock(SAMPLE_EDGE.noDelivery);
+    expect(detail.quote.delivery_pct).toBeNull();
+    expect(detail.quote.delivery_qty).toBeNull();
+    expect(detail.quote.delivery_avg_20_pct).toBeNull();
+
+    const nullClose = await source.stock(SAMPLE_EDGE.nullClose);
+    expect(nullClose.quote.close).toBeNull();
+    expect(nullClose.quote.change).toBeNull();
+    expect(nullClose.technicals.rsi_14).toBeNull();
+    expect(nullClose.model).toBeNull();
+    const nullHistory = await source.stockHistory(SAMPLE_EDGE.nullClose);
+    expect(nullHistory.bars[nullHistory.bars.length - 1].close).toBeNull();
+    expect(nullHistory.bars[nullHistory.bars.length - 1].date).toBe(ANCHOR);
+
+    const { stocks } = await source.stocks();
+    for (const row of stocks) {
+      if (row.close === null) {
+        expect(row.ret_1d_pct).toBeNull();
+        expect(row.ret_1y_pct).toBeNull();
+        expect(row.pos_52w).toBeNull();
+      } else {
+        expect(row.delivery_pct === 0).toBe(false);
+      }
+    }
+  });
+
+  it('computes returns with the calendar-window rule from its own history', async () => {
+    const { stocks } = await source.stocks();
+    const row = rowOf(stocks, 'RELIANCE');
+    const { bars } = await source.stockHistory('RELIANCE');
+    const closeOnOrBefore = (date: string) => {
+      const bar = [...bars].reverse().find((b) => b.date <= date);
+      return bar?.close as number;
+    };
+    const last = bars[bars.length - 1];
+    expect(last.date).toBe(ANCHOR);
+    expect(row.close).toBe(last.close);
+    const pct = (a: number, b: number) => Math.round((a / b - 1) * 10000) / 100;
+    expect(row.ret_1d_pct).toBe(pct(last.close as number, bars[bars.length - 2].close as number));
+    expect(row.ret_1w_pct).toBe(pct(row.close as number, closeOnOrBefore('2026-12-02')));
+    expect(row.ret_1m_pct).toBe(pct(row.close as number, closeOnOrBefore('2026-11-09')));
+    expect(row.ret_1y_pct).toBe(pct(row.close as number, closeOnOrBefore('2025-12-09')));
+
+    const nifty = await source.niftyHistory();
+    const niftyOnOrBefore = (date: string) => [...nifty.bars].reverse().find((b) => b.date <= date)?.close as number;
+    const niftyLast = nifty.bars[nifty.bars.length - 1].close as number;
+    const niftyPrev = nifty.bars[nifty.bars.length - 2].close as number;
+    expect(row.excess_1d_pts).toBe(Math.round((row.ret_1d_pct! - pct(niftyLast, niftyPrev)) * 100) / 100);
+    expect(row.excess_1m_pts).toBe(
+      Math.round((row.ret_1m_pct! - pct(niftyLast, niftyOnOrBefore('2026-11-09'))) * 100) / 100,
+    );
+  });
+
+  it('uses Mon-Fri sessions and keeps spark, detail and history consistent', async () => {
+    const { stocks, nifty_spark_30 } = await source.stocks();
+    const { bars } = await source.stockHistory('INFY');
+    for (const bar of bars) {
+      const day = new Date(`${bar.date}T00:00:00Z`).getUTCDay();
+      expect(day).toBeGreaterThanOrEqual(1);
+      expect(day).toBeLessThanOrEqual(5);
+    }
+    expect(rowOf(stocks, 'INFY').spark_30).toEqual(bars.slice(-30).map((b) => b.close));
+    const nifty = await source.niftyHistory();
+    expect(nifty_spark_30).toEqual(nifty.bars.slice(-30).map((b) => b.close));
+
+    const detail = await source.stock('infy');
+    const row = rowOf(stocks, 'INFY');
+    expect(detail.symbol).toBe('INFY');
+    expect(detail.quote.close).toBe(row.close);
+    expect(detail.quote.pos_52w).toBe(row.pos_52w);
+    expect(detail.technicals.rsi_14).toBe(row.rsi_14);
+    const highs = bars.slice(-250).map((b) => b.high as number);
+    expect(detail.quote.week_52_high).toBeGreaterThanOrEqual(Math.max(...highs.slice(-200)));
+    expect(row.pos_52w).toBeGreaterThanOrEqual(0);
+    expect(row.pos_52w).toBeLessThanOrEqual(1);
+    expect(detail.sentiment_daily.length).toBeLessThanOrEqual(7);
+    expect(detail.sentiment_daily.map((d) => d.date)).toEqual([...detail.sentiment_daily.map((d) => d.date)].sort());
+  });
+
+  it('filters history by an inclusive date range', async () => {
+    const { bars } = await source.stockHistory('TCS', { from: '2026-11-02', to: '2026-11-06' });
+    expect(bars.map((b) => b.date)).toEqual(['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06']);
+    const nifty = await source.niftyHistory({ from: '2026-12-08' });
+    expect(nifty.bars.map((b) => b.date)).toEqual(['2026-12-08', '2026-12-09']);
+  });
+
+  it('throws NotFoundError for an unknown symbol or code', async () => {
+    const error = await source.stock('NOPE').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NotFoundError);
+    expect((error as NotFoundError).detail).toBe("FinAiMine doesn't track NOPE.");
+    await expect(source.fund('000000')).rejects.toBeInstanceOf(NotFoundError);
+    await expect(source.fundNav('000000')).rejects.toBeInstanceOf(NotFoundError);
+    await expect(source.stockHistory('NOPE')).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('obeys the overview contract', async () => {
+    const o = await source.overview();
+    const { stocks } = await source.stocks();
+    expect(o.as_of).toBe(ANCHOR);
+    expect(o.nifty.bars_1y.length).toBeGreaterThan(240);
+    expect(o.nifty.bars_1y.length).toBeLessThan(270);
+    expect(o.breadth.up + o.breadth.down + o.breadth.unchanged).toBe(50);
+    expect(o.breadth.delivery_spikes).toBe(stocks.filter((r) => r.delivery_spike).length);
+    expect(o.breadth.delivery_spikes).toBeGreaterThan(0);
+    expect(o.map).toHaveLength(50);
+    for (const list of [o.movers.gainers, o.movers.losers, o.movers.delivery_spikes, o.movers.most_news]) {
+      expect(list.length).toBeLessThanOrEqual(10);
+    }
+    const gains = o.movers.gainers.map((r) => r.ret_1d_pct as number);
+    expect(gains).toEqual([...gains].sort((a, b) => b - a));
+    const losses = o.movers.losers.map((r) => r.ret_1d_pct as number);
+    expect(losses).toEqual([...losses].sort((a, b) => a - b));
+    expect(o.movers.delivery_spikes.every((r) => r.delivery_spike)).toBe(true);
+    expect(o.sentiment.daily_14).toHaveLength(14);
+    expect(o.sentiment.daily_14[13].date).toBe(ANCHOR);
+    expect(o.sentiment.most_covered.length).toBeLessThanOrEqual(5);
+    expect(o.model.rows_beating).toBeLessThanOrEqual(o.model.rows_total);
+    expect(o.model.top_up.length).toBeLessThanOrEqual(5);
+    expect(o.model.top_up.every((t) => t.predicted_return_pct > 0)).toBe(true);
+    expect(o.model.top_down.every((t) => t.predicted_return_pct < 0)).toBe(true);
+    const beating = new Set(stocks.filter((r) => r.model?.beats_baseline).map((r) => r.symbol));
+    expect([...o.model.top_up, ...o.model.top_down].every((t) => beating.has(t.symbol))).toBe(true);
+  });
+
+  it('serves fund rows, detail and NAV history from one series', async () => {
+    const { funds, as_of } = await source.funds();
+    expect(as_of).toBe(ANCHOR);
+    expect(funds.map((f) => f.name)).toEqual([...funds.map((f) => f.name)].sort());
+    const fund = funds[0];
+    const nav = await source.fundNav(fund.code);
+    const detail = await source.fund(fund.code);
+    expect(nav.points[nav.points.length - 1].nav).toBe(fund.nav);
+    expect(detail.fund).toEqual(fund);
+    expect(detail.history_points).toBe(nav.points.length);
+    expect(detail.history_start).toBe(nav.points[0].date);
+    expect(fund.spark_30).toEqual(nav.points.slice(-30).map((p) => p.nav));
+    expect(detail.returns.cagr_5y_pct).not.toBeNull();
+    expect(detail.returns.ret_1y_pct).toBe(fund.ret_1y_pct);
+  });
+
+  it('pages news newest first with a stable cursor and a summary of the whole filtered set', async () => {
+    const first = await source.news({ limit: 5 });
+    expect(first.items).toHaveLength(5);
+    expect(first.next_cursor).not.toBeNull();
+    expect(first.summary.total).toBeGreaterThan(5);
+    const everything = await allNews();
+    expect(everything).toHaveLength(first.summary.total);
+    expect(new Set(everything.map((n) => n.id)).size).toBe(everything.length);
+    for (const n of everything) expect(n.id).toMatch(/^[0-9a-f]{40}$/);
+    // Independently computed sha1 of the shared URL.
+    expect(everything.find((n) => n.url === SAMPLE_EDGE.sharedUrl)?.id).toBe('8dcb468f61987eb553884820eedc698b259c4845');
+    for (let i = 1; i < everything.length; i++) {
+      const [a, b] = [everything[i - 1], everything[i]];
+      expect(a.published_at_ist >= b.published_at_ist).toBe(true);
+    }
+    expect(everything.every((n) => n.published_at_ist.endsWith('+05:30'))).toBe(true);
+    expect(everything.every((n) => n.snippet.length <= 200)).toBe(true);
+    expect(first.summary.bullish + first.summary.bearish + first.summary.neutral).toBeLessThanOrEqual(first.summary.total);
+    expect(first.summary.daily_14).toHaveLength(14);
+  });
+
+  it('filters news by symbols, sentiment, source and window', async () => {
+    const byStock = await allNews({ symbols: ['HDFCBANK'] });
+    expect(byStock.length).toBeGreaterThan(0);
+    expect(byStock.every((n) => n.symbols.includes('HDFCBANK'))).toBe(true);
+    expect(byStock.some((n) => n.url === SAMPLE_EDGE.sharedUrl)).toBe(true);
+
+    const bullish = await allNews({ sentiment: 'bullish' });
+    expect(bullish.length).toBeGreaterThan(0);
+    expect(bullish.every((n) => n.sentiment_label === 'bullish')).toBe(true);
+
+    const page = await source.news({ limit: 1 });
+    const outlet = page.items[0].source;
+    expect(page.summary.sources).toContain(outlet);
+    expect((await allNews({ source: outlet })).every((n) => n.source === outlet)).toBe(true);
+
+    const week = await allNews();
+    expect(week.every((n) => n.published_at_ist.slice(0, 10) >= '2026-12-03')).toBe(true);
+    const wider = await allNews({ from: '2026-11-01', to: ANCHOR });
+    expect(wider.length).toBeGreaterThan(week.length);
+    expect(wider.every((n) => n.published_at_ist.slice(0, 10) >= '2026-11-01')).toBe(true);
+  });
+
+  it('searches the index, stocks and funds in that order, at most 8 of each', async () => {
+    const nifty = await source.search('nif');
+    expect(nifty.results[0]).toMatchObject({ kind: 'index', id: 'nifty50', name: 'NIFTY 50' });
+    const rel = await source.search('  rel ');
+    expect(rel.results.some((r) => r.kind === 'stock' && r.id === 'RELIANCE')).toBe(true);
+    const bank = await source.search('bank');
+    expect(bank.results.filter((r) => r.kind === 'stock').length).toBeGreaterThan(1);
+    expect(bank.results.filter((r) => r.kind === 'stock').length).toBeLessThanOrEqual(8);
+    const kinds = bank.results.map((r) => r.kind);
+    expect(kinds).toEqual([...kinds].sort((a, b) => ['index', 'stock', 'fund'].indexOf(a) - ['index', 'stock', 'fund'].indexOf(b)));
+    expect((await source.search('   ')).results).toEqual([]);
+    const byCode = await source.search(SAMPLE_EDGE.longNameFund.slice(0, 4));
+    expect(byCode.results.some((r) => r.kind === 'fund' && r.id === SAMPLE_EDGE.longNameFund)).toBe(true);
+  });
+
+  it('returns a sample user', async () => {
+    expect((await source.me()).role).toBe('admin');
+  });
+});
