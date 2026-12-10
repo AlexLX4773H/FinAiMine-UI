@@ -42,4 +42,16 @@ describe('parseEnv', () => {
   it('rejects unknown prefs', () => {
     expect(() => parseEnv({ VITE_PREFS: 'cloud' })).toThrow('VITE_PREFS must be server or local');
   });
+
+  it('refuses dev auth in a production bundle with api data', () => {
+    expect(() => parseEnv({ PROD: true, VITE_AUTH_MODE: 'dev' })).toThrow(
+      "VITE_AUTH_MODE=dev can't be used in a production build",
+    );
+  });
+
+  it('allows dev auth in a production bundle with sample data', () => {
+    const env = parseEnv({ PROD: true, VITE_AUTH_MODE: 'dev', VITE_DATA_MODE: 'sample' });
+    expect(env.authMode).toBe('dev');
+    expect(env.dataMode).toBe('sample');
+  });
 });
