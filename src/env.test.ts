@@ -8,7 +8,7 @@ describe('parseEnv', () => {
     expect(env.authMode).toBe('session');
     expect(env.prefs).toBe('server');
     expect(env.apiUrl).toBe('http://localhost:8000');
-    expect(env.workspaceUrl).toBe('http://localhost:8000');
+    expect(env.workspaceUrl).toBe('http://localhost:8090');
   });
 
   it('sample mode defaults prefs to local', () => {
