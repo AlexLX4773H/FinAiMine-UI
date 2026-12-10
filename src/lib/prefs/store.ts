@@ -1,11 +1,16 @@
 import { AuthError, ConflictError, UnavailableError } from '../../data/errors';
 import { FIXED_KEYS, isDrawingsKey, isStateKey, SCHEMA_VERSION, type StateKey, type StateValue } from './schema';
 
+export interface PutOptions {
+  /** The put must outlive the page (a flush as the tab closes). Only the server store has a request to keep alive. */
+  keepalive?: boolean;
+}
+
 export interface PrefsStore {
   /** `version` 0 and `value` null mean nothing has been saved. */
   get<K extends StateKey>(key: K): Promise<{ value: StateValue<K> | null; version: number }>;
   /** Resolves with the new version. Throws `ConflictError` (the stored value and version) when `version` is stale. */
-  put<K extends StateKey>(key: K, value: StateValue<K>, version: number): Promise<number>;
+  put<K extends StateKey>(key: K, value: StateValue<K>, version: number, options?: PutOptions): Promise<number>;
 }
 
 export interface LocalStore extends PrefsStore {
@@ -101,15 +106,26 @@ export function listLocalMigrationKeys(username: string, storage: Storage = loca
 
 // ---- server ---------------------------------------------------------------------------------------------------
 
+const REQUEST_TIMEOUT_MS = 10_000;
+
 /** `/api/me/state/{key}`. 401 is `AuthError`, 409 is `ConflictError`; a network failure or anything else is `UnavailableError`. */
 export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch): PrefsStore {
   const root = apiUrl.replace(/\/+$/, '');
 
+  // A request that never answers would leave the key "loading" for good; after this it counts as unreachable.
   async function request(key: StateKey, init: RequestInit): Promise<Response> {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS);
     try {
-      return await fetchFn(`${root}/api/me/state/${encodeURIComponent(key)}`, { credentials: 'include', ...init });
+      return await fetchFn(`${root}/api/me/state/${encodeURIComponent(key)}`, {
+        credentials: 'include',
+        ...init,
+        signal: abort.signal,
+      });
     } catch (cause) {
       throw new UnavailableError(undefined, null, cause);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -140,10 +156,11 @@ export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch)
       return { value: (body.value ?? null) as StateValue<K> | null, version: versionOf(body, res.status) };
     },
 
-    async put<K extends StateKey>(key: K, value: StateValue<K>, version: number) {
+    async put<K extends StateKey>(key: K, value: StateValue<K>, version: number, options?: PutOptions) {
       // The backend only accepts a JSON content type on writes (its CSRF guard).
       const res = await request(key, {
         method: 'PUT',
+        ...(options?.keepalive ? { keepalive: true } : {}),
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ value, version }),
       });

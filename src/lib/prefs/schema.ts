@@ -103,6 +103,15 @@ export function isDrawingsKey(key: StateKey): key is DrawingsKey {
   return key.startsWith('drawings:');
 }
 
+/** In development the defaults are frozen, so an updater that mutates its argument fails loudly instead of corrupting them. */
+function guarded<T>(value: T): T {
+  if (import.meta.env.DEV && typeof value === 'object' && value !== null) {
+    Object.values(value).forEach(guarded);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 const DEFAULT_LAYOUT: ChartLayout = {
   type: 'candles',
   range: '6M',
@@ -129,7 +138,7 @@ const DEFAULT_SCREENER_COLUMNS = [
   'spark_30',
 ];
 
-export const DEFAULTS: { [K in FixedKey]: StateValue<K> } = {
+export const DEFAULTS: { [K in FixedKey]: StateValue<K> } = guarded({
   watchlist: { items: [] },
   layouts: { default: DEFAULT_LAYOUT, perSymbol: {}, named: [] },
   formulas: { items: [] },
@@ -140,9 +149,9 @@ export const DEFAULTS: { [K in FixedKey]: StateValue<K> } = {
     screenerColumns: DEFAULT_SCREENER_COLUMNS,
     recent: [],
   },
-};
+});
 
-const EMPTY_DRAWINGS: DrawingsState = { overlays: [] };
+const EMPTY_DRAWINGS: DrawingsState = guarded({ overlays: [] });
 
 /** What a key holds before anything is saved. The same object every time, so callers can compare it by identity. */
 export function defaultFor<K extends StateKey>(key: K): StateValue<K> {

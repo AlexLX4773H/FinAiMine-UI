@@ -1,12 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeStateServer, type FakeStateServer } from '../../test/fakeStateServer';
 import { PrefsProvider } from './PrefsProvider';
 import { createPrefsController } from './controller';
 import { DEFAULTS, type WatchlistState } from './schema';
 import { createLocalStore, createServerStore } from './store';
-import { PrefsContext, usePref } from './usePref';
+import { PrefsContext, usePref, usePrefsFlush } from './usePref';
 
 const me = vi.hoisted(() => ({ data: undefined as { username: string; role: string } | undefined }));
 vi.mock('../../data/queries', () => ({ useMe: () => ({ data: me.data }) }));
@@ -21,6 +21,22 @@ async function settle(ms = 0) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
+}
+
+/** Holds the first request that `match` accepts until the returned function is called. */
+function hold(server: FakeStateServer, match: (init: RequestInit) => boolean): () => void {
+  const original = server.fetchFn.getMockImplementation()!;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let used = false;
+  server.fetchFn.mockImplementation(async (input, init = {}) => {
+    if (!used && match(init)) {
+      used = true;
+      await gate;
+    }
+    return original(input, init);
+  });
+  return release;
 }
 
 function setup(server: FakeStateServer) {
@@ -306,6 +322,70 @@ describe('usePref', () => {
     expect(server.puts()).toHaveLength(1);
   });
 
+  it('flushAll sends the waiting value at once, with keepalive, and resolves when it has landed', async () => {
+    const server = createFakeStateServer();
+    server.seed('watchlist', watch('X'), 1);
+    const { wrapper } = setup(server);
+    const { result } = renderHook(() => ({ pref: usePref('watchlist'), flush: usePrefsFlush() }), { wrapper });
+    await settle();
+
+    act(() => result.current.pref[1](add('A')));
+    await act(async () => {
+      await result.current.flush(); // no timer advanced: it does not wait for the 500 ms
+    });
+    expect(server.stored('watchlist')).toEqual({ value: watch('X', 'A'), version: 2 });
+    expect(server.puts()[0].init.keepalive).toBe(true);
+    expect(result.current.pref[2]).toBe('ready');
+    await settle(1000);
+    expect(server.puts()).toHaveLength(1);
+  });
+
+  it('flushAll waits for a put in flight and sends what was queued behind it', async () => {
+    const server = createFakeStateServer();
+    server.seed('watchlist', watch('X'), 1);
+    const { wrapper } = setup(server);
+    const { result } = renderHook(() => ({ pref: usePref('watchlist'), flush: usePrefsFlush() }), { wrapper });
+    await settle();
+
+    const release = hold(server, (init) => init.method === 'PUT');
+    act(() => result.current.pref[1](add('A')));
+    await settle(500); // put 1 is out
+    act(() => result.current.pref[1](add('B')));
+
+    let done = false;
+    const flushed = result.current.flush().then(() => (done = true));
+    await settle(0);
+    expect(done).toBe(false);
+
+    release();
+    await act(async () => {
+      await flushed;
+    });
+    expect(server.stored('watchlist')).toEqual({ value: watch('X', 'A', 'B'), version: 3 });
+    expect(server.puts()[1].init.keepalive).toBe(true);
+    expect(result.current.pref[2]).toBe('ready');
+  });
+
+  it('reads again when a hook subscribes to a key whose first read failed, and only then', async () => {
+    const server = createFakeStateServer();
+    server.seed('watchlist', watch('X'), 2);
+    server.respondWith((r) => (r.method === 'GET' ? new Response('{}', { status: 503 }) : undefined));
+    const { wrapper } = setup(server);
+    const first = renderHook(() => usePref('watchlist'), { wrapper });
+    await settle();
+    expect(first.result.current[2]).toBe('error');
+    await settle(5000);
+    expect(server.gets()).toHaveLength(1); // no retry loop
+
+    server.respondWith(null);
+    first.unmount();
+    const second = renderHook(() => usePref('watchlist'), { wrapper });
+    await settle();
+    expect(server.gets()).toHaveLength(2);
+    expect(second.result.current[0]).toEqual(watch('X'));
+    expect(second.result.current[2]).toBe('ready');
+  });
+
   it('stays loading and ignores updates without a provider', async () => {
     const server = createFakeStateServer();
     const { result } = renderHook(() => usePref('prefs'));
@@ -401,5 +481,229 @@ describe('PrefsProvider', () => {
     expect(result.current[0]).toEqual(DEFAULTS.watchlist);
     expect(storage.getItem('finaimine:alex:watchlist')).not.toBeNull();
     storage.clear();
+  });
+  it('does not send one user\'s waiting change after the user switches, and shows the new user\'s state', async () => {
+    const storage = window.localStorage;
+    storage.clear();
+    const server = createFakeStateServer();
+    server.seed('watchlist', watch('B-OWN'), 3);
+    me.data = { username: 'ann', role: 'reader' };
+    const { result, rerender } = renderHook(() => usePref('watchlist'), {
+      wrapper: providerWrapper({ mode: 'server', storage, server }),
+    });
+    await settle();
+    act(() => result.current[1](add('ANN-ONLY')));
+    expect(result.current[2]).toBe('saving');
+
+    me.data = { username: 'bob', role: 'reader' };
+    rerender();
+    await settle(5000);
+
+    expect(server.puts()).toHaveLength(0);
+    expect(result.current[0]).toEqual(watch('B-OWN'));
+    expect(result.current[2]).toBe('ready');
+  });
+
+  it('ignores the answer to a put that was in flight when the user switched, and starts no retry', async () => {
+    const storage = window.localStorage;
+    storage.clear();
+    const server = createFakeStateServer();
+    server.seed('watchlist', watch('X'), 1);
+    me.data = { username: 'ann', role: 'reader' };
+    const { result, rerender } = renderHook(() => usePref('watchlist'), {
+      wrapper: providerWrapper({ mode: 'server', storage, server }),
+    });
+    await settle();
+
+    const release = hold(server, (init) => init.method === 'PUT');
+    act(() => result.current[1](add('ANN-1')));
+    await settle(500); // put 1 is out
+    act(() => result.current[1](add('ANN-2')));
+    await settle(500); // queued behind it
+    server.saveElsewhere('watchlist', watch('Z')); // so put 1 will come back as a 409
+
+    me.data = { username: 'bob', role: 'reader' };
+    rerender();
+    release();
+    await settle(5000);
+
+    expect(server.puts()).toHaveLength(1); // neither the queued update nor the 409 retry was sent
+    expect(server.stored('watchlist')).toEqual({ value: watch('Z'), version: 2 });
+    expect(result.current[0]).toEqual(watch('Z'));
+    expect(result.current[2]).toBe('ready');
+  });
+
+  it('keeps each local user\'s own values when the user switches in local mode', async () => {
+    const storage = window.localStorage;
+    storage.clear();
+    await createLocalStore('bob', storage).put('watchlist', watch('B-OWN'), 0);
+    me.data = { username: 'ann', role: 'reader' };
+    const { result, rerender } = renderHook(() => usePref('watchlist'), {
+      wrapper: providerWrapper({ mode: 'local', storage }),
+    });
+    await settle();
+    expect(result.current[0]).toEqual(DEFAULTS.watchlist);
+    act(() => result.current[1](add('ANN-ONLY')));
+
+    me.data = { username: 'bob', role: 'reader' };
+    rerender();
+    await settle(1000);
+
+    expect(result.current[0]).toEqual(watch('B-OWN'));
+    expect(storage.getItem('finaimine:ann:watchlist')).toBeNull();
+    expect(JSON.parse(storage.getItem('finaimine:bob:watchlist') ?? '{}').value).toEqual(watch('B-OWN'));
+    storage.clear();
+  });
+
+  it('a slow migration for the previous user does not stall the current one', async () => {
+    const storage = window.localStorage;
+    storage.clear();
+    await createLocalStore('ann', storage).put('watchlist', watch('ANN'), 0);
+    const server = createFakeStateServer();
+    server.seed('watchlist', watch('B-OWN'), 2);
+    const release = hold(server, () => true); // Ann's migration read
+
+    me.data = { username: 'ann', role: 'reader' };
+    const { result, rerender } = renderHook(() => usePref('watchlist'), {
+      wrapper: providerWrapper({ mode: 'server', storage, server }),
+    });
+    await settle();
+    expect(result.current[2]).toBe('loading');
+
+    me.data = { username: 'bob', role: 'reader' };
+    rerender();
+    await settle();
+    expect(result.current[2]).toBe('ready');
+    expect(result.current[0]).toEqual(watch('B-OWN'));
+
+    release(); // Ann's migration finishes now
+    await settle();
+    expect(result.current[2]).toBe('ready');
+    expect(result.current[0]).toEqual(watch('B-OWN'));
+    storage.clear();
+  });
+
+  it('migrates again at the next sign-in', async () => {
+    const storage = window.localStorage;
+    storage.clear();
+    const server = createFakeStateServer();
+    const local = createLocalStore('ann', storage);
+    await local.put('watchlist', watch('FIRST'), 0);
+    me.data = { username: 'ann', role: 'reader' };
+    const { rerender } = renderHook(() => usePref('watchlist'), {
+      wrapper: providerWrapper({ mode: 'server', storage, server }),
+    });
+    await settle();
+    expect(server.stored('watchlist').value).toEqual(watch('FIRST'));
+
+    me.data = undefined; // signed out
+    rerender();
+    await settle();
+    await local.put('drawings:TCS', { overlays: [1] }, 0);
+    me.data = { username: 'ann', role: 'reader' };
+    rerender();
+    await settle();
+
+    expect(server.stored('drawings:TCS')).toEqual({ value: { overlays: [1] }, version: 1 });
+    storage.clear();
+  });
+
+  it('flushes on pagehide and when the page is hidden, with keepalive, and stops listening on unmount', async () => {
+    const storage = window.localStorage;
+    storage.clear();
+    const server = createFakeStateServer();
+    server.seed('watchlist', watch('X'), 1);
+    me.data = { username: 'ann', role: 'reader' };
+    const { result, unmount } = renderHook(() => usePref('watchlist'), {
+      wrapper: providerWrapper({ mode: 'server', storage, server }),
+    });
+    await settle();
+
+    const visibility = (state: string) =>
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    try {
+      // Becoming visible is not an exit.
+      act(() => result.current[1](add('A')));
+      visibility('visible');
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(server.puts()).toHaveLength(0);
+
+      visibility('hidden');
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(server.puts()).toHaveLength(1);
+      expect(server.puts()[0].init.keepalive).toBe(true);
+      expect(server.puts()[0].body).toEqual({ value: watch('X', 'A'), version: 1 });
+
+      act(() => result.current[1](add('B')));
+      await act(async () => {
+        window.dispatchEvent(new Event('pagehide'));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(server.puts()).toHaveLength(2);
+      expect(server.puts()[1].init.keepalive).toBe(true);
+      expect(server.stored('watchlist').value).toEqual(watch('X', 'A', 'B'));
+
+      const removedFromWindow = vi.spyOn(window, 'removeEventListener');
+      const removedFromDocument = vi.spyOn(document, 'removeEventListener');
+      unmount();
+      expect(removedFromWindow).toHaveBeenCalledWith('pagehide', expect.any(Function));
+      expect(removedFromDocument).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState');
+      vi.restoreAllMocks();
+      storage.clear();
+    }
+  });
+
+  describe('under StrictMode', () => {
+    const strict = (props: Parameters<typeof providerWrapper>[0]) => {
+      const Inner = providerWrapper(props);
+      return ({ children }: { children: ReactNode }) => (
+        <StrictMode>
+          <Inner>{children}</Inner>
+        </StrictMode>
+      );
+    };
+
+    it('local mode still saves after the double effect', async () => {
+      const storage = window.localStorage;
+      storage.clear();
+      me.data = { username: 'ann', role: 'reader' };
+      const { result } = renderHook(() => usePref('watchlist'), { wrapper: strict({ mode: 'local', storage }) });
+      await settle();
+      expect(result.current[2]).toBe('ready');
+
+      act(() => result.current[1](add('TCS')));
+      await settle(500);
+      expect(JSON.parse(storage.getItem('finaimine:ann:watchlist') ?? '{}').value).toEqual(watch('TCS'));
+      expect(result.current[2]).toBe('ready');
+      storage.clear();
+    });
+
+    it('server mode migrates once, reads, and still saves after the double effect', async () => {
+      const storage = window.localStorage;
+      storage.clear();
+      await createLocalStore('ann', storage).put('watchlist', watch('TCS'), 0);
+      const server = createFakeStateServer();
+      me.data = { username: 'ann', role: 'reader' };
+      const { result } = renderHook(() => usePref('watchlist'), { wrapper: strict({ mode: 'server', storage, server }) });
+      await settle();
+
+      expect(result.current[0]).toEqual(watch('TCS'));
+      expect(result.current[2]).toBe('ready');
+      expect(server.puts()).toHaveLength(1); // the migration, not twice
+
+      act(() => result.current[1](add('INFY')));
+      await settle(500);
+      expect(server.stored('watchlist')).toEqual({ value: watch('TCS', 'INFY'), version: 2 });
+      expect(result.current[2]).toBe('ready');
+      storage.clear();
+    });
   });
 });

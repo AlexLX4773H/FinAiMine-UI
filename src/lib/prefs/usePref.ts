@@ -31,3 +31,12 @@ export function usePref<K extends StateKey>(key: K): [StateValue<K>, (fn: Update
 
   return [snapshot.value, update, snapshot.status];
 }
+
+/**
+ * Sends every saved change that is still waiting for its 500 ms pause, and resolves once the requests have finished.
+ * Await it before leaving the page on purpose, e.g. before sign-out.
+ */
+export function usePrefsFlush(): () => Promise<void> {
+  const controller = useContext(PrefsContext);
+  return useCallback(() => (controller ? controller.flushAll() : Promise.resolve()), [controller]);
+}

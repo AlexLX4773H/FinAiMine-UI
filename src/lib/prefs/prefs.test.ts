@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AuthError, ConflictError, UnavailableError } from '../../data/errors';
 import { createFakeStateServer } from '../../test/fakeStateServer';
 import { DEFAULTS, defaultFor, isStateKey, SCHEMA_VERSION, type StateKey, type WatchlistState } from './schema';
@@ -125,9 +125,9 @@ describe('server store', () => {
     expect(await store.get('watchlist')).toEqual({ value: watch('TCS'), version: 1 });
   });
 
-  it('re-applies the update after a 409', async () => {
-    // The server holds ["TCS"] at v2; this client last read v1 and adds INFY. Resolving that is the hook's job
-    // (see usePref.test.tsx); here the store must hand back what the hook needs: the stored value and version.
+  it('a 409 carries the stored value and version, so an update can be re-applied on top and put again', async () => {
+    // The server holds ["TCS"] at v2; this client last read v1 and adds INFY. The hook does the re-applying
+    // ("re-applies the update after a 409" in usePref.test.tsx); here the store must hand back what it needs.
     const server = createFakeStateServer();
     server.seed('watchlist', watch('TCS'), 2);
     const store = createServerStore(API, server.fetchFn);
@@ -159,6 +159,39 @@ describe('server store', () => {
     expect(isStateKey('drawings:lower')).toBe(false);
     expect(isStateKey('drawings:')).toBe(false);
     expect(isStateKey('other')).toBe(false);
+  });
+
+  it('sends keepalive only when asked', async () => {
+    const server = createFakeStateServer();
+    const store = createServerStore(API, server.fetchFn);
+    await store.put('watchlist', watch('TCS'), 0);
+    await store.put('watchlist', watch('TCS', 'INFY'), 1, { keepalive: true });
+    const [plain, kept] = server.puts();
+    expect(plain.init.keepalive).toBeUndefined();
+    expect(kept.init.keepalive).toBe(true);
+  });
+
+  it('treats a request that never answers as unavailable after 10 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const hang = vi.fn<typeof fetch>(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          }),
+      );
+      const outcome = createServerStore(API, hang)
+        .get('watchlist')
+        .catch((e: unknown) => e);
+      let settled = false;
+      void outcome.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBeInstanceOf(UnavailableError);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('maps statuses and network failures to the data layer errors', async () => {
@@ -284,7 +317,43 @@ describe('migrateLocalToServer', () => {
   });
 });
 
+describe('migration with a hung request', () => {
+  it('gives up on that key after the timeout and still migrates the next one', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const storage = new MemoryStorage();
+      const local = createLocalStore('alex', storage);
+      await local.put('watchlist', watch('TCS'), 0);
+      await local.put('drawings:M&M', { overlays: [] }, 0);
+      const server = createFakeStateServer();
+      const hanging: typeof fetch = (url, init) =>
+        String(url).endsWith('/watchlist')
+          ? new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+            })
+          : server.fetchFn(url, init);
+
+      const done = migrateLocalToServer(local, createServerStore(API, hanging), ['watchlist', 'drawings:M&M']);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await done;
+
+      expect(server.stored('drawings:M&M').version).toBe(1);
+      expect(storage.keys()).toEqual(['finaimine:alex:watchlist']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('defaults', () => {
+  it('are frozen in development, so a mutating updater fails loudly', () => {
+    expect(Object.isFrozen(DEFAULTS.watchlist)).toBe(true);
+    expect(Object.isFrozen(DEFAULTS.prefs.sidebar)).toBe(true);
+    expect(Object.isFrozen(DEFAULTS.layouts.default.indicators[0])).toBe(true);
+    expect(() => (defaultFor('drawings:TCS').overlays as unknown[]).push(1)).toThrow(TypeError);
+    expect(() => (DEFAULTS.watchlist.items as unknown[]).push(1)).toThrow(TypeError);
+  });
+
   it('has a default for every key, including drawings', () => {
     const keys: StateKey[] = ['watchlist', 'layouts', 'formulas', 'prefs', 'drawings:TCS'];
     for (const key of keys) expect(defaultFor(key)).toBeDefined();

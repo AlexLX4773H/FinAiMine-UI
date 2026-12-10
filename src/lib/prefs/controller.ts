@@ -29,15 +29,27 @@ interface Entry {
   busy: boolean;
   /** The debounce fired while busy; save again as soon as the request ends. */
   flushAfter: boolean;
+  /** That save is a page-exit flush, so it must outlive the page. */
+  keepaliveAfter: boolean;
+  /** The first read failed; the next subscribe tries it again. */
+  readFailed: boolean;
+  /** Resolved when nothing is in flight any more (`flushAll` waits on these). */
+  idleWaiters: (() => void)[];
 }
 
 export interface PrefsController {
   subscribe(key: StateKey, listener: () => void): () => void;
   snapshot<K extends StateKey>(key: K): PrefSnapshot<K>;
   update<K extends StateKey>(key: K, fn: Updater<K>): void;
-  /** Sends whatever is waiting for the debounce now (the page is going away). */
-  flushAll(): void;
-  /** Cancels waiting saves. Called when the signed-in user changes, so nothing is sent as the wrong user. */
+  /**
+   * Sends whatever is waiting for the debounce now, with `keepalive` so it survives the page going away, and resolves
+   * once nothing is in flight. Does nothing after `dispose`.
+   */
+  flushAll(): Promise<void>;
+  /**
+   * Retires the controller for good: waiting saves are dropped, no further request is started, and the results of
+   * requests already in flight are ignored. Called when the signed-in user changes, so nothing is sent as the wrong user.
+   */
   dispose(): void;
 }
 
@@ -49,6 +61,7 @@ const apply = (value: unknown, fn: AnyUpdater) => fn(value);
  */
 export function createPrefsController(store: PrefsStore, debounceMs = DEBOUNCE_MS): PrefsController {
   const entries = new Map<StateKey, Entry>();
+  let disposed = false;
 
   function entryFor(key: StateKey): Entry {
     let entry = entries.get(key);
@@ -65,6 +78,9 @@ export function createPrefsController(store: PrefsStore, debounceMs = DEBOUNCE_M
         started: false,
         busy: false,
         flushAfter: false,
+        keepaliveAfter: false,
+        readFailed: false,
+        idleWaiters: [],
       };
       entries.set(key, entry);
     }
@@ -82,54 +98,81 @@ export function createPrefsController(store: PrefsStore, debounceMs = DEBOUNCE_M
   const stored = (key: StateKey, value: unknown, version: number) => (value === null || version === 0 ? defaultFor(key) : value);
 
   function schedule(key: StateKey, entry: Entry): void {
+    if (disposed) return;
     if (entry.timer !== null) clearTimeout(entry.timer);
     entry.timer = setTimeout(() => {
       entry.timer = null;
-      if (entry.busy) entry.flushAfter = true;
-      else void flush(key, entry);
+      request(key, entry, false);
     }, debounceMs);
+  }
+
+  /** Saves now, or right after the request in flight. */
+  function request(key: StateKey, entry: Entry, keepalive: boolean): void {
+    if (entry.busy) {
+      entry.flushAfter = true;
+      entry.keepaliveAfter ||= keepalive;
+    } else {
+      void flush(key, entry, keepalive);
+    }
   }
 
   function finish(key: StateKey, entry: Entry): void {
     entry.busy = false;
-    if (entry.flushAfter && entry.pending.length > 0) {
-      entry.flushAfter = false;
-      void flush(key, entry);
+    const again = entry.flushAfter;
+    const keepalive = entry.keepaliveAfter;
+    entry.flushAfter = false;
+    entry.keepaliveAfter = false;
+    if (again && !disposed && entry.pending.length > 0) void flush(key, entry, keepalive);
+    if (!entry.busy) {
+      const waiters = entry.idleWaiters.splice(0);
+      waiters.forEach((resolve) => resolve());
     }
   }
 
   async function load(key: StateKey, entry: Entry): Promise<void> {
     entry.busy = true;
+    entry.readFailed = false;
     try {
       const result = await store.get(key);
-      entry.base = stored(key, result.value, result.version);
-      entry.version = result.version;
-      entry.current = entry.pending.reduce(apply, entry.base);
-      emit(entry, entry.pending.length > 0 ? 'saving' : 'ready');
+      if (!disposed) {
+        entry.base = stored(key, result.value, result.version);
+        entry.version = result.version;
+        entry.current = entry.pending.reduce(apply, entry.base);
+        emit(entry, entry.pending.length > 0 ? 'saving' : 'ready');
+      }
     } catch {
-      // Defaults stay; the next update puts at version 0 and a 409 brings in whatever the store holds.
-      emit(entry, 'error');
+      // Defaults stay. The next update puts at version 0 and a 409 brings in whatever the store holds,
+      // and the next subscribe reads again.
+      if (!disposed) {
+        entry.readFailed = true;
+        emit(entry, 'error');
+      }
     }
     finish(key, entry);
   }
 
   /** Puts the optimistic value. On a 409, re-applies every pending update on the stored value and puts once more. */
-  async function save(key: StateKey, entry: Entry): Promise<void> {
+  async function save(key: StateKey, entry: Entry, keepalive: boolean): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (disposed) return;
       const sent = entry.pending.length;
       const value = entry.current;
       try {
-        const version = await store.put(key, value as StateValue<StateKey>, entry.version);
+        const version = await store.put(key, value as StateValue<StateKey>, entry.version, keepalive ? { keepalive } : undefined);
+        if (disposed) return;
+        entry.readFailed = false;
         entry.base = value;
         entry.version = version;
         entry.pending = entry.pending.slice(sent);
         emit(entry, entry.pending.length > 0 ? 'saving' : 'ready');
         return;
       } catch (error) {
+        if (disposed) return;
         if (!(error instanceof ConflictError)) {
           emit(entry, 'error'); // the value stays; the next update retries with everything pending
           return;
         }
+        entry.readFailed = false;
         entry.base = stored(key, error.value, error.version);
         entry.version = error.version;
         if (attempt === 1) {
@@ -146,28 +189,33 @@ export function createPrefsController(store: PrefsStore, debounceMs = DEBOUNCE_M
     }
   }
 
-  async function flush(key: StateKey, entry: Entry): Promise<void> {
-    if (entry.busy || entry.pending.length === 0) return;
+  async function flush(key: StateKey, entry: Entry, keepalive: boolean): Promise<void> {
+    if (disposed || entry.busy || entry.pending.length === 0) return;
     entry.busy = true;
     emit(entry, 'saving');
     try {
-      await save(key, entry);
+      await save(key, entry, keepalive);
     } finally {
       finish(key, entry);
     }
   }
 
-  function start(key: StateKey, entry: Entry): void {
-    if (entry.started) return;
-    entry.started = true;
-    void load(key, entry);
+  /** Begins the first read; a subscribe (not an update) also retries a first read that failed. */
+  function start(key: StateKey, entry: Entry, retryFailedRead: boolean): void {
+    if (disposed) return;
+    if (!entry.started) {
+      entry.started = true;
+      void load(key, entry);
+    } else if (retryFailedRead && entry.readFailed && !entry.busy) {
+      void load(key, entry);
+    }
   }
 
   return {
     subscribe(key, listener) {
       const entry = entryFor(key);
       entry.listeners.add(listener);
-      start(key, entry);
+      start(key, entry, true);
       return () => {
         entry.listeners.delete(listener);
       };
@@ -178,8 +226,9 @@ export function createPrefsController(store: PrefsStore, debounceMs = DEBOUNCE_M
     },
 
     update<K extends StateKey>(key: K, fn: Updater<K>) {
+      if (disposed) return;
       const entry = entryFor(key);
-      start(key, entry);
+      start(key, entry, false);
       const updater = fn as AnyUpdater;
       entry.pending.push(updater);
       entry.current = updater(entry.current);
@@ -188,19 +237,25 @@ export function createPrefsController(store: PrefsStore, debounceMs = DEBOUNCE_M
     },
 
     flushAll() {
+      if (disposed) return Promise.resolve();
+      const settled: Promise<void>[] = [];
       for (const [key, entry] of entries) {
-        if (entry.timer === null) continue;
-        clearTimeout(entry.timer);
-        entry.timer = null;
-        if (entry.busy) entry.flushAfter = true;
-        else void flush(key, entry);
+        if (entry.timer !== null || entry.pending.length > 0) {
+          if (entry.timer !== null) clearTimeout(entry.timer);
+          entry.timer = null;
+          request(key, entry, true);
+        }
+        if (entry.busy) settled.push(new Promise<void>((resolve) => entry.idleWaiters.push(resolve)));
       }
+      return Promise.all(settled).then(() => undefined);
     },
 
     dispose() {
+      disposed = true;
       for (const entry of entries.values()) {
         if (entry.timer !== null) clearTimeout(entry.timer);
         entry.timer = null;
+        entry.flushAfter = false;
       }
     },
   };
