@@ -187,7 +187,10 @@ type TopEstimate = { symbol: string; name: string; predicted_return_pct: number;
 - **Grouping:** rows sharing a URL become one item.
 - **Labels:** the warehouse's labels (`silver_news.sentiment_label`: `Bullish`, `Bearish`, `Neutral`) are lowercased; anything else becomes `null`.
 - **Fundamentals units:** `silver_fundamentals.dividend_yield` and `profit_margin` are already percentages (e.g. `0.45`, `12.5`) and pass through unchanged as `_pct`.
-- **Summary:** describes the whole filtered set, not just the page.
+- **Summary:** describes the whole filtered set, not just the page, with two exceptions so the summary stays honest and usable:
+  - `daily_14` covers the 14 IST days ending at `to` and ignores the `from`/`to` window (every other filter applies), so days outside a 7-day window aren't shown as zero news.
+  - `sources` ignores the `source` filter (every other filter applies), so the source menu can still switch to another source.
+- **Search:** a missing or blank `q` gives `{ results: [] }`.
 
 ### `GET /api/search?q=`
 
