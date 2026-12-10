@@ -40,6 +40,9 @@ describe('inr', () => {
     expect(inr(123456.78)).toBe('₹1,23,456.78');
     expect(inr(12345678.9)).toBe('₹1,23,45,678.90');
   });
+  it('rounds half away from zero on the shortest decimal', () => {
+    expect(inr(1.005)).toBe('₹1.01');
+  });
   it('honours the dp argument', () => {
     expect(inr(2941.1, 0)).toBe('₹2,941');
     expect(inr(86.4312, 4)).toBe('₹86.4312');
@@ -72,6 +75,16 @@ describe('inrBig', () => {
   });
   it('promotes to crore when lakh rounding would read 100.0 L', () => {
     expect(inrBig(9999999)).toBe('₹1.00 Cr');
+    expect(inrBig(9995000)).toBe('₹1.00 Cr');
+  });
+  it('picks crore dp from the rounded figure at the 1000 Cr boundary', () => {
+    expect(inrBig(9999950000)).toBe('₹1,000 Cr');
+    expect(inrBig(9999999999)).toBe('₹1,000 Cr');
+    expect(inrBig(9999940000)).toBe('₹999.99 Cr');
+  });
+  it('shows the lakh form when rounding below one lakh would reach 1,00,000', () => {
+    expect(inrBig(99999.995)).toBe('₹1.0 L');
+    expect(inrBig(99999.994)).toBe('₹99,999.99');
   });
   it('falls back to inr below 1 lakh', () => {
     expect(inrBig(99999.5)).toBe('₹99,999.50');
@@ -80,6 +93,10 @@ describe('inrBig', () => {
   it('signs negatives with U+2212 before the rupee sign', () => {
     expect(inrBig(-426000000)).toBe(`${MINUS}₹42.60 Cr`);
     expect(inrBig(-4260000)).toBe(`${MINUS}₹42.6 L`);
+  });
+  it('signs a negative roll-over', () => {
+    expect(inrBig(-9999999)).toBe(`${MINUS}₹1.00 Cr`);
+    expect(inrBig(-99999.995)).toBe(`${MINUS}₹1.0 L`);
   });
 });
 
@@ -91,6 +108,16 @@ describe('shares', () => {
   });
   it('promotes to crore when lakh rounding would read 100.0 L', () => {
     expect(shares(9999999)).toBe('1.00 Cr');
+  });
+  it('shows the lakh form when rounding below one lakh would reach 1,00,000', () => {
+    expect(shares(99999.6)).toBe('1.0 L');
+    expect(shares(99999.4)).toBe('99,999');
+  });
+  it('signs negatives with U+2212', () => {
+    expect(shares(-12400000)).toBe(`${MINUS}1.24 Cr`);
+    expect(shares(-3850000)).toBe(`${MINUS}38.5 L`);
+    expect(shares(-9800)).toBe(`${MINUS}9,800`);
+    expect(shares(-9999999)).toBe(`${MINUS}1.00 Cr`);
   });
 });
 
@@ -135,6 +162,9 @@ describe('pct', () => {
     expect(pct(-0.004)).toBe('0.00%');
     expect(pct(0.005)).toBe('+0.01%');
     expect(pct(-0.006)).toBe(`${MINUS}0.01%`);
+  });
+  it('rounds half away from zero on the shortest decimal', () => {
+    expect(pct(0.125)).toBe('+0.13%');
   });
   it('groups large values', () => {
     expect(pct(12345.678)).toBe('+12,345.68%');
@@ -202,9 +232,18 @@ describe('sessionDate', () => {
     expect(sessionDate('')).toBe('\u2014');
     expect(sessionDate('not a date')).toBe('\u2014');
     expect(sessionDate('2026-02-30')).toBe('\u2014');
+    expect(sessionDate('12')).toBe('\u2014');
   });
-  it('shows an instant as its IST calendar day', () => {
-    expect(sessionDate('2026-12-09T18:35:00Z')).toBe('Thu 10 Dec 2026');
+  it('uses the date part of an ISO timestamp as written, with no zone shift', () => {
+    expect(sessionDate('2026-12-09T18:35:00Z')).toBe('Wed 9 Dec 2026');
+    expect(sessionDate('2026-12-09T23:30:00-05:00')).toBe('Wed 9 Dec 2026');
+    expect(sessionDate('2026-12-10T00:05:00+05:30')).toBe('Thu 10 Dec 2026');
+  });
+  it('rejects anything that is not strict ISO', () => {
+    for (const bad of ['12', '2026', '2026-12', '9 Dec 2026', 'Dec 9, 2026', '2026-12-09 ', ' 2026-12-09', '2026-12-09T18:42:00', '2026-12-09T18:42', '2026/12/09', '2026-13-01', '2026-12-09T25:00:00Z']) {
+      expect(sessionDate(bad)).toBe('\u2014');
+      expect(shortDate(bad)).toBe('\u2014');
+    }
   });
 });
 
@@ -217,6 +256,7 @@ describe('shortDate', () => {
     expect(shortDate(null)).toBe('\u2014');
     expect(shortDate(undefined)).toBe('\u2014');
     expect(shortDate('nope')).toBe('\u2014');
+    expect(shortDate('2026-12-09T18:35:00Z')).toBe('9 Dec');
   });
 });
 
@@ -225,6 +265,7 @@ describe('date-only strings do not shift with the machine time zone', () => {
     vi.unstubAllEnvs();
   });
 
+  // Switching TZ at runtime only works in Vitest's default `forks` pool; the offset test below guards that.
   it.each(['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'America/Los_Angeles', 'Asia/Kolkata', 'UTC'])(
     'holds under TZ=%s',
     (tz) => {
@@ -260,6 +301,21 @@ describe('newsTime', () => {
   });
   it('uses the fixed month table', () => {
     expect(newsTime('2026-09-03T05:00:00Z')).toBe('3 Sep, 10:30 IST');
+  });
+  it('accepts fractional seconds and minute-only times', () => {
+    expect(newsTime('2026-12-09T13:12:00.123Z')).toBe('9 Dec, 18:42 IST');
+    expect(newsTime('2026-12-09T13:12Z')).toBe('9 Dec, 18:42 IST');
+  });
+  it('needs an explicit offset or Z', () => {
+    expect(newsTime('2026-12-09T18:42:00')).toBe('\u2014');
+    expect(newsTime('2026-12-09T18:42')).toBe('\u2014');
+  });
+  it('rejects date-only and loose strings', () => {
+    expect(newsTime('2026-12-09')).toBe('\u2014');
+    expect(newsTime('12')).toBe('\u2014');
+    expect(newsTime('Dec 9 2026 18:42 UTC')).toBe('\u2014');
+    expect(newsTime('2026-12-09 18:42:00Z')).toBe('\u2014');
+    expect(newsTime('2026-13-09T18:42:00Z')).toBe('\u2014');
   });
   it('gives an em dash for missing or unparseable input', () => {
     expect(newsTime(null)).toBe('\u2014');

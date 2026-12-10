@@ -60,31 +60,45 @@ export function inr(v: number | null | undefined, dp = 2): string {
   return `${sign(s, false)}₹${s.text}`;
 }
 
-/** Scaled figure with a suffix, e.g. `42.6 L`. Returns null when the lakh figure would round up to 100 L. */
-function lakhOrCrore(abs: number): { text: string; suffix: 'Cr' | 'L' } | null {
-  if (abs >= CRORE) {
-    const cr = abs / CRORE;
-    return { text: grouped(cr >= BIG_CRORE_DP0_FROM ? 0 : 2).format(cr), suffix: 'Cr' };
-  }
-  if (abs >= LAKH) {
-    const lakh = grouped(1).format(abs / LAKH);
-    // 99.96 L rounds to "100.0 L"; hand it to the crore branch instead.
-    if (lakh === '100.0') return { text: grouped(2).format(abs / CRORE), suffix: 'Cr' };
-    return { text: lakh, suffix: 'L' };
-  }
-  return null;
+function plainNumber(grouped: string): number {
+  return Number(grouped.replace(/,/g, ''));
+}
+
+/** Crore text; 2 dp, or 0 dp once the rounded figure reaches 1000 Cr. */
+function croreText(cr: number): string {
+  const two = grouped(2).format(cr);
+  return plainNumber(two) >= BIG_CRORE_DP0_FROM ? grouped(0).format(cr) : two;
+}
+
+interface Scaled {
+  text: string;
+  suffix: 'Cr' | 'L';
+}
+
+/**
+ * Lakh/crore form of `abs`, or null when it is shown plain.
+ * Every threshold is judged on the rounded figure, so nothing prints as a
+ * boundary value in the wrong unit (`1,00,000`, `100.0 L`, `1,000.00 Cr`).
+ * `plainDp` is the dp the plain form would use below one lakh.
+ */
+function lakhOrCrore(abs: number, plainDp: number): Scaled | null {
+  if (abs >= CRORE) return { text: croreText(abs / CRORE), suffix: 'Cr' };
+  if (abs < LAKH && plainNumber(grouped(plainDp).format(abs)) < LAKH) return null;
+  const lakh = grouped(1).format(abs / LAKH);
+  if (lakh === '100.0') return { text: croreText(abs / CRORE), suffix: 'Cr' };
+  return { text: lakh, suffix: 'L' };
 }
 
 export function inrBig(v: number | null | undefined): string {
   if (isMissing(v)) return MISSING;
-  const scaled = lakhOrCrore(Math.abs(v));
+  const scaled = lakhOrCrore(Math.abs(v), 2);
   if (!scaled) return inr(v);
   return `${v < 0 ? MINUS : ''}₹${scaled.text} ${scaled.suffix}`;
 }
 
 export function shares(v: number | null | undefined): string {
   if (isMissing(v)) return MISSING;
-  const scaled = lakhOrCrore(Math.abs(v));
+  const scaled = lakhOrCrore(Math.abs(v), 0);
   if (!scaled) return num(v, 0);
   return `${v < 0 ? MINUS : ''}${scaled.text} ${scaled.suffix}`;
 }
@@ -119,7 +133,10 @@ export function direction(v: number | null | undefined, dp = 2): Direction {
 
 // ---- Dates -----------------------------------------------------------------
 
+// The contract: dates are "YYYY-MM-DD"; timestamps are ISO 8601 with "Z" or a +hh:mm offset.
+// Anything else is rejected rather than guessed at.
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 const istParts = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata',
@@ -139,10 +156,7 @@ interface Civil {
   minute: number;
 }
 
-function civilFromDateOnly(s: string): Civil | null {
-  const m = DATE_ONLY.exec(s);
-  if (!m) return null;
-  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+function civilFromParts(year: number, month: number, day: number): Civil | null {
   const probe = new Date(Date.UTC(year, month - 1, day));
   if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) {
     return null;
@@ -150,22 +164,24 @@ function civilFromDateOnly(s: string): Civil | null {
   return { year, month, day, hour: 0, minute: 0 };
 }
 
-function civilInIst(d: Date): Civil | null {
-  if (Number.isNaN(d.getTime())) return null;
+function civilInIst(d: Date): Civil {
   const parts = istParts.formatToParts(d);
   const get = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value);
   return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour'), minute: get('minute') };
 }
 
-/** A "YYYY-MM-DD" string is a calendar date; anything else is an instant shown in IST. */
-function toCivil(input: string | Date | null | undefined): Civil | null {
-  if (input == null || input === '') return null;
-  if (typeof input === 'string') {
-    const trimmed = input.trim();
-    if (DATE_ONLY.test(trimmed)) return civilFromDateOnly(trimmed);
-    return civilInIst(new Date(trimmed));
-  }
-  return civilInIst(input);
+/** A calendar date: "YYYY-MM-DD", or the date part as written in a strict ISO timestamp. */
+function toCalendarDate(input: string | null | undefined): Civil | null {
+  if (input == null) return null;
+  const m = DATE_ONLY.exec(input) ?? (Number.isNaN(Date.parse(input)) ? null : ISO_INSTANT.exec(input));
+  if (!m) return null;
+  return civilFromParts(Number(m[1]), Number(m[2]), Number(m[3]));
+}
+
+function toIstCivil(input: string | null | undefined): Civil | null {
+  if (input == null || !ISO_INSTANT.test(input)) return null;
+  const d = new Date(input);
+  return Number.isNaN(d.getTime()) ? null : civilInIst(d);
 }
 
 function weekdayOf(c: Civil): string {
@@ -176,22 +192,21 @@ function two(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-export function sessionDate(input: string | Date | null | undefined): string {
-  const c = toCivil(input);
+export function sessionDate(input: string | null | undefined): string {
+  const c = toCalendarDate(input);
   if (!c) return MISSING;
   return `${weekdayOf(c)} ${c.day} ${MONTHS[c.month - 1]} ${c.year}`;
 }
 
-export function shortDate(input: string | Date | null | undefined): string {
-  const c = toCivil(input);
+export function shortDate(input: string | null | undefined): string {
+  const c = toCalendarDate(input);
   if (!c) return MISSING;
   return `${c.day} ${MONTHS[c.month - 1]}`;
 }
 
-export function newsTime(input: string | Date | null | undefined): string {
-  if (input == null || input === '') return MISSING;
-  const d = typeof input === 'string' ? new Date(input.trim()) : input;
-  const c = civilInIst(d);
+/** Always IST, 24-hour. Needs a strict ISO timestamp with "Z" or an explicit offset. */
+export function newsTime(input: string | null | undefined): string {
+  const c = toIstCivil(input);
   if (!c) return MISSING;
   return `${c.day} ${MONTHS[c.month - 1]}, ${two(c.hour)}:${two(c.minute)} IST`;
 }
