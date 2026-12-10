@@ -288,6 +288,85 @@ describe('createSampleSource', () => {
     expect(wider.every((n) => n.published_at_ist.slice(0, 10) >= '2026-11-01')).toBe(true);
   });
 
+  it('finds the index only on "nifty"', async () => {
+    for (const q of ['nif', 'NIFTY', 'nifty 50', '  Nifty ']) {
+      const { results } = await source.search(q);
+      expect(results[0], q).toMatchObject({ kind: 'index', id: 'nifty50', name: 'NIFTY 50' });
+    }
+    for (const q of ['50', '5', 'index', 'n1']) {
+      const { results } = await source.search(q);
+      expect(
+        results.filter((r) => r.kind === 'index'),
+        q,
+      ).toEqual([]);
+    }
+  });
+
+  it('keeps the 14-day chart whole whatever the window or source filter', async () => {
+    const byDefault = await source.news({});
+    // The default window is 7 days (12-03 to 12-09). Days 8 to 14 back, 11-26 to 12-02, hold real counts.
+    const older = byDefault.summary.daily_14.slice(0, 7);
+    expect(older.map((d) => d.date)).toEqual([
+      '2026-11-26',
+      '2026-11-27',
+      '2026-11-28',
+      '2026-11-29',
+      '2026-11-30',
+      '2026-12-01',
+      '2026-12-02',
+    ]);
+    const olderTotal = older.reduce((t, d) => t + d.bullish + d.bearish + d.neutral, 0);
+    expect(olderTotal).toBeGreaterThan(0);
+    const wide = await allNews({ from: '2026-11-26' });
+    const labelled = (date: string) => wide.filter((n) => n.published_at_ist.startsWith(date) && n.sentiment_label).length;
+    for (const d of byDefault.summary.daily_14) expect(d.bullish + d.bearish + d.neutral).toBe(labelled(d.date));
+
+    // An explicit from/to does not change it either.
+    expect((await source.news({ from: ANCHOR })).summary.daily_14).toEqual(byDefault.summary.daily_14);
+    expect((await source.news({ from: '2026-11-01', to: '2026-12-02' })).summary.daily_14).toHaveLength(14);
+
+    // Other filters still apply, the source filter included.
+    const outlet = byDefault.items[0].source;
+    const bySource = await source.news({ source: outlet });
+    const expected = (await allNews({ from: '2026-11-26', source: outlet })).filter((n) => n.sentiment_label);
+    const total = bySource.summary.daily_14.reduce((t, d) => t + d.bullish + d.bearish + d.neutral, 0);
+    expect(total).toBe(expected.length);
+    const bank = await source.news({ symbols: ['HDFCBANK'] });
+    const bankTotal = bank.summary.daily_14.reduce((t, d) => t + d.bullish + d.bearish + d.neutral, 0);
+    expect(bankTotal).toBe((await allNews({ from: '2026-11-26', symbols: ['HDFCBANK'] })).filter((n) => n.sentiment_label).length);
+  });
+
+  it('lists every source in the window whatever the source filter', async () => {
+    const all = await source.news({});
+    expect(all.summary.sources.length).toBeGreaterThan(1);
+    const outlet = all.items[0].source;
+    const filtered = await source.news({ source: outlet });
+    expect(filtered.summary.sources).toEqual(all.summary.sources);
+    expect(filtered.summary.total).toBeLessThan(all.summary.total);
+    expect(filtered.items.every((n) => n.source === outlet)).toBe(true);
+
+    // The other filters still narrow it.
+    const bank = await source.news({ symbols: ['HDFCBANK'] });
+    const bankSources = [...new Set((await allNews({ symbols: ['HDFCBANK'] })).map((n) => n.source))].sort();
+    expect(bank.summary.sources).toEqual(bankSources);
+    expect((await source.news({ symbols: ['HDFCBANK'], source: bankSources[0] })).summary.sources).toEqual(bankSources);
+    // Outside the window the sources come from that window only.
+    expect((await source.news({ from: '2026-12-09' })).summary.sources.length).toBeGreaterThan(0);
+  });
+
+  it('writes news in neutral market wording, never attributing events to a company', async () => {
+    const headlines = (await allNews({ from: '2026-10-26' })).map((n) => n.headline);
+    expect(headlines.length).toBeGreaterThan(100);
+    const banned = /regulat|probe|fraud|default|lawsuit|notice|penalt|investigat|raid|scam|order|guidance|estimates|appoint|meeting|filing|margin/i;
+    for (const h of new Set(headlines)) expect(h, h).not.toMatch(banned);
+    const bearish = await allNews({ sentiment: 'bearish', from: '2026-10-26' });
+    expect(bearish.length).toBeGreaterThan(0);
+    for (const n of bearish) {
+      if (n.url === SAMPLE_EDGE.sharedUrl) continue;
+      expect(n.headline).toMatch(/slip|lower|eases|dips|drifts/);
+    }
+  });
+
   it('searches the index, stocks and funds in that order, at most 8 of each', async () => {
     const nifty = await source.search('nif');
     expect(nifty.results[0]).toMatchObject({ kind: 'index', id: 'nifty50', name: 'NIFTY 50' });

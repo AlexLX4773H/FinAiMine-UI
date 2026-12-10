@@ -30,6 +30,7 @@ function rangeQuery(range?: DateRange): string {
   ]);
 }
 
+/** The string `detail` of an error body, or null when the body has none (a proxy page, a wrong base URL). */
 async function readDetail(res: Response): Promise<string | null> {
   try {
     const body: unknown = await res.json();
@@ -51,7 +52,12 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
       throw new UnavailableError(undefined, null, cause);
     }
     if (res.status === 401) throw new AuthError();
-    if (res.status === 404) throw new NotFoundError((await readDetail(res)) ?? 'Not found');
+    if (res.status === 404) {
+      // Only the API's own 404 means "not tracked"; any other 404 is a routing problem.
+      const detail = await readDetail(res);
+      if (detail === null) throw new UnavailableError(undefined, 404);
+      throw new NotFoundError(detail);
+    }
     if (!res.ok) throw new UnavailableError(undefined, res.status);
     try {
       return (await res.json()) as T;
@@ -84,6 +90,6 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
           ['limit', q.limit],
         ])}`,
       ),
-    search: (q) => get(`/api/search${query([['q', q]])}`),
+    search: (q) => get(`/api/search${query([['q', q.trim() === '' ? undefined : q]])}`),
   };
 }

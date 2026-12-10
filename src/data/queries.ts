@@ -27,10 +27,10 @@ export const useOverview = () => useQuery({ queryKey: ['overview'], queryFn: () 
 export const useStocks = () => useQuery({ queryKey: ['stocks'], queryFn: () => dataSource.stocks() });
 
 export const useStock = (symbol: string) =>
-  useQuery({ queryKey: ['stock', symbol], queryFn: () => dataSource.stock(symbol) });
+  useQuery({ queryKey: ['stock', symbol.toUpperCase()], queryFn: () => dataSource.stock(symbol) });
 
 export const useStockHistory = (symbol: string) =>
-  useQuery({ queryKey: ['stock', symbol, 'history'], queryFn: () => dataSource.stockHistory(symbol) });
+  useQuery({ queryKey: ['stock', symbol.toUpperCase(), 'history'], queryFn: () => dataSource.stockHistory(symbol) });
 
 export const useNiftyHistory = () =>
   useQuery({ queryKey: ['index', 'nifty50', 'history'], queryFn: () => dataSource.niftyHistory() });

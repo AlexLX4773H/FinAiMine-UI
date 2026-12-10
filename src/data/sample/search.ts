@@ -11,7 +11,8 @@ export function search(world: World, raw: string): SearchResponse {
   const q = raw.trim().toLowerCase();
   if (q === '') return { results: [] };
   const results: SearchResult[] = [];
-  if (wordPrefix('NIFTY 50', q) || 'nifty50'.startsWith(q)) {
+  // The index matches on "nifty" only: "nif" and "nifty 50" find it, "50" and "5" do not.
+  if ('nifty'.startsWith(q) || q.startsWith('nifty')) {
     const closes = world.niftyBars.map((b) => b.close);
     results.push({
       kind: 'index',

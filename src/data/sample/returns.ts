@@ -32,14 +32,14 @@ export function windowReturn(dates: string[], vals: Series, w: Window): number |
   const end = vals[vals.length - 1];
   if (end === null || end === undefined) return null;
   const start = valueOnOrBefore(dates, vals, windowStart(dates[dates.length - 1], w));
-  return start === null ? null : r2((end / start - 1) * 100);
+  return start === null || start <= 0 ? null : r2((end / start - 1) * 100);
 }
 
 export function windowCagr(dates: string[], vals: Series, years: number): number | null {
   const end = vals[vals.length - 1];
   if (end === null || end === undefined) return null;
   const start = valueOnOrBefore(dates, vals, windowStart(dates[dates.length - 1], { months: years * 12 }));
-  return start === null ? null : r2(((end / start) ** (1 / years) - 1) * 100);
+  return start === null || start <= 0 ? null : r2(((end / start) ** (1 / years) - 1) * 100);
 }
 
 /** Return against the previous session. */

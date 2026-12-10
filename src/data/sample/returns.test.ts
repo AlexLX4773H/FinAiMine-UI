@@ -47,6 +47,11 @@ describe('windowReturn', () => {
     expect(windowReturn(['2023-02-27', '2023-02-28', '2024-02-29'], [10, 20, 30], { months: 12 })).toBe(50);
   });
 
+  it('is null when the start value is not positive', () => {
+    expect(windowReturn(['2026-12-02', '2026-12-09'], [0, 110], { days: 7 })).toBeNull();
+    expect(windowReturn(['2026-12-02', '2026-12-09'], [-5, 110], { days: 7 })).toBeNull();
+  });
+
   it('is null when the latest value is missing or the history is too short', () => {
     expect(windowReturn(dates, [100, 102, 104, 105, null], { days: 7 })).toBeNull();
     expect(windowReturn(['2026-12-09'], [110], { days: 7 })).toBeNull();
@@ -57,6 +62,10 @@ describe('windowReturn', () => {
 describe('windowCagr', () => {
   it('annualises over the window', () => {
     expect(windowCagr(['2024-12-09', '2026-12-09'], [100, 200], 2)).toBe(41.42);
+  });
+
+  it('is null when the start value is not positive', () => {
+    expect(windowCagr(['2024-12-09', '2026-12-09'], [0, 200], 2)).toBeNull();
   });
 
   it('is null when the history does not reach back N years', () => {

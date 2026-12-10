@@ -30,6 +30,16 @@ describe('createHttpSource', () => {
     expect((error as NotFoundError).detail).toBe(detail);
   });
 
+  it('maps a 404 without an API detail to UnavailableError', async () => {
+    const bodies = [json({}, 404), json({ detail: ['x'] }, 404), new Response('<html>Not Found</html>', { status: 404 })];
+    for (const body of bodies) {
+      const source = createHttpSource(BASE, stub(body));
+      const error = await source.stock('FOO').catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(UnavailableError);
+      expect((error as UnavailableError).status).toBe(404);
+    }
+  });
+
   it('maps network failure to UnavailableError', async () => {
     const source = createHttpSource(
       BASE,
@@ -90,6 +100,12 @@ describe('createHttpSource', () => {
     const fetchFn = stub(json({ bars: [] }));
     await createHttpSource(`${BASE}/`, fetchFn).stockHistory('M&M', { from: '2026-01-01' });
     expect(calledUrl(fetchFn)).toBe(`${BASE}/api/stocks/M%26M/history?from=2026-01-01`);
+  });
+
+  it('omits a blank search query', async () => {
+    const fetchFn = stub(json({ results: [] }));
+    await createHttpSource(BASE, fetchFn).search('   ');
+    expect(calledUrl(fetchFn)).toBe(`${BASE}/api/search`);
   });
 
   it('builds the remaining endpoint paths', async () => {

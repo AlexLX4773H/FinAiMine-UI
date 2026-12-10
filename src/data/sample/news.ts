@@ -11,25 +11,25 @@ export const NEWS_DAYS = 45;
 
 const HEADLINES: Record<SentimentLabel, readonly string[]> = {
   bullish: [
-    '{n} gains as brokerages raise targets',
-    '{n} rallies on upbeat quarterly outlook',
-    '{n} wins a large order, shares move higher',
-    '{n} sees strong demand in its latest business update',
-    '{n} climbs after margins beat estimates',
+    '{n} gains in a firm market',
+    '{n} rallies with the broader market',
+    '{n} advances as buyers return',
+    '{n} climbs on strong volumes',
+    '{n} ends higher in an upbeat session',
   ],
   bearish: [
-    '{n} slips as analysts cut earnings estimates',
-    '{n} falls on weaker demand commentary',
-    '{n} faces pressure after a regulatory notice',
-    '{n} dips as input costs weigh on margins',
-    '{n} declines after management flags a slow quarter',
+    '{n} shares slip with the sector',
+    '{n} trades lower as markets weaken',
+    '{n} eases as investors book profits',
+    '{n} dips in a broadly weak session',
+    '{n} drifts lower on soft volumes',
   ],
   neutral: [
-    '{n} holds steady ahead of its board meeting',
-    '{n} announces a schedule for its investor call',
-    '{n} reiterates guidance in a routine filing',
+    '{n} holds steady in a quiet session',
     '{n} trades flat as markets await cues',
-    '{n} appoints a new head for a business unit',
+    '{n} moves in a narrow range',
+    '{n} sees mixed trading through the day',
+    '{n} ends little changed',
   ],
 };
 
@@ -177,16 +177,15 @@ export function newsResponse(world: World, q: NewsQuery & { cursor?: string }): 
   const to = q.to ?? SAMPLE_AS_OF;
   const from = q.from ?? addDays(to, -6);
   const symbols = (q.symbols ?? []).map((s) => s.toUpperCase()).filter(Boolean);
-  const filtered = world.news.filter((a) => {
+  const inWindow = (a: NewsItem) => {
     const date = a.published_at_ist.slice(0, 10);
-    return (
-      date >= from &&
-      date <= to &&
-      (symbols.length === 0 || a.symbols.some((s) => symbols.includes(s))) &&
-      (!q.sentiment || a.sentiment_label === q.sentiment) &&
-      (!q.source || a.source === q.source)
-    );
-  });
+    return date >= from && date <= to;
+  };
+  const matchesTopic = (a: NewsItem) =>
+    (symbols.length === 0 || a.symbols.some((s) => symbols.includes(s))) &&
+    (!q.sentiment || a.sentiment_label === q.sentiment);
+  const matchesSource = (a: NewsItem) => !q.source || a.source === q.source;
+  const filtered = world.news.filter((a) => inWindow(a) && matchesTopic(a) && matchesSource(a));
   const limit = clamp(Math.floor(q.limit ?? 30), 1, 100);
   const start = cursorStart(filtered, q.cursor);
   const items = filtered.slice(start, start + limit);
@@ -201,9 +200,11 @@ export function newsResponse(world: World, q: NewsQuery & { cursor?: string }): 
       bullish: filtered.filter((a) => a.sentiment_label === 'bullish').length,
       bearish: filtered.filter((a) => a.sentiment_label === 'bearish').length,
       neutral: filtered.filter((a) => a.sentiment_label === 'neutral').length,
-      daily_14: dailyCounts(filtered, to, 14),
+      // The contract's two exceptions: the 14-day chart ignores the from/to window, and the source menu
+      // ignores the source filter, so neither shows a misleading gap.
+      daily_14: dailyCounts(world.news.filter((a) => matchesTopic(a) && matchesSource(a)), to, 14),
       most_covered: mostCovered(filtered, 5),
-      sources: [...new Set(filtered.map((a) => a.source))].sort(byText),
+      sources: [...new Set(world.news.filter((a) => inWindow(a) && matchesTopic(a)).map((a) => a.source))].sort(byText),
     },
   };
 }
