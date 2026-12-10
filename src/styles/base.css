@@ -1,0 +1,84 @@
+/* Base element styles. Needs tokens.css to be loaded first. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--platinum);
+  font-family: var(--font-sans);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+/* Focus: one ring on every control. */
+:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+
+/* Figures line up in columns. */
+.num,
+table,
+input[type='number'] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Browser surfaces themed from the palette. */
+::selection {
+  background: var(--gold);
+  color: var(--bg);
+}
+
+input,
+textarea {
+  caret-color: var(--gold-bright);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) var(--surface);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--surface);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-control);
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
