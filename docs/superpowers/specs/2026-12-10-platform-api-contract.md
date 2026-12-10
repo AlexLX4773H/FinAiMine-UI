@@ -16,7 +16,7 @@
   - Money amounts (`market_cap`, `revenue`, `net_income`) are in rupees, unscaled.
 - **Dates:** `YYYY-MM-DD` (NSE session or NAV date). News times are ISO 8601 with offset `+05:30`.
 - **Missing is `null`.** No numeric field is ever `0` because data is missing. A missing boolean is `null`, except `delivery_spike`, which is `false` when it can't be computed.
-- **Provenance:** every top-level response object has `as_of` (the latest session or NAV date it describes, or `null` when there is no data) and `source` (comma-separated table keys, e.g. `"gold_stock_features,gold_predictions"`).
+- **Provenance:** every top-level response that describes warehouse data has `as_of` (the latest session or NAV date it describes, or `null` when there is no data) and `source` (comma-separated table keys, e.g. `"gold_stock_features,gold_predictions"`). `/api/me`, `/api/search` and `/api/me/state/{key}` have exactly the shapes shown below, without them.
 - **No live fallback.** Data comes only from the warehouse; there is no yfinance or other fallback.
 - **Return windows are calendar-based**, the same for stocks, funds and the index. A return over a window compares the latest value with the last value **on or before** the same date one window earlier:
   - `1w` = 7 days, `1m` = 1 month, `3m`, `6m`, `1y` = 12 months, `3y`, `5y`.
