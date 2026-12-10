@@ -1,0 +1,184 @@
+import { AuthError, ConflictError, UnavailableError } from '../../data/errors';
+import { FIXED_KEYS, isDrawingsKey, isStateKey, SCHEMA_VERSION, type StateKey, type StateValue } from './schema';
+
+export interface PrefsStore {
+  /** `version` 0 and `value` null mean nothing has been saved. */
+  get<K extends StateKey>(key: K): Promise<{ value: StateValue<K> | null; version: number }>;
+  /** Resolves with the new version. Throws `ConflictError` (the stored value and version) when `version` is stale. */
+  put<K extends StateKey>(key: K, value: StateValue<K>, version: number): Promise<number>;
+}
+
+export interface LocalStore extends PrefsStore {
+  remove(key: StateKey): void;
+}
+
+// ---- local ----------------------------------------------------------------------------------------------------
+
+const localPrefix = (username: string) => `finaimine:${username}:`;
+
+interface Envelope {
+  schema: number;
+  version: number;
+  value: unknown;
+}
+
+function readEnvelope(raw: string | null): { value: unknown; version: number } {
+  const empty = { value: null, version: 0 };
+  if (raw === null) return empty;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return empty;
+    const envelope = parsed as Partial<Envelope>;
+    if (envelope.schema !== SCHEMA_VERSION) return empty;
+    if (typeof envelope.version !== 'number' || !Number.isInteger(envelope.version) || envelope.version < 0) return empty;
+    if (!('value' in envelope)) return empty;
+    return { value: envelope.value ?? null, version: envelope.version };
+  } catch {
+    return empty;
+  }
+}
+
+/** `localStorage` under `finaimine:<username>:<key>`. Anything unreadable reads as empty, and the next save overwrites it. */
+export function createLocalStore(username: string, storage: Storage = localStorage): LocalStore {
+  const storageKey = (key: StateKey) => `${localPrefix(username)}${key}`;
+
+  function read(key: StateKey): { value: unknown; version: number } {
+    try {
+      return readEnvelope(storage.getItem(storageKey(key)));
+    } catch {
+      return { value: null, version: 0 };
+    }
+  }
+
+  return {
+    async get<K extends StateKey>(key: K) {
+      const stored = read(key);
+      return { value: stored.value as StateValue<K> | null, version: stored.version };
+    },
+
+    async put<K extends StateKey>(key: K, value: StateValue<K>, version: number) {
+      const stored = read(key);
+      if (stored.version !== version) throw new ConflictError(stored.value, stored.version);
+      const next = stored.version + 1;
+      const envelope: Envelope = { schema: SCHEMA_VERSION, version: next, value };
+      try {
+        storage.setItem(storageKey(key), JSON.stringify(envelope));
+      } catch (cause) {
+        throw new UnavailableError("Can't save in this browser right now.", null, cause);
+      }
+      return next;
+    },
+
+    remove(key) {
+      try {
+        storage.removeItem(storageKey(key));
+      } catch {
+        // Nothing to clean up if the storage can't be written; the next sign-in tries again.
+      }
+    },
+  };
+}
+
+/**
+ * The keys to carry to the server for one user: the fixed keys, plus every `drawings:*` key this user has in
+ * local storage. Other users' keys, and anything that isn't a valid state key, are never listed.
+ */
+export function listLocalMigrationKeys(username: string, storage: Storage = localStorage): StateKey[] {
+  const prefix = localPrefix(username);
+  const drawings: StateKey[] = [];
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const name = storage.key(i);
+      if (name === null || !name.startsWith(prefix)) continue;
+      const key = name.slice(prefix.length);
+      if (isStateKey(key) && isDrawingsKey(key)) drawings.push(key);
+    }
+  } catch {
+    // Unreadable storage: migrate the fixed keys only (each read is guarded in the store).
+  }
+  return [...FIXED_KEYS, ...drawings];
+}
+
+// ---- server ---------------------------------------------------------------------------------------------------
+
+/** `/api/me/state/{key}`. 401 is `AuthError`, 409 is `ConflictError`; a network failure or anything else is `UnavailableError`. */
+export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch): PrefsStore {
+  const root = apiUrl.replace(/\/+$/, '');
+
+  async function request(key: StateKey, init: RequestInit): Promise<Response> {
+    try {
+      return await fetchFn(`${root}/api/me/state/${encodeURIComponent(key)}`, { credentials: 'include', ...init });
+    } catch (cause) {
+      throw new UnavailableError(undefined, null, cause);
+    }
+  }
+
+  async function readBody(res: Response): Promise<Record<string, unknown>> {
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch (cause) {
+      throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status, cause);
+    }
+    if (typeof body !== 'object' || body === null) {
+      throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
+    }
+    return body as Record<string, unknown>;
+  }
+
+  function versionOf(body: Record<string, unknown>, status: number): number {
+    if (typeof body.version !== 'number') throw new UnavailableError('FinAiMine sent an unreadable answer.', status);
+    return body.version;
+  }
+
+  return {
+    async get<K extends StateKey>(key: K) {
+      const res = await request(key, { headers: { Accept: 'application/json' } });
+      if (res.status === 401) throw new AuthError();
+      if (!res.ok) throw new UnavailableError(undefined, res.status);
+      const body = await readBody(res);
+      return { value: (body.value ?? null) as StateValue<K> | null, version: versionOf(body, res.status) };
+    },
+
+    async put<K extends StateKey>(key: K, value: StateValue<K>, version: number) {
+      // The backend only accepts a JSON content type on writes (its CSRF guard).
+      const res = await request(key, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ value, version }),
+      });
+      if (res.status === 401) throw new AuthError();
+      if (res.status === 409) {
+        const body = await readBody(res);
+        throw new ConflictError(body.value ?? null, versionOf(body, res.status));
+      }
+      if (!res.ok) throw new UnavailableError(undefined, res.status);
+      return versionOf(await readBody(res), res.status);
+    },
+  };
+}
+
+// ---- migration ------------------------------------------------------------------------------------------------
+
+/**
+ * Moves one user's local state to the server, once. Per key: upload when the server has nothing and local has a
+ * value, then remove the local key. When the server already has state it wins and the local copy is dropped, so
+ * it is never offered again. A failure that isn't "the server has state" stops the run and leaves local data as it was.
+ */
+export async function migrateLocalToServer(local: LocalStore, server: PrefsStore, keys: StateKey[]): Promise<void> {
+  for (const key of keys) {
+    const mine = await local.get(key);
+    if (mine.value !== null) {
+      const theirs = await server.get(key);
+      if (theirs.version === 0) {
+        try {
+          await server.put(key, mine.value, 0);
+        } catch (error) {
+          // Another browser saved first: the server has state now, so it wins.
+          if (!(error instanceof ConflictError)) throw error;
+        }
+      }
+    }
+    local.remove(key);
+  }
+}

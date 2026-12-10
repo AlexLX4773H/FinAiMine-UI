@@ -1,0 +1,150 @@
+// What a user saves, and what they get before they have saved anything. The server stores these as opaque JSON
+// (contract: `/api/me/state/{key}`), so these shapes are owned here.
+
+/** Bump when a stored shape changes incompatibly. A local envelope from any other schema reads as empty. */
+export const SCHEMA_VERSION = 1;
+
+/** Width bands (design §7.4): >=1440 wide, 1200-1439 desktop, 960-1199 compact, <960 mobile. */
+export type Band = 'wide' | 'desktop' | 'compact' | 'mobile';
+
+export type RangeKey = '1M' | '3M' | '6M' | 'YTD' | '1Y' | '3Y' | '5Y' | 'All';
+
+export type ChartType = 'candles' | 'line' | 'area';
+export type Interval = 'D' | 'W' | 'M';
+
+export interface IndicatorConfig {
+  id: string;
+  kind: string;
+  params: number[];
+  color: string | null;
+  width: 1 | 2;
+  visible: boolean;
+  pane: 'price' | 'own';
+}
+
+export interface ChartLayout {
+  type: ChartType;
+  range: RangeKey;
+  interval: Interval;
+  indicators: IndicatorConfig[];
+  compare: string[];
+  paneHeights: Record<string, number>;
+}
+
+export interface SavedFormula {
+  name: string;
+  expr: string;
+  plotIn: 'price' | 'own';
+  color: string;
+  width: 1 | 2;
+  style: 'line' | 'histogram';
+}
+
+export interface WatchItem {
+  kind: 'stock' | 'fund';
+  id: string;
+}
+
+/** The Nifty 50 is pinned in the UI and never stored here. */
+export interface WatchlistState {
+  items: WatchItem[];
+}
+
+export interface LayoutsState {
+  default: ChartLayout;
+  perSymbol: Record<string, ChartLayout>;
+  named: { name: string; layout: ChartLayout }[];
+}
+
+export interface FormulasState {
+  items: SavedFormula[];
+}
+
+export interface PrefsState {
+  sidebar: Record<Band, 'auto' | 'expanded' | 'rail'>;
+  dock: Record<Band, 'auto' | 'open' | 'closed'>;
+  explanations: boolean;
+  screenerColumns: string[];
+  recent: WatchItem[];
+}
+
+/** Drawing overlays are KLineChart's own objects; the chart module owns their shape. */
+export interface DrawingsState {
+  overlays: unknown[];
+}
+
+export type FixedKey = 'watchlist' | 'layouts' | 'formulas' | 'prefs';
+export type DrawingsKey = `drawings:${string}`;
+export type StateKey = FixedKey | DrawingsKey;
+
+interface FixedValues {
+  watchlist: WatchlistState;
+  layouts: LayoutsState;
+  formulas: FormulasState;
+  prefs: PrefsState;
+}
+
+export type StateValue<K extends StateKey> = K extends DrawingsKey
+  ? DrawingsState
+  : K extends FixedKey
+    ? FixedValues[K]
+    : never;
+
+export const FIXED_KEYS: readonly FixedKey[] = ['watchlist', 'layouts', 'formulas', 'prefs'];
+
+// The same pattern the server enforces (contract), so a key the server would answer 400 to is never sent.
+const KEY_PATTERN = /^(watchlist|layouts|formulas|prefs|drawings:[A-Z0-9&-]{1,20})$/;
+
+export function isStateKey(key: string): key is StateKey {
+  return KEY_PATTERN.test(key);
+}
+
+export function isDrawingsKey(key: StateKey): key is DrawingsKey {
+  return key.startsWith('drawings:');
+}
+
+const DEFAULT_LAYOUT: ChartLayout = {
+  type: 'candles',
+  range: '6M',
+  interval: 'D',
+  indicators: [
+    { id: 'delivery_pct', kind: 'delivery_pct', params: [], color: null, width: 1, visible: true, pane: 'own' },
+    { id: 'delivery_spikes', kind: 'delivery_spikes', params: [], color: null, width: 1, visible: true, pane: 'price' },
+  ],
+  compare: [],
+  paneHeights: {},
+};
+
+// Optional screener columns (1W, sentiment, model, P/E, market cap, volatility, 52-week) start hidden (design §8.2).
+const DEFAULT_SCREENER_COLUMNS = [
+  'symbol',
+  'name',
+  'close',
+  'ret_1d_pct',
+  'ret_1m_pct',
+  'ret_1y_pct',
+  'excess_1m_pts',
+  'rsi_14',
+  'delivery_pct',
+  'spark_30',
+];
+
+export const DEFAULTS: { [K in FixedKey]: StateValue<K> } = {
+  watchlist: { items: [] },
+  layouts: { default: DEFAULT_LAYOUT, perSymbol: {}, named: [] },
+  formulas: { items: [] },
+  prefs: {
+    sidebar: { wide: 'auto', desktop: 'auto', compact: 'auto', mobile: 'auto' },
+    dock: { wide: 'auto', desktop: 'auto', compact: 'auto', mobile: 'auto' },
+    explanations: true,
+    screenerColumns: DEFAULT_SCREENER_COLUMNS,
+    recent: [],
+  },
+};
+
+const EMPTY_DRAWINGS: DrawingsState = { overlays: [] };
+
+/** What a key holds before anything is saved. The same object every time, so callers can compare it by identity. */
+export function defaultFor<K extends StateKey>(key: K): StateValue<K> {
+  return (isDrawingsKey(key) ? EMPTY_DRAWINGS : DEFAULTS[key as FixedKey]) as StateValue<K>;
+}
