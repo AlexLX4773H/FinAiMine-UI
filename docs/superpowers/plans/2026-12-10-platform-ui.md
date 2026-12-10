@@ -149,7 +149,7 @@ Read all three before any task. Section numbers below (§) refer to the design.
   | `pct(v)` | `+1.24%`, `−0.81%` (U+2212), `0.00%` |
   | `pts(v)` | `+0.82 pts` |
   | `num(v, dp)` | en-IN grouping |
-  | `sessionDate("2026-12-09")` | `Tue 9 Dec 2026` |
+  | `sessionDate("2026-12-09")` | `Wed 9 Dec 2026` |
   | `shortDate(…)` | `9 Dec` |
   | `newsTime("2026-12-09T18:42:00+05:30")` | `9 Dec, 18:42 IST` (always IST) |
   | `direction(v)` | `"up" \| "down" \| "flat" \| "none"` |
@@ -328,7 +328,7 @@ Read all three before any task. Section numbers below (§) refer to the design.
 **Steps**
 
 - [ ] **Step 1: Write failing tests:**
-  - `freshness.test.ts`: as of Tue 2026-12-09, today Wed 2026-12-10 is not stale; Thu 2026-12-11 is stale; Mon 2026-12-15 with as-of Fri 2026-12-12 is not stale.
+  - `freshness.test.ts`: as of Wed 2026-12-09, today Thu 2026-12-10 is not stale; Fri 2026-12-11 is stale; as of Fri 2026-12-11, today Mon 2026-12-14 is not stale (the weekend is skipped).
   - Component tests (Testing Library):
     - `shows sign-in on AuthError` (with the fixed copy);
     - `sign-in links to the workspace login with next`;
@@ -438,7 +438,7 @@ Read all three before any task. Section numbers below (§) refer to the design.
 
 **Interfaces:**
 - Consumes: `useSearch`, `useWatchlist`, `usePref("prefs").recent`.
-- Produces: `openPalette(mode?: "go" | "add")`, exported from a small context.
+- Produces: `openPalette(mode?: "go" | "add")`, exported from a small context, and `useRecordRecent(kind: "stock" | "fund", id: string)`, which moves the item to the front of `prefs.recent` (max 5, no duplicates). Tasks 20 and 21 call it when their page mounts.
 - **Behaviour (§7.5):**
   - Groups: *Index*, *Stocks*, *Funds*, *Pages*.
   - `Enter` opens; `Ctrl Enter` toggles the watchlist.
@@ -456,6 +456,7 @@ Read all three before any task. Section numbers below (§) refer to the design.
   - `empty query shows recent`
   - `no match copy includes counts`
   - `+ Add opens the palette in add mode and Enter adds instead of navigating`
+  - `useRecordRecent keeps 5 unique items, newest first`
 - [ ] **Step 2: Run them and see them fail. Implement with `cmdk`. Run.** Expect PASS.
 - [ ] **Step 3: Commit.** `feat(ui): command palette for stocks, funds and pages`
 
@@ -529,7 +530,7 @@ Read all three before any task. Section numbers below (§) refer to the design.
 - **Semantics** (§9.3):
   - **Windows:** `n` must be an integer literal from 1 to 500. A window with any null, or fewer than `n` values, gives null.
   - **`ema`:** α = 2/(n+1), seeded with the SMA of the first `n` values. After a null input it outputs null and re-seeds after the gap.
-  - **`rsi`:** Wilder's average (α = 1/n, warm-up `n`), matching the Data repo's `transform_gold.py`.
+  - **`rsi`:** exactly the Data repo's `etl/transform_gold.py`: gains and losses from the bar-to-bar change, each smoothed with `ewm(alpha=1/n, adjust=False, min_periods=n)` (seeded from the first change, not an SMA). After a null input it outputs null and re-seeds after the gap. Compute the test's reference array with `../FinAiMine-Data/.venv` pandas and that code.
   - **`stdev`:** the sample (n−1).
   - **`atr(n)`:** the SMA of the true range.
   - **`change` / `pct_change` / `ref`:** look back `n` bars.
@@ -586,6 +587,7 @@ Read all three before any task. Section numbers below (§) refer to the design.
     - `setDrawingsLocked(b: boolean): void`, `setDrawingsVisible(b: boolean): void`, `setMagnet(b: boolean): void`
     - `onCrosshair(cb: (p: { date: string; values: Record<string, number | null> } | null) => void): () => void`
     - `onDrawingsChange(cb: () => void): () => void`
+    - `onVisibleRange(cb: (r: { from: string; to: string }) => void): () => void` (Tasks 20 and 21 use it for the *vs Nifty 50* card, the worst fall and *View as table*)
     - `moveCrosshair(delta: number): void`, `zoom(step: number): void`, `scrollToEnd(): void`, `resize(): void`, `destroy(): void`
   - `theme.ts: chartStyles(): unknown`. It builds the KLineChart styles from the CSS tokens:
     - hollow up-candles (`--up` outline) and filled `--down`;
@@ -686,6 +688,7 @@ Read all three before any task. Section numbers below (§) refer to the design.
   - Below the tools: magnet, lock, hide, remove-all with an inline confirm.
   - The selected drawing shows gold handles and a floating style bar (series palette, width, style, delete).
   - The column is hidden below 600px, with the fixed copy in the overflow menu.
+  - **Undo:** drawing changes join the same undo timeline as layout changes (extend Task 15's `useUndoableLayout` to hold drawing snapshots from `getDrawings()`, still 50 steps), so `Ctrl Z` undoes the most recent change of either kind.
 
 **Steps**
 
@@ -694,6 +697,7 @@ Read all three before any task. Section numbers below (§) refer to the design.
   - `Alt T starts trend line from chart focus`
   - `Esc returns to cursor`
   - `drawings saved per symbol key`
+  - `undo after drawing restores the previous drawings, then the previous layout change`
 - [ ] **Step 2: Run them and see them fail. Implement. Run.** Expect PASS.
 - [ ] **Step 3: Verify in the browser:**
   - Draw each tool on RELIANCE.
@@ -734,6 +738,7 @@ Read all three before any task. Section numbers below (§) refer to the design.
 
 **Interfaces:**
 - Consumes: `compile` (Task 13), `usePref("formulas")`, `ChartEngine.addIndicator`.
+- Modifies: `src/features/chart/IndicatorMenu.tsx` (Task 15) to add a *My formulas* group listing `usePref("formulas")`.
 - Produces: `registerFormulaIndicator(f: SavedFormula): string`. It registers a custom indicator of kind `formula:<name>` whose calc builds `SeriesData` from the bars plus the aligned Nifty, and runs the compiled formula.
 - **Behaviour (§9.3):**
   - The panel slides up from the chart bottom: 220px, resizable, not a modal.

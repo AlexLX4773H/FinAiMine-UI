@@ -200,14 +200,14 @@ They are assigned in that order and cycle. Gold, silver, `--up` and `--down` are
 - **Volume and delivery quantity:** `1.24 Cr` or `38.5 L` shares.
 - **Index level:** no ₹ sign (`24,310.45`).
 - **Percentages:** 2 decimals, signed (`+0.42%`). *vs Nifty* uses **percentage points** without a `%` sign, labelled once: `vs Nifty +0.82 pts`.
-- **Dates:** `Tue 9 Dec 2026` in headers, `9 Dec` in tables, and `9 Dec, 18:42 IST` for news times.
+- **Dates:** `Wed 9 Dec 2026` in headers, `9 Dec` in tables, and `9 Dec, 18:42 IST` for news times.
 - **Missing:** `—` (em dash, `--silver-dim`) with a tooltip giving the reason ("Not in the warehouse yet" / "Not enough history for 3 years").
 
 ## 7. Shell
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
-│ ◆ FINAIMINE        [ Search stocks & funds…           Ctrl K ]   ● NSE close · Tue 9 Dec   Alex ▾ │
+│ ◆ FINAIMINE        [ Search stocks & funds…           Ctrl K ]   ● NSE close · Wed 9 Dec   Alex ▾ │
 ├─ silver hairline ───────────────────────────────────────────────────────────────────────────┤
 │ EXPLORE        │                                                        │ [Watchlist][Details] » │
 │ ▣ Markets      │                                                        │ NIFTY 50   24,310.45 │
@@ -226,7 +226,7 @@ They are assigned in that order and cycle. Gold, silver, `--up` and `--down` are
 
 - **Wordmark** `◆ FINAIMINE`: the gold ◆ and letters in `--gold`, the same as the workspace. It links to Markets.
 - **Search** opens the command palette (§7.5). `Ctrl K` / `⌘K` from anywhere, and `/` when focus isn't in a field.
-- **Data freshness pill:** `● NSE close · Tue 9 Dec`.
+- **Data freshness pill:** `● NSE close · Wed 9 Dec`.
   - Normal: the dot is `--gold`.
   - Stale (the latest session in the data is more than one NSE trading day behind today): the pill turns `--gold-deep` and reads `Data from Fri 5 Dec · update hasn't run`, with a tooltip explaining it.
   - This is the app's honesty anchor and is never hidden.
@@ -282,12 +282,12 @@ A manual toggle overrides the default for that width band and persists per user.
 
 ## 8. Pages
 
-Every page title is `--t-lg`, with the as-of line beside it in `--silver-dim`: `Close of Tue 9 Dec 2026`.
+Every page title is `--t-lg`, with the as-of line beside it in `--silver-dim`: `Close of Wed 9 Dec 2026`.
 
 ### 8.1 Markets — `/`
 
 ```
-Markets                                                        Close of Tue 9 Dec 2026
+Markets                                                        Close of Wed 9 Dec 2026
 ┌ NIFTY 50 ─────────────────────────────────────┐ ┌ BREADTH ─────────────────────────┐
 │ 24,310.45   +102.30   +0.42% ▲                 │ │ 31 up · 18 down · 1 unchanged    │
 │ [1M 3M 6M 1Y]  gold area chart of the index     │ │ ▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▯▯▯▯▯▯▯▯▯▯   │
@@ -331,7 +331,7 @@ MOVERS   [Gainers] [Losers] [◆ Delivery spikes] [Most in the news]
 A screener over the universe. It is the densest page, and the table is the page.
 
 ```
-Stocks · 50                                                    Close of Tue 9 Dec 2026
+Stocks · 50                                                    Close of Wed 9 Dec 2026
 [ Filter by name or symbol… ]  [◆ Delivery spike] [RSI > 70] [RSI < 30] [Above 200-day avg]
 [Beat Nifty this month] [In my watchlist]                                  [Columns ▾]
  ☆  Symbol ▲   Name              Close       1D       1W       1M      1Y     vs Nifty 1M  RSI  Delivery  Sentiment 7D  Model  30 sessions
@@ -356,7 +356,7 @@ The focal surface. It fills the viewport height below the top bar and doesn't sc
 
 ```
 ┌─rail─┬──────────────────────────────────────────────────────────────────────┬─dock 320─────────────┐
-│      │ ☆ RELIANCE · Reliance Industries   NSE · Close of Tue 9 Dec            │ [Watchlist][Details][News] │
+│      │ ☆ RELIANCE · Reliance Industries   NSE · Close of Wed 9 Dec            │ [Watchlist][Details][News] │
 │      │ ₹2,941.10   +36.05  +1.24% ▲   vs Nifty +0.82 pts   52W ├──────●──┤    │ VS NIFTY 50 · 6M     │
 │      │ [1M 3M 6M YTD 1Y 3Y 5Y All] [D W M] [Candles ▾] [+ Indicators] [ƒ Formula] [Compare] [Layout ▾] ↶ ↷ ⛶ │
 │      │ ┌──┬───────────────────────────────────────────────────────────────┐ │ +11.40% vs +4.18%    │
@@ -375,7 +375,7 @@ The focal surface. It fills the viewport height below the top bar and doesn't sc
 
 **Header**
 
-- ☆ toggle, symbol (`--t-lg`, 600), company name (`--silver`), `NSE · Close of Tue 9 Dec`.
+- ☆ toggle, symbol (`--t-lg`, 600), company name (`--silver`), `NSE · Close of Wed 9 Dec`.
 - Price `--t-2xl`, absolute and % change, *vs Nifty* in silver.
 - A **52-week range bar**: a thin `--border` track from low to high, with a gold dot at the close and low/high values at its ends on hover or focus.
 
