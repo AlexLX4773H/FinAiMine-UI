@@ -161,24 +161,23 @@ export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch)
 // ---- migration ------------------------------------------------------------------------------------------------
 
 /**
- * Moves one user's local state to the server, once. Per key: upload when the server has nothing and local has a
- * value, then remove the local key. When the server already has state it wins and the local copy is dropped, so
- * it is never offered again. A failure that isn't "the server has state" stops the run and leaves local data as it was.
+ * Moves one user's local state to the server. Per key: when local has a value and the server has nothing, upload it,
+ * and remove the local key only once the upload succeeded. Local data the server did not receive is never deleted:
+ * when the server already has state it wins for display and the local copy stays; when a read or upload fails
+ * (server down, signed out, another browser saved first) the local copy stays and the next key is tried.
+ * This never throws.
  */
 export async function migrateLocalToServer(local: LocalStore, server: PrefsStore, keys: StateKey[]): Promise<void> {
   for (const key of keys) {
-    const mine = await local.get(key);
-    if (mine.value !== null) {
+    try {
+      const mine = await local.get(key);
+      if (mine.value === null) continue;
       const theirs = await server.get(key);
-      if (theirs.version === 0) {
-        try {
-          await server.put(key, mine.value, 0);
-        } catch (error) {
-          // Another browser saved first: the server has state now, so it wins.
-          if (!(error instanceof ConflictError)) throw error;
-        }
-      }
+      if (theirs.version !== 0) continue;
+      await server.put(key, mine.value, 0);
+      local.remove(key);
+    } catch {
+      // Keep the local copy; the next sign-in tries again.
     }
-    local.remove(key);
   }
 }

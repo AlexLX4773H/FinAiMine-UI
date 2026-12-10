@@ -218,7 +218,7 @@ describe('migrateLocalToServer', () => {
     expect(server.stored('watchlist').version).toBe(1);
   });
 
-  it('keeps the server state when it already has some, and drops the stale local copy', async () => {
+  it('keeps the local copy when the server already has state, and leaves the server unchanged', async () => {
     const storage = new MemoryStorage();
     const local = createLocalStore('alex', storage);
     await local.put('watchlist', watch('TCS'), 0);
@@ -229,15 +229,15 @@ describe('migrateLocalToServer', () => {
 
     expect(server.puts()).toHaveLength(0);
     expect(server.stored('watchlist')).toEqual({ value: watch('INFY'), version: 4 });
-    expect(storage.keys()).toEqual([]);
+    expect(storage.keys()).toEqual(['finaimine:alex:watchlist']);
   });
 
-  it('treats a 409 on the upload as the server already having state', async () => {
+  it('keeps the local copy when another browser saves between the read and the upload', async () => {
     const storage = new MemoryStorage();
     const local = createLocalStore('alex', storage);
     await local.put('watchlist', watch('TCS'), 0);
     const server = createFakeStateServer();
-    // The GET sees an empty server, then another tab saves before our PUT lands.
+    // The GET sees an empty server, then another browser saves before our PUT lands.
     let first = true;
     server.respondWith((request) => {
       if (request.method === 'GET' && first) {
@@ -252,20 +252,35 @@ describe('migrateLocalToServer', () => {
     await migrateLocalToServer(local, createServerStore(API, server.fetchFn), ['watchlist']);
 
     expect(server.stored('watchlist')).toEqual({ value: watch('INFY'), version: 1 });
-    expect(storage.keys()).toEqual([]);
+    expect(storage.keys()).toEqual(['finaimine:alex:watchlist']);
   });
 
-  it('keeps local data when the server cannot be reached', async () => {
+  it('does nothing for a key with no local value', async () => {
+    const storage = new MemoryStorage();
+    const server = createFakeStateServer();
+    await migrateLocalToServer(createLocalStore('alex', storage), createServerStore(API, server.fetchFn), ['watchlist', 'prefs']);
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it('keeps a key whose upload fails and still migrates the others', async () => {
     const storage = new MemoryStorage();
     const local = createLocalStore('alex', storage);
     await local.put('watchlist', watch('TCS'), 0);
+    await local.put('formulas', { items: [] }, 0);
+    await local.put('drawings:M&M', { overlays: [] }, 0);
     const server = createFakeStateServer();
-    server.respondWith(() => new Response('{}', { status: 503 }));
+    server.respondWith((request) => {
+      if (request.method === 'PUT' && request.key === 'watchlist') return new Response('{}', { status: 503 });
+      if (request.method === 'GET' && request.key === 'formulas') return new Response('{}', { status: 401 });
+      return undefined;
+    });
 
-    await expect(migrateLocalToServer(local, createServerStore(API, server.fetchFn), ['watchlist'])).rejects.toBeInstanceOf(
-      UnavailableError,
-    );
-    expect(storage.keys()).toEqual(['finaimine:alex:watchlist']);
+    await expect(
+      migrateLocalToServer(local, createServerStore(API, server.fetchFn), ['watchlist', 'formulas', 'drawings:M&M']),
+    ).resolves.toBeUndefined();
+
+    expect(server.stored('drawings:M&M').version).toBe(1);
+    expect(storage.keys().sort()).toEqual(['finaimine:alex:formulas', 'finaimine:alex:watchlist']);
   });
 });
 
