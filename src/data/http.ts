@@ -1,6 +1,6 @@
 import type { DateRange, NewsQuery } from './contract';
 import { AuthError, NotFoundError, UnavailableError } from './errors';
-import type { DataSource } from './source';
+import type { DataSource } from './types';
 
 type Param = string | number | string[] | undefined;
 

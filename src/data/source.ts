@@ -1,35 +1,10 @@
 import { env } from '../env';
-import type {
-  DateRange,
-  FundDetail,
-  FundNav,
-  FundsResponse,
-  IndexHistory,
-  MarketOverview,
-  Me,
-  NewsQuery,
-  NewsResponse,
-  SearchResponse,
-  StockDetail,
-  StockHistory,
-  StocksResponse,
-} from './contract';
+import type { Me } from './contract';
 import { createHttpSource } from './http';
 import { createSampleSource } from './sample/generate';
+import type { DataSource } from './types';
 
-export interface DataSource {
-  me(): Promise<Me>;
-  overview(): Promise<MarketOverview>;
-  stocks(): Promise<StocksResponse>;
-  stock(symbol: string): Promise<StockDetail>;
-  stockHistory(symbol: string, range?: DateRange): Promise<StockHistory>;
-  niftyHistory(range?: DateRange): Promise<IndexHistory>;
-  funds(): Promise<FundsResponse>;
-  fund(code: string): Promise<FundDetail>;
-  fundNav(code: string, range?: DateRange): Promise<FundNav>;
-  news(q: NewsQuery & { cursor?: string }): Promise<NewsResponse>;
-  search(q: string): Promise<SearchResponse>;
-}
+export type { DataSource } from './types';
 
 export const DEV_USER: Me = { username: 'dev', role: 'admin' };
 
