@@ -83,8 +83,10 @@ function againstNifty(points: number): string {
 
 function readRsi(value: number): string {
   const shown = num(value, 1);
-  if (value > 70) return `${shown} is above 70. The stock has risen fast lately, and some people read that as stretched.`;
-  if (value < 30) return `${shown} is below 30. The stock has fallen fast lately, and some people read that as overdone.`;
+  // Judge the figure as it is printed, so 70.04 (shown "70.0") never reads "70.0 is above 70".
+  const rounded = Number(shown);
+  if (rounded > 70) return `${shown} is above 70. The stock has risen fast lately, and some people read that as stretched.`;
+  if (rounded < 30) return `${shown} is below 30. The stock has fallen fast lately. Some people call that oversold, meaning it may have dropped too far.`;
   return `${shown} is between 30 and 70, so neither end of the scale.`;
 }
 

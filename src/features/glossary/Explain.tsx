@@ -19,6 +19,9 @@ interface ExplainProps {
  * A label that explains itself. Wrap a figure's label in it and a first-time investor can find out what it means
  * without leaving the page. Opens on hover (after a pause), on keyboard focus, and on click or tap; Escape closes it.
  * Nothing in the popover takes focus, so tabbing on carries straight past it.
+ *
+ * It renders a button, so do not place it inside another button, a clickable row or a link: nested interactive
+ * elements are invalid and the inner one would swallow the outer one's clicks. Put it on the label beside them.
  */
 export function Explain({ term, value, children }: ExplainProps) {
   const [{ explanations }] = usePref('prefs');
@@ -29,6 +32,7 @@ export function Explain({ term, value, children }: ExplainProps) {
   const titleId = useId();
   const bodyId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const openTimer = useRef<number | undefined>(undefined);
   const closeTimer = useRef<number | undefined>(undefined);
   // A press focuses the button before the click that toggles it, so that focus must not also open it.
@@ -70,14 +74,18 @@ export function Explain({ term, value, children }: ExplainProps) {
         ref={triggerRef}
         className={styles.trigger}
         data-explain={explanations ? 'on' : 'off'}
+        // The popover never takes focus, so it is not announced as a dialog; the description carries the text instead.
+        aria-haspopup={undefined}
         aria-describedby={open ? bodyId : undefined}
         onPointerEnter={hoverIn}
         onPointerLeave={hoverOut}
         onPointerDown={() => {
           pressing.current = true;
         }}
-        onClick={() => {
+        onClick={(event) => {
           pressing.current = false;
+          // Enter or Space on a popover that focus already opened would close it again. Only a pointer click toggles.
+          if (event.detail === 0 && open) event.preventDefault();
         }}
         onBlur={() => {
           pressing.current = false;
@@ -92,6 +100,7 @@ export function Explain({ term, value, children }: ExplainProps) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          ref={contentRef}
           className={styles.popover}
           side="bottom"
           align="start"
@@ -102,8 +111,9 @@ export function Explain({ term, value, children }: ExplainProps) {
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onEscapeKeyDown={() => {
+            // Only when focus is inside the popover: a hover-opened one may sit beside a field the user is typing in.
             const trigger = triggerRef.current;
-            if (trigger && document.activeElement !== trigger) {
+            if (trigger && contentRef.current?.contains(document.activeElement)) {
               returningFocus.current = true;
               trigger.focus();
               returningFocus.current = false;
@@ -114,10 +124,10 @@ export function Explain({ term, value, children }: ExplainProps) {
           }}
           onPointerLeave={hoverOut}
         >
+          <p id={titleId} className={styles.title}>
+            {entry.label}
+          </p>
           <div id={bodyId}>
-            <p id={titleId} className={styles.title}>
-              {entry.label}
-            </p>
             <p className={styles.meaning}>{entry.meaning}</p>
             {reading && <p className={styles.reading}>{reading}</p>}
           </div>

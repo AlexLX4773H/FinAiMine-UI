@@ -90,6 +90,15 @@ describe('glossary terms', () => {
     expect(TERMS.rsi_14.read?.(70)).not.toMatch(/stretched/);
   });
 
+  it('rsi read() judges the figure as printed', () => {
+    // 70.04 prints as 70.0, which is not above 70; 70.06 prints as 70.1, which is.
+    expect(TERMS.rsi_14.read?.(70.04)).not.toMatch(/stretched|above/);
+    expect(TERMS.rsi_14.read?.(70.06)).toMatch(/^70\.1 is above 70/);
+    expect(TERMS.rsi_14.read?.(29.96)).not.toMatch(/oversold|below/);
+    expect(TERMS.rsi_14.read?.(29.94)).toMatch(/^29\.9 is below 30/);
+    expect(TERMS.rsi_14.read?.(29.94)).toContain('oversold');
+  });
+
   it('delivery_spike quotes the contract rule verbatim', () => {
     expect(TERMS.delivery_spike.meaning).toContain('Delivery % at least 1.5 times its 20-session average.');
   });
@@ -112,11 +121,12 @@ describe('glossary terms', () => {
 });
 
 describe('<Explain>', () => {
-  it('is a button that keeps the label as its name and offers a dialog', () => {
+  it('is a button that keeps the label as its name and does not claim to be a dialog trigger', () => {
     mount(<Explain term="rsi_14">RSI 14</Explain>);
     const trigger = screen.getByRole('button', { name: 'RSI 14' });
     expect(trigger).toHaveAttribute('type', 'button');
-    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    // The popover never takes focus, so "dialog" would promise a move that does not happen.
+    expect(trigger).not.toHaveAttribute('aria-haspopup');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -131,7 +141,8 @@ describe('<Explain>', () => {
     expect(dialog).toHaveTextContent(TERMS.rsi_14.label);
     expect(dialog).toHaveTextContent(TERMS.rsi_14.meaning);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    expect(trigger).toHaveAccessibleDescription(expect.stringContaining(TERMS.rsi_14.meaning));
+    // The description is the meaning and the reading; the label is the name, so it is not read twice.
+    expect(trigger).toHaveAccessibleDescription(`${TERMS.rsi_14.meaning} ${TERMS.rsi_14.read?.(71.2)}`);
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -205,6 +216,38 @@ describe('<Explain>', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it('Enter on a popover that focus already opened leaves it open; Escape closes it and Enter opens it again', async () => {
+    const user = userEvent.setup();
+    mount(<Explain term="volume">Volume</Explain>);
+    await user.tab();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('Tab away closes it', async () => {
+    const user = userEvent.setup();
+    mount(
+      <>
+        <Explain term="volume">Volume</Explain>
+        <button type="button">Next</button>
+      </>,
+    );
+    await user.tab();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('a tap (touch pointer) opens it and ignores hover', async () => {
     mount(<Explain term="volume">Volume</Explain>);
     const trigger = screen.getByRole('button', { name: 'Volume' });
@@ -215,7 +258,7 @@ describe('<Explain>', () => {
     });
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.pointerDown(trigger, { pointerType: 'touch' });
-    fireEvent.click(trigger);
+    fireEvent.click(trigger, { detail: 1 });
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
@@ -225,7 +268,7 @@ describe('<Explain>', () => {
     const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
     const tap = (element: HTMLElement) => {
       fireEvent.pointerDown(element, { pointerType: 'mouse' });
-      fireEvent.click(element);
+      fireEvent.click(element, { detail: 1 });
     };
 
     beforeEach(() => {
@@ -282,6 +325,71 @@ describe('<Explain>', () => {
       advance(149);
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       advance(1);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('Escape closes a hover-opened popover and leaves focus in the field the user was typing in', () => {
+      mount(
+        <>
+          <input aria-label="Search" />
+          <Explain term="volume">Volume</Explain>
+        </>,
+      );
+      const input = screen.getByRole('textbox', { name: 'Search' });
+      act(() => input.focus());
+      fireEvent.pointerEnter(screen.getByRole('button', { name: 'Volume' }), { pointerType: 'mouse' });
+      advance(400);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(input).toHaveFocus();
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(input).toHaveFocus();
+    });
+
+    it('hovering A then B leaves only B open', () => {
+      mount(
+        <>
+          <Explain term="volume">Volume</Explain> <Explain term="close">Close</Explain>
+        </>,
+      );
+      const a = screen.getByRole('button', { name: 'Volume' });
+      const b = screen.getByRole('button', { name: 'Close' });
+      fireEvent.pointerEnter(a, { pointerType: 'mouse' });
+      advance(400);
+      expect(screen.getByRole('dialog')).toHaveTextContent(TERMS.volume.meaning);
+      fireEvent.pointerLeave(a, { pointerType: 'mouse' });
+      fireEvent.pointerEnter(b, { pointerType: 'mouse' });
+      advance(150);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      advance(250);
+      const dialogs = screen.getAllByRole('dialog');
+      expect(dialogs).toHaveLength(1);
+      expect(dialogs[0]).toHaveTextContent(TERMS.close.meaning);
+      expect(dialogs[0]).not.toHaveTextContent(TERMS.volume.meaning);
+    });
+
+    it('leaves no timer, error or warning behind when it unmounts mid-hover', () => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { unmount } = mount(<Explain term="volume">Volume</Explain>);
+      const trigger = screen.getByRole('button', { name: 'Volume' });
+      fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      advance(1000);
+      expect(errors).not.toHaveBeenCalled();
+      expect(warnings).not.toHaveBeenCalled();
+      errors.mockRestore();
+      warnings.mockRestore();
+    });
+
+    it('a mouse click on a hover-opened popover closes it (touch and mouse clicks toggle)', () => {
+      mount(<Explain term="volume">Volume</Explain>);
+      const trigger = screen.getByRole('button', { name: 'Volume' });
+      fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
+      advance(400);
+      tap(trigger);
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
