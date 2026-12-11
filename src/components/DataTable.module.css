@@ -47,6 +47,13 @@
   border-bottom: 0;
 }
 
+/* A column with a width is a cap: its cells cut their content instead of wrapping or widening. */
+.capped {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .right {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -58,6 +65,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A link in a cut cell keeps its ring inside the clipped box. */
+.ellipsis :focus-visible {
+  outline-offset: -2px;
 }
 
 .sortButton {

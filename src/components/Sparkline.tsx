@@ -16,11 +16,15 @@ const NIFTY_STROKE = 1;
 /** Room above and below so a stroke at the top or bottom edge is not clipped. */
 const PAD = 2;
 
-/** Each value over the first usable one, or null where there is nothing to plot. */
+/**
+ * Each value over the first usable one, or null where there is nothing to plot.
+ * The inputs are prices and index levels, which are positive: a first value of zero or below
+ * cannot be a base (the ratios would blow up or invert), so that series draws nothing.
+ */
 function rebase(values: ReadonlyArray<number | null>): Array<number | null> {
   const usable = (v: number | null): v is number => v != null && Number.isFinite(v);
   const first = values.find(usable);
-  if (first === undefined || first === 0) return values.map(() => null);
+  if (first === undefined || first <= 0) return values.map(() => null);
   return values.map((v) => (usable(v) ? v / first : null));
 }
 

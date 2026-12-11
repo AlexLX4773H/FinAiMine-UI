@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderApp } from '../test/harness';
 import { Change } from './Change';
 import changeStyles from './Change.module.css';
@@ -12,6 +12,7 @@ import { Missing } from './Missing';
 import { PanelError } from './PanelError';
 import { Segmented } from './Segmented';
 import { Skeleton } from './Skeleton';
+import skeletonStyles from './Skeleton.module.css';
 import { Sparkline } from './Sparkline';
 import { Star } from './Star';
 import { ToggleChip } from './ToggleChip';
@@ -653,12 +654,19 @@ describe('Skeleton', () => {
   });
 
   it('stops moving under prefers-reduced-motion', () => {
-    // jsdom does not evaluate media queries, so check the rule inside the reduced-motion query.
-    const rule = [...document.styleSheets]
-      .flatMap((sheet) => [...sheet.cssRules])
-      .find((r) => r instanceof CSSMediaRule && r.conditionText.includes('prefers-reduced-motion: reduce'));
+    // jsdom does not evaluate media queries, so check the rule inside the reduced-motion query,
+    // in the stylesheet that holds this component's own class.
+    const own = [...document.styleSheets].find((sheet) =>
+      [...sheet.cssRules].some((r) => r instanceof CSSStyleRule && r.selectorText.includes(`.${skeletonStyles.skeleton}`)),
+    );
+    expect(own).toBeDefined();
+    const rule = [...(own as CSSStyleSheet).cssRules].find(
+      (r) => r instanceof CSSMediaRule && r.conditionText.includes('prefers-reduced-motion: reduce'),
+    );
     expect(rule).toBeDefined();
-    expect((rule as CSSMediaRule).cssRules[0].cssText).toMatch(/animation:\s*none/);
+    const inner = [...(rule as CSSMediaRule).cssRules].map((r) => r.cssText).join(' ');
+    expect(inner).toContain(skeletonStyles.skeleton);
+    expect(inner).toMatch(/animation:\s*none/);
   });
 });
 
@@ -686,5 +694,286 @@ describe('EmptyState', () => {
   it('works with a message alone', () => {
     render(<EmptyState>Nothing matches these filters.</EmptyState>);
     expect(screen.getByText('Nothing matches these filters.')).toBeInTheDocument();
+  });
+});
+
+describe('DataTable fixes: truncation of any cell', () => {
+  const long = 'Reliance Industries Limited and its many subsidiaries';
+
+  it('cuts a linked name too, with the ellipsis class and a title', () => {
+    render(
+      <DataTable
+        label="t"
+        columns={[
+          {
+            id: 'name',
+            header: 'Name',
+            width: '120px',
+            truncate: true,
+            title: (r: { name: string }) => r.name,
+            cell: (r: { name: string }) => <a href="#x">{r.name}</a>,
+          },
+        ]}
+        rows={[{ name: long }]}
+        getKey={(r) => r.name}
+      />,
+    );
+    const wrapper = screen.getByRole('link', { name: long }).parentElement as HTMLElement;
+    expect(wrapper).toHaveClass(tableStyles.ellipsis);
+    expect(wrapper).toHaveAttribute('title', long);
+    expect(getComputedStyle(wrapper).textOverflow).toBe('ellipsis');
+  });
+
+  it('falls back to the cell text for the title only when the cell is a plain string', () => {
+    render(
+      <DataTable
+        label="t"
+        columns={[
+          { id: 'a', header: 'A', truncate: true, cell: () => 'plain text' },
+          { id: 'b', header: 'B', truncate: true, cell: () => <b>node text</b> },
+        ]}
+        rows={[{}]}
+        getKey={() => 'k'}
+      />,
+    );
+    expect(screen.getByText('plain text')).toHaveAttribute('title', 'plain text');
+    expect(screen.getByText('node text').parentElement).not.toHaveAttribute('title');
+  });
+
+  it('does not cut a column that opts out', () => {
+    render(<DataTable label="t" columns={[{ id: 'a', header: 'A', truncate: false, cell: () => long }]} rows={[{}]} getKey={() => 'k'} />);
+    expect(screen.getByText(long)).not.toHaveClass(tableStyles.ellipsis);
+  });
+
+  it('keeps the cell from wrapping or widening when the column has a width', () => {
+    render(<DataTable label="t" columns={[{ id: 'a', header: 'A', width: '90px', cell: () => long }]} rows={[{}]} getKey={() => 'k'} />);
+    const td = screen.getByText(long).closest('td') as HTMLElement;
+    expect(td.style.maxWidth).toBe('90px');
+    expect(getComputedStyle(td).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(td).overflow).toBe('hidden');
+  });
+});
+
+describe('Missing in a table, and out of one', () => {
+  it('is a tab stop on its own', async () => {
+    await renderApp(<Missing reason="Not in the warehouse yet" />);
+    await userEvent.tab();
+    expect(screen.getByText(DASH).parentElement).toHaveFocus();
+  });
+
+  it('can be made not a tab stop with focusable={false}', async () => {
+    await renderApp(<Missing reason="Not in the warehouse yet" focusable={false} />);
+    expect(screen.getByText(DASH).parentElement).not.toHaveAttribute('tabindex');
+  });
+
+  it('is not a tab stop inside a table cell, but still says why and shows the tooltip on hover', async () => {
+    const columns: Column<Row>[] = [
+      { id: 'symbol', header: 'Symbol', cell: (r) => r.symbol },
+      { id: 'price', header: 'Price', align: 'right', cell: (r) => (r.price == null ? <Missing reason="Not in the warehouse yet" /> : String(r.price)) },
+      { id: 'chg', header: 'Change', align: 'right', cell: () => <Change value={null} pct missingReason="Needs 3 years of history" /> },
+    ];
+    await renderApp(<DataTable label="t" columns={columns} rows={ROWS} getKey={(r) => r.symbol} />);
+    await userEvent.tab();
+    // Nothing in the table takes focus, not even with two missing cells in every row.
+    expect(document.body).toHaveFocus();
+    expect(document.querySelectorAll('td [tabindex]')).toHaveLength(0);
+    expect(screen.getAllByText('Not available: Not in the warehouse yet')).toHaveLength(2);
+    expect(screen.getAllByText('Not available: Needs 3 years of history')).toHaveLength(ROWS.length);
+    await userEvent.hover(screen.getAllByText(DASH)[0]);
+    expect(await screen.findByRole('tooltip')).toBeInTheDocument();
+  });
+
+  it('does not throw outside any tooltip provider', () => {
+    expect(() => render(<Missing reason="Not in the warehouse yet" />)).not.toThrow();
+    expect(screen.getByText('Not available: Not in the warehouse yet')).toBeInTheDocument();
+  });
+});
+
+describe('Sparkline bases', () => {
+  it('draws nothing when the first value is zero', () => {
+    const { container } = render(<Sparkline values={[0, 5, 10]} width={100} height={20} />);
+    expect(container.querySelector('path')).not.toBeInTheDocument();
+  });
+
+  it('draws nothing when the first value is negative, rather than an inverted line', () => {
+    const { container } = render(<Sparkline values={[-5, -4, -3]} niftyValues={[1, 2, 3]} width={120} height={20} />);
+    expect(container.querySelector('path')).not.toBeInTheDocument();
+  });
+
+  it('draws the stock but not a Nifty line whose first value is zero', () => {
+    const { container } = render(<Sparkline values={[1, 2, 3]} niftyValues={[0, 2, 3]} width={120} height={20} />);
+    expect(container.querySelector('path[data-series="stock"]')).toBeInTheDocument();
+    expect(container.querySelector('path[data-series="nifty"]')).not.toBeInTheDocument();
+  });
+});
+
+describe('DataTable ordering edge cases', () => {
+  interface V {
+    id: string;
+    v: number | string | null;
+  }
+  const vcols: Column<V>[] = [
+    { id: 'id', header: 'Id', cell: (r) => r.id },
+    { id: 'v', header: 'V', cell: (r) => String(r.v), sortValue: (r) => r.v },
+  ];
+  function order(rows: V[], dir: 'asc' | 'desc'): string[] {
+    const { unmount } = render(
+      <DataTable label="t" columns={vcols} rows={rows} getKey={(r) => r.id} sort={{ id: 'v', dir }} onSortChange={() => undefined} />,
+    );
+    const ids = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0].textContent ?? '');
+    unmount();
+    return ids;
+  }
+
+  it('puts figures before text ascending and after it descending, nulls last both ways', () => {
+    const rows: V[] = [
+      { id: 'b', v: 'b' },
+      { id: 'n', v: null },
+      { id: 'two', v: 2 },
+      { id: 'a', v: 'a' },
+      { id: 'one', v: 1 },
+    ];
+    expect(order(rows, 'asc')).toEqual(['one', 'two', 'a', 'b', 'n']);
+    expect(order(rows, 'desc')).toEqual(['b', 'a', 'two', 'one', 'n']);
+  });
+
+  it('puts NaN last both ways, as it does null', () => {
+    const rows: V[] = [
+      { id: 'nan', v: NaN },
+      { id: 'one', v: 1 },
+      { id: 'null', v: null },
+      { id: 'three', v: 3 },
+    ];
+    expect(order(rows, 'asc')).toEqual(['one', 'three', 'nan', 'null']);
+    expect(order(rows, 'desc')).toEqual(['three', 'one', 'nan', 'null']);
+  });
+
+  it('orders Infinity and -Infinity at the ends, and does not turn two of them into a tie that scrambles the rest', () => {
+    const rows: V[] = [
+      { id: 'inf1', v: Infinity },
+      { id: 'five', v: 5 },
+      { id: 'ninf', v: -Infinity },
+      { id: 'inf2', v: Infinity },
+      { id: 'one', v: 1 },
+    ];
+    expect(order(rows, 'asc')).toEqual(['ninf', 'one', 'five', 'inf1', 'inf2']);
+    expect(order(rows, 'desc')).toEqual(['inf1', 'inf2', 'five', 'one', 'ninf']);
+  });
+
+  it('treats -0 and 0 as equal, keeping the order given', () => {
+    const rows: V[] = [
+      { id: 'zero', v: 0 },
+      { id: 'negzero', v: -0 },
+      { id: 'one', v: 1 },
+    ];
+    expect(order(rows, 'asc')).toEqual(['zero', 'negzero', 'one']);
+    expect(order(rows, 'desc')).toEqual(['one', 'zero', 'negzero']);
+  });
+});
+
+describe('DataTable keyboard, aria-sort and scrolling', () => {
+  it('ignores a held Enter, so a row opens once', () => {
+    const onRowActivate = vi.fn();
+    render(<DataTable label="t" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} onRowActivate={onRowActivate} />);
+    const row = screen.getAllByRole('row')[1];
+    fireEvent.keyDown(row, { key: 'Enter' });
+    fireEvent.keyDown(row, { key: 'Enter', repeat: true });
+    fireEvent.keyDown(row, { key: 'Enter', repeat: true });
+    expect(onRowActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows aria-sort when a sort is held even with no way to change it, and then headers are not buttons', () => {
+    render(<DataTable label="t" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} sort={{ id: 'price', dir: 'desc' }} />);
+    expect(screen.getByRole('columnheader', { name: 'Price' })).toHaveAttribute('aria-sort', 'descending');
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'none');
+    expect(screen.getByRole('columnheader', { name: 'Symbol' })).not.toHaveAttribute('aria-sort');
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('has no aria-sort or buttons when there is neither a sort nor a way to set one', () => {
+    render(<DataTable label="t" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} />);
+    for (const th of screen.getAllByRole('columnheader')) expect(th).not.toHaveAttribute('aria-sort');
+  });
+
+  describe('scroll region', () => {
+    const originalRO = globalThis.ResizeObserver;
+    function scrollingBy(scrollWidth: number, clientWidth: number) {
+      vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(scrollWidth);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(clientWidth);
+    }
+    afterEach(() => {
+      vi.restoreAllMocks();
+      globalThis.ResizeObserver = originalRO;
+    });
+
+    it('is a named, focusable region when it scrolls sideways', () => {
+      scrollingBy(600, 300);
+      render(<DataTable label="Screener" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} />);
+      const region = screen.getByRole('region', { name: 'Screener' });
+      expect(region).toHaveAttribute('tabindex', '0');
+    });
+
+    it('adds no tab stop when it does not scroll', () => {
+      scrollingBy(300, 300);
+      render(<DataTable label="Screener" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} />);
+      expect(screen.queryByRole('region')).not.toBeInTheDocument();
+      expect(document.querySelectorAll('[tabindex]')).toHaveLength(0);
+    });
+
+    it('adds none without a label, which a region needs to be announced', () => {
+      scrollingBy(600, 300);
+      render(<DataTable columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} />);
+      expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    });
+
+    it('adds none when the rows are focusable already', () => {
+      scrollingBy(600, 300);
+      render(<DataTable label="Screener" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} onRowActivate={() => undefined} />);
+      expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    });
+
+    it('follows the table as it is resized', () => {
+      let notify: () => void = () => undefined;
+      globalThis.ResizeObserver = class {
+        constructor(cb: () => void) {
+          notify = cb;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+      const width = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(300);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+      render(<DataTable label="Screener" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} />);
+      expect(screen.queryByRole('region')).not.toBeInTheDocument();
+      width.mockReturnValue(700);
+      act(() => notify());
+      expect(screen.getByRole('region', { name: 'Screener' })).toHaveAttribute('tabindex', '0');
+    });
+  });
+});
+
+describe('PanelError content and fixed copy', () => {
+  it.each([
+    ['false', false],
+    ['null', null],
+    ['an empty string', ''],
+  ])('treats %s as no cached data', (_name, children) => {
+    render(
+      <PanelError error={new Error('boom')} onRetry={() => undefined} dataUpdatedAt={Date.UTC(2026, 11, 9, 12, 32)}>
+        {children}
+      </PanelError>,
+    );
+    expect(screen.queryByText(/As of your last successful load/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Can't reach FinAiMine right now/)).toBeInTheDocument();
+  });
+
+  it('does not add attributes drawn from the error', () => {
+    const { container } = render(<PanelError error={new Error('secret')} onRetry={() => undefined} />);
+    expect(container.innerHTML).not.toContain('secret');
+    expect(container.innerHTML).not.toContain('data-error');
   });
 });
