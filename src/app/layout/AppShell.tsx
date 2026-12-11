@@ -26,7 +26,7 @@ export function AppShell() {
   // Column widths animate only after the saved layout has loaded and been drawn once, so loading it never slides them.
   const [animate, setAnimate] = useState(false);
   useEffect(() => {
-    if (prefsStatus !== 'loading') setAnimate(true);
+    setAnimate(prefsStatus !== 'loading'); // a different user loading again starts over
   }, [prefsStatus]);
 
   // A manual toggle is saved for this band only, as the opposite of what is showing now.

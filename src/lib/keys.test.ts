@@ -109,6 +109,16 @@ describe('useShortcut', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it('does nothing for an event something earlier already handled', () => {
+    const handler = vi.fn();
+    mount({ combo: 'escape', handler });
+    const earlier = (event: Event) => event.preventDefault();
+    document.addEventListener('keydown', earlier, true);
+    key(document.body, { key: 'Escape' });
+    document.removeEventListener('keydown', earlier, true);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it('matches Escape', () => {
     const handler = vi.fn();
     mount({ combo: 'escape', handler });

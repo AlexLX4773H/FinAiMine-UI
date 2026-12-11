@@ -166,6 +166,22 @@ describe('AppShell', () => {
       expect(screen.getByRole('button', { name: 'Open dock' })).toHaveFocus();
     });
 
+    it('Esc closes an open tooltip first and the drawer on the next press', async () => {
+      const user = userEvent.setup();
+      await mountShell(1000);
+      await user.click(screen.getByRole('button', { name: 'Open dock' }));
+      await user.tab(); // the tab trigger -> the collapse button: keyboard focus shows its tooltip
+      expect(screen.getByRole('button', { name: 'Collapse dock' })).toHaveFocus();
+      expect(await screen.findByRole('tooltip')).toBeInTheDocument();
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
     it('Ctrl . toggles it', async () => {
       const user = userEvent.setup();
       await mountShell(1000);

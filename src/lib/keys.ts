@@ -62,7 +62,8 @@ export function useShortcut(combo: string, handler: () => void, opts: ShortcutOp
     if (!enabled) return;
     const parsed = parseCombo(combo);
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || !matches(event, parsed)) return;
+      // Something earlier (an open tooltip or menu dismissing itself on Esc) has already handled this key.
+      if (event.defaultPrevented || event.repeat || !matches(event, parsed)) return;
       if (!allowInFields && isTypingTarget(event.target instanceof Element ? event.target : null)) return;
       event.preventDefault();
       latest.current();
