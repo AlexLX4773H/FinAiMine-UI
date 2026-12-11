@@ -6,6 +6,7 @@ import { Dock } from '../../app/layout/Dock';
 import { DockProvider } from '../../app/layout/DockContext';
 import skeletonStyles from '../../components/Skeleton.module.css';
 import { Star } from '../../components/Star';
+import { ConflictError } from '../../data/errors';
 import type { FundsResponse, MarketOverview, StocksResponse } from '../../data/contract';
 import { createSampleSource } from '../../data/sample/generate';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
@@ -84,21 +85,37 @@ describe('useWatchlist', () => {
   }
   const settle = () => act(async () => void (await Promise.resolve()));
 
-  it('toggle adds then removes', async () => {
+  it('add then remove', async () => {
     const { result } = hookWith(null);
     await settle();
     expect(result.current.items).toEqual([]);
 
-    act(() => result.current.toggle('stock', 'TCS'));
+    act(() => {
+      expect(result.current.add('stock', 'TCS')).toBe(true);
+    });
     expect(result.current.items).toEqual([stock('TCS')]);
     expect(result.current.has('stock', 'TCS')).toBe(true);
     // A fund with the same id is a different item.
     expect(result.current.has('fund', 'TCS')).toBe(false);
     expect(saved()).toEqual([stock('TCS')]);
 
-    act(() => result.current.toggle('stock', 'TCS'));
+    act(() => {
+      expect(result.current.remove('stock', 'TCS')).toBe(true);
+    });
     expect(result.current.items).toEqual([]);
     expect(result.current.has('stock', 'TCS')).toBe(false);
+  });
+
+  it('reports whether a call changed the list', async () => {
+    const { result } = hookWith([stock('A'), stock('B')]);
+    await settle();
+    act(() => {
+      expect(result.current.add('stock', 'A')).toBe(false);
+      expect(result.current.remove('stock', 'Z')).toBe(false);
+      expect(result.current.move(0, -1)).toBe(false);
+      expect(result.current.move(9, 1)).toBe(false);
+      expect(result.current.move(0, 1)).toBe(true);
+    });
   });
 
   it('add and remove can be repeated without changing the result', async () => {
@@ -121,13 +138,13 @@ describe('useWatchlist', () => {
   it('move shifts by the delta and clamps at both ends', async () => {
     const { result } = hookWith([stock('A'), stock('B'), stock('C')]);
     await settle();
-    act(() => result.current.move(0, 1));
+    act(() => void result.current.move(0, 1));
     expect(result.current.items.map((i) => i.id)).toEqual(['B', 'A', 'C']);
-    act(() => result.current.move(1, 5));
+    act(() => void result.current.move(1, 5));
     expect(result.current.items.map((i) => i.id)).toEqual(['B', 'C', 'A']);
-    act(() => result.current.move(2, -9));
+    act(() => void result.current.move(2, -9));
     expect(result.current.items.map((i) => i.id)).toEqual(['A', 'B', 'C']);
-    act(() => result.current.move(0, -1));
+    act(() => void result.current.move(0, -1));
     expect(result.current.items.map((i) => i.id)).toEqual(['A', 'B', 'C']);
   });
 
@@ -160,7 +177,7 @@ describe('useWatchlist', () => {
 
   it('does nothing before the user is known', () => {
     const { result } = renderHook(() => useWatchlist());
-    act(() => result.current.toggle('stock', 'TCS'));
+    act(() => void result.current.add('stock', 'TCS'));
     expect(result.current.items).toEqual([]);
     expect(result.current.status).toBe('loading');
   });
@@ -269,7 +286,7 @@ describe('WatchlistPanel reordering', () => {
 
     expect(labels()).toEqual(['Nifty 50', 'RELIANCE', 'TCS', 'INFY']);
     expect(saved()).toEqual([stock('RELIANCE'), stock('TCS'), stock('INFY')]);
-    expect(status()).toHaveTextContent('RELIANCE moved to position 1');
+    expect(status()).toHaveTextContent('RELIANCE moved to position 2');
     // Focus stays with the moved row.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for RELIANCE' })).toHaveFocus());
     expect(rowFor('RELIANCE')).toContainElement(document.activeElement as HTMLElement);
@@ -280,7 +297,7 @@ describe('WatchlistPanel reordering', () => {
     expect(screen.getByRole('menuitem', { name: 'Move down' })).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(labels()).toEqual(['Nifty 50', 'TCS', 'RELIANCE', 'INFY']);
-    expect(status()).toHaveTextContent('RELIANCE moved to position 2');
+    expect(status()).toHaveTextContent('RELIANCE moved to position 3');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for RELIANCE' })).toHaveFocus());
   });
 
@@ -321,7 +338,7 @@ describe('WatchlistPanel reordering', () => {
 
   describe('drag and drop', () => {
     function drag(from: HTMLElement, to: HTMLElement, where: 'before' | 'after' = 'before') {
-      const dataTransfer = { setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '', types: ['text/plain'] };
+      const dataTransfer = { setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '', types: ['application/x-finaimine-watch'] };
       fireEvent.dragStart(from, { dataTransfer });
       const over = createEvent.dragOver(to, { dataTransfer });
       // jsdom has no layout: every box is at 0, so 1 is below the middle and 0 is not.
@@ -344,7 +361,7 @@ describe('WatchlistPanel reordering', () => {
       gesture.end();
       expect(labels()).toEqual(['Nifty 50', 'INFY', 'TCS', 'RELIANCE']);
       expect(saved()).toEqual([stock('INFY'), stock('TCS'), stock('RELIANCE')]);
-      expect(status()).toHaveTextContent('INFY moved to position 1');
+      expect(status()).toHaveTextContent('INFY moved to position 2');
       expect(list().querySelector('[data-drop]')).toBeNull();
     });
 
@@ -386,6 +403,27 @@ describe('WatchlistPanel reordering', () => {
       gesture.drop();
       gesture.end();
       expect(labels()).toEqual(['Nifty 50', 'TCS', 'INFY']);
+    });
+
+    it('a drop does not move focus', async () => {
+      await mount([stock('TCS'), stock('INFY')]);
+      const add = screen.getByRole('button', { name: 'Add to watchlist' });
+      add.focus();
+      const gesture = drag(rowFor('INFY'), rowFor('TCS'), 'before');
+      gesture.drop();
+      gesture.end();
+      expect(labels()).toEqual(['Nifty 50', 'INFY', 'TCS']);
+      expect(add).toHaveFocus();
+    });
+
+    it('a drag that ends anywhere in the document does not leave the list in drag mode', async () => {
+      await mount([stock('TCS'), stock('INFY')]);
+      drag(rowFor('INFY'), rowFor('TCS'), 'before');
+      expect(rowFor('INFY')).toHaveAttribute('data-dragging', 'true');
+      // The end arrives somewhere other than the source row (which may even be gone).
+      fireEvent.dragEnd(document.body);
+      expect(list().querySelector('[data-dragging]')).toBeNull();
+      expect(list().querySelector('[data-drop]')).toBeNull();
     });
 
     it('clears the marker when the drag is cancelled', async () => {
@@ -488,6 +526,45 @@ describe('WatchlistPanel add and states', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(/As of your last successful load/)).toBeNull());
   });
+
+  it('shows a dash for the Nifty, and keeps the list, when only the Nifty fails to load', async () => {
+    source.overview.mockRejectedValue(new Error('down'));
+    await mount([stock('TCS')]);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(labels()).toEqual(['Nifty 50', 'TCS']);
+    const nifty = rows()[0];
+    expect(within(nifty).getAllByText(DASH)).toHaveLength(2);
+    expect(within(nifty).getAllByText(/Can't load the Nifty 50 right now/).length).toBeGreaterThan(0);
+    expect(within(rowFor('TCS')).getByRole('link')).toBeInTheDocument();
+  });
+
+  it('draws the Nifty row a silver line of its own, never a gold one', async () => {
+    await mount([stock('TCS')]);
+    const nifty = rows()[0];
+    expect(nifty.querySelector('[data-series="nifty"]')).not.toBeNull();
+    expect(nifty.querySelector('[data-series="stock"]')).toBeNull();
+  });
+
+  it('a failed read is not an empty watchlist: it shows the error panel, and Try again reads again', async () => {
+    let fail = true;
+    controller = createPrefsController({
+      get: async () => {
+        if (fail) throw new Error('down');
+        return { value: { items: [stock('TCS')] }, version: 1 } as never;
+      },
+      put: async (_key, _value, version) => version + 1,
+    });
+    await renderApp(<WatchlistPanel />, { controller });
+    const user = userEvent.setup();
+    expect(screen.queryByText(EMPTY_COPY)).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent("Can't reach FinAiMine right now. Nothing is shown rather than old numbers.");
+    expect(screen.queryByRole('list', { name: 'Watchlist' })).toBeNull();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(labels()).toEqual(['Nifty 50', 'TCS']));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('Star connected to the watchlist', () => {
@@ -514,6 +591,42 @@ describe('Star connected to the watchlist', () => {
     expect(saved()).toEqual([stock('INFY')]);
     // Still never activates the row it sits in.
     expect(onRowClick).not.toHaveBeenCalled();
+  });
+
+  it('adds when it shows unstarred even if the saved list turns out to hold the stock already', async () => {
+    // The first read fails, so the star shows unstarred. By the time the add is saved the store already has TCS:
+    // the conflict replays the add on top of it. A toggle would take TCS back out.
+    let stored: { value: unknown; version: number } = { value: { items: [stock('TCS')] }, version: 1 };
+    let reads = 0;
+    controller = createPrefsController(
+      {
+        get: async () => {
+          reads += 1;
+          if (reads === 1) throw new Error('down');
+          return stored as never;
+        },
+        put: async (_key, value, version) => {
+          if (version !== stored.version) throw new ConflictError(stored.value, stored.version);
+          stored = { value, version: version + 1 };
+          return stored.version;
+        },
+      },
+      0,
+    );
+    await renderApp(<Star kind="stock" id="TCS" />, { controller });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add TCS to watchlist' }));
+    await waitFor(() => expect(stored.version).toBe(2));
+    expect(stored.value).toEqual({ items: [stock('TCS')] });
+    expect(saved()).toEqual([stock('TCS')]);
+    expect(screen.getByRole('button', { name: 'Remove TCS from watchlist' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('does not subscribe to saved state when it is given both on and onToggle', async () => {
+    controller = createPrefsController(storeWith([]));
+    const subscribe = vi.spyOn(controller, 'subscribe');
+    await renderApp(<Star kind="stock" id="TCS" on={false} onToggle={() => undefined} />, { controller });
+    expect(subscribe).not.toHaveBeenCalled();
   });
 
   it('is on when the stock is already saved', async () => {

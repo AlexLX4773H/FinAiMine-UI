@@ -4,6 +4,8 @@ interface SparklineProps {
   values: ReadonlyArray<number | null>;
   /** The Nifty 50 over the same sessions. Drawn only when there is room for it. */
   niftyValues?: ReadonlyArray<number | null>;
+  /** `values` is the market itself (the Nifty 50): drawn in silver, as a reference, not gold. */
+  market?: boolean;
   width: number;
   height: number;
 }
@@ -86,7 +88,7 @@ function toPath(
  * A 30-session line: the stock in gold, the Nifty 50 in silver, both rebased to their first value so they start together.
  * Decorative: the figure beside it carries the meaning.
  */
-export function Sparkline({ values, niftyValues, width, height }: SparklineProps) {
+export function Sparkline({ values, niftyValues, market = false, width, height }: SparklineProps) {
   const stock = rebase(values);
   const showNifty = niftyValues !== undefined && width >= NIFTY_MIN_WIDTH;
   const nifty = showNifty ? rebase(niftyValues) : null;
@@ -117,11 +119,11 @@ export function Sparkline({ values, niftyValues, width, height }: SparklineProps
       )}
       {stockPath && (
         <path
-          className={styles.stock}
-          data-series="stock"
+          className={market ? styles.nifty : styles.stock}
+          data-series={market ? 'nifty' : 'stock'}
           d={stockPath}
           fill="none"
-          strokeWidth={STOCK_STROKE}
+          strokeWidth={market ? NIFTY_STROKE : STOCK_STROKE}
           vectorEffect="non-scaling-stroke"
         />
       )}

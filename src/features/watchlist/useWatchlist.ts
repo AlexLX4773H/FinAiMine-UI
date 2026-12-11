@@ -8,15 +8,19 @@ export interface Watchlist {
   /** The saved list is still being read, so `items` is not yet the user's. */
   status: PrefStatus;
   has(kind: WatchItem['kind'], id: string): boolean;
-  /** Adds the item at the end, or does nothing if it is there already. */
-  add(kind: WatchItem['kind'], id: string): void;
-  /** Adds the item if it is missing, removes it if it is there. */
-  toggle(kind: WatchItem['kind'], id: string): void;
-  /** Moves the item at `index` by `delta` places, stopping at either end. An index outside the list does nothing. */
-  move(index: number, delta: number): void;
-  /** Removes the item, or does nothing if it is not there. */
-  remove(kind: WatchItem['kind'], id: string): void;
+  /** Adds the item at the end, or does nothing if it is there already. Returns whether the list changed. */
+  add(kind: WatchItem['kind'], id: string): boolean;
+  /**
+   * Moves the item at `index` by `delta` places, stopping at either end. An index outside the list does nothing.
+   * Returns whether the list changed.
+   */
+  move(index: number, delta: number): boolean;
+  /** Removes the item, or does nothing if it is not there. Returns whether the list changed. */
+  remove(kind: WatchItem['kind'], id: string): boolean;
 }
+
+// There is deliberately no toggle: a toggle replayed on a newer saved list (after a conflict, or a read that landed
+// late) can undo what the user just asked for. Add and remove say what is wanted, so replaying them is safe.
 
 const same = (a: WatchItem, b: WatchItem) => a.kind === b.kind && a.id === b.id;
 
@@ -47,41 +51,41 @@ export function useWatchlist(): Watchlist {
 
   const has = useCallback((kind: WatchItem['kind'], id: string) => items.some((i) => i.kind === kind && i.id === id), [items]);
 
+  // `update` runs its function at once, so `changed` is known when it returns. It stays false when nothing ran
+  // (no signed-in user yet) or the function found nothing to do.
   const add = useCallback(
-    (kind: WatchItem['kind'], id: string) =>
+    (kind: WatchItem['kind'], id: string) => {
+      let changed = false;
       update((prev) => {
         const current = clean(prev);
-        return current.some((i) => i.kind === kind && i.id === id) ? prev : { items: [...current, { kind, id }] };
-      }),
+        if (current.some((i) => i.kind === kind && i.id === id)) return prev;
+        changed = true;
+        return { items: [...current, { kind, id }] };
+      });
+      return changed;
+    },
     [update],
   );
 
   const remove = useCallback(
-    (kind: WatchItem['kind'], id: string) =>
+    (kind: WatchItem['kind'], id: string) => {
+      let changed = false;
       update((prev) => {
         const current = clean(prev);
-        return current.some((i) => i.kind === kind && i.id === id)
-          ? { items: current.filter((i) => !(i.kind === kind && i.id === id)) }
-          : prev;
-      }),
-    [update],
-  );
-
-  const toggle = useCallback(
-    (kind: WatchItem['kind'], id: string) =>
-      update((prev) => {
-        const current = clean(prev);
-        return current.some((i) => i.kind === kind && i.id === id)
-          ? { items: current.filter((i) => !(i.kind === kind && i.id === id)) }
-          : { items: [...current, { kind, id }] };
-      }),
+        if (!current.some((i) => i.kind === kind && i.id === id)) return prev;
+        changed = true;
+        return { items: current.filter((i) => !(i.kind === kind && i.id === id)) };
+      });
+      return changed;
+    },
     [update],
   );
 
   const move = useCallback(
     (index: number, delta: number) => {
       const item = items[index];
-      if (!item) return;
+      if (!item) return false;
+      let changed = false;
       update((prev) => {
         const current = clean(prev);
         const from = current.findIndex((i) => same(i, item));
@@ -91,11 +95,13 @@ export function useWatchlist(): Watchlist {
         const next = [...current];
         next.splice(from, 1);
         next.splice(to, 0, item);
+        changed = true;
         return { items: next };
       });
+      return changed;
     },
     [items, update],
   );
 
-  return { items, status, has, add, toggle, move, remove };
+  return { items, status, has, add, move, remove };
 }

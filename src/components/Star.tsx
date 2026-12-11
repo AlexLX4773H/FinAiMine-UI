@@ -1,5 +1,8 @@
 import { Star as StarIcon } from 'lucide-react';
 import type { MouseEvent } from 'react';
+// A component reaching into a feature is a layering shortcut, kept on purpose: the Star is only ever the watchlist's
+// toggle, and every table and page would otherwise have to wire the same three lines. Revisit if a second kind of
+// star appears.
 import { useWatchlist } from '../features/watchlist/useWatchlist';
 import styles from './Star.module.css';
 
@@ -13,17 +16,17 @@ interface StarProps {
   onToggle?: () => void;
 }
 
-/**
- * The watchlist toggle. Given only `kind` and `id` it reads and changes the user's watchlist itself.
- * Starring never activates the row or card it sits in.
- */
-export function Star({ kind, id, on, onToggle }: StarProps) {
-  const watchlist = useWatchlist();
-  const starred = on ?? watchlist.has(kind, id);
+interface StarButtonProps {
+  id: string;
+  kind: 'stock' | 'fund';
+  starred: boolean;
+  onPress: () => void;
+}
+
+function StarButton({ id, kind, starred, onPress }: StarButtonProps) {
   const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    if (onToggle) onToggle();
-    else watchlist.toggle(kind, id);
+    onPress();
   };
   return (
     <button
@@ -38,4 +41,27 @@ export function Star({ kind, id, on, onToggle }: StarProps) {
       <StarIcon size={16} strokeWidth={1.5} fill={starred ? 'currentColor' : 'none'} aria-hidden="true" />
     </button>
   );
+}
+
+/** Reads and changes the user's watchlist. A press adds when it shows unstarred and removes when it shows starred. */
+function WatchlistStar({ kind, id, on, onToggle }: StarProps) {
+  const watchlist = useWatchlist();
+  const starred = on ?? watchlist.has(kind, id);
+  const press = () => {
+    if (onToggle) onToggle();
+    else if (starred) watchlist.remove(kind, id);
+    else watchlist.add(kind, id);
+  };
+  return <StarButton id={id} kind={kind} starred={starred} onPress={press} />;
+}
+
+/**
+ * The watchlist toggle. Given only `kind` and `id` it is connected to the user's watchlist. With both `on` and
+ * `onToggle` it is a plain button and does not subscribe to saved state at all (a table of fifty rows should not).
+ * Starring never activates the row or card it sits in.
+ */
+export function Star(props: StarProps) {
+  const { kind, id, on, onToggle } = props;
+  if (on !== undefined && onToggle) return <StarButton id={id} kind={kind} starred={on} onPress={onToggle} />;
+  return <WatchlistStar {...props} />;
 }
