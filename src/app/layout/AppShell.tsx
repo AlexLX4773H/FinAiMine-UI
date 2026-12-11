@@ -61,7 +61,7 @@ export function AppShell() {
         </div>
         <div className={styles.body} data-sidebar={sidebar} data-dock={dock} data-animate={animate}>
           {sidebar !== 'hidden' && <Sidebar state={sidebar} onToggle={toggleSidebar} />}
-          <main className={styles.main}>
+          <main className={styles.main} tabIndex={-1}>
             <Outlet />
           </main>
           {dock !== 'page' && <Dock state={dock} onSetOpen={setDockOpen} />}

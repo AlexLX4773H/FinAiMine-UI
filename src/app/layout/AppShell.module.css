@@ -56,3 +56,8 @@
   min-height: 0;
   overflow: auto;
 }
+
+/* Only ever focused by code (the palette returning focus to the page), never a tab stop. */
+.main:focus {
+  outline: none;
+}

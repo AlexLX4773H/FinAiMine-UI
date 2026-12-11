@@ -2,6 +2,7 @@ import { Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useShortcut } from '../../lib/keys';
 import { SEARCH_HINT } from '../../lib/shortcutHint';
+import { FALLBACK_OPENER_ATTRIBUTE } from '../../features/search/CommandPalette';
 import { usePalette } from '../palette/PaletteContext';
 import { useBand } from './bands';
 import { FreshnessPill } from './FreshnessPill';
@@ -13,6 +14,8 @@ const SEARCH_ICON_SIZE = 16;
 const SEARCH_ICON_STROKE = 1.5;
 // Ctrl and Cmd both work (`mod`), so both are announced.
 const SEARCH_KEYS = 'Control+K Meta+K';
+// Where the palette returns focus to if the control that opened it has gone.
+const FALLBACK_OPENER = { [FALLBACK_OPENER_ATTRIBUTE]: '' };
 
 /** The 48px bar: wordmark, search, data freshness and the user menu. On mobile the search and the user shrink to icons. */
 export function TopBar() {
@@ -30,11 +33,11 @@ export function TopBar() {
         <Wordmark />
       </Link>
       {mobile ? (
-        <button type="button" className={styles.searchIcon} aria-label="Search" aria-keyshortcuts={SEARCH_KEYS} onClick={openSearch}>
+        <button type="button" className={styles.searchIcon} aria-label="Search" aria-keyshortcuts={SEARCH_KEYS} onClick={openSearch} {...FALLBACK_OPENER}>
           <Search size={18} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
         </button>
       ) : (
-        <button type="button" className={styles.search} aria-keyshortcuts={SEARCH_KEYS} onClick={openSearch}>
+        <button type="button" className={styles.search} aria-keyshortcuts={SEARCH_KEYS} onClick={openSearch} {...FALLBACK_OPENER}>
           <Search size={SEARCH_ICON_SIZE} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
           <span className={styles.searchText}>Search stocks &amp; funds&hellip;</span>
           <kbd className={styles.hint} aria-hidden>

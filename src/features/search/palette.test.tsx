@@ -1,7 +1,7 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TopBar } from '../../app/layout/TopBar';
 import type { FundsResponse, SearchResponse, StocksResponse } from '../../data/contract';
@@ -177,6 +177,36 @@ describe('opening', () => {
     expect(searchBox()).toHaveValue('');
   });
 
+  const notFoundThenStock = (
+    <Routes>
+      <Route path="*" element={<NotFound />} />
+      <Route path="/stocks/:symbol" element={<p>Stock page</p>} />
+    </Routes>
+  );
+
+  it('returns focus to the top bar search when the control that opened it has gone', async () => {
+    const { user } = await mount({ path: '/nowhere', ui: notFoundThenStock });
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.keyboard('tcs');
+    await option(/Tata Consultancy Services/);
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Stock page')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Search stocks & funds/ })).toHaveFocus());
+  });
+
+  it('returns focus to the page when there is no top bar search either', async () => {
+    setWidth(1500);
+    controller = createPrefsController(storeWith([], []));
+    await renderApp(<main tabIndex={-1}>{notFoundThenStock}</main>, { controller, path: '/nowhere' });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.keyboard('tcs');
+    await option(/Tata Consultancy Services/);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+  });
+
   it("NotFound's Search button opens it in go mode", async () => {
     const { user } = await mount({ ui: <NotFound />, path: '/nowhere' });
     await user.click(screen.getByRole('button', { name: 'Search' }));
@@ -303,6 +333,63 @@ describe('searching and going', () => {
   });
 });
 
+describe('what Enter means while results are on the way', () => {
+  it('opens the top result, not a Page that matched sooner', async () => {
+    const { user } = await mount();
+    await openWithKeys(user);
+    await user.keyboard('fu');
+    const top = (await sampleSource.search('fu')).results[0];
+    expect(top.kind).toBe('fund');
+    await option(new RegExp(top.name));
+    // The Page matching "fu" comes after the results, and the highlight is on the first row.
+    const rows = screen.getAllByRole('option');
+    expect(rows[0]).toHaveAttribute('aria-selected', 'true');
+    expect(rows[rows.length - 1]).toHaveTextContent('Funds');
+    await user.keyboard('{Enter}');
+    expect(pathname()).toBe(`/funds/${top.id}`);
+  });
+
+  it('does nothing on Enter while the search is still waiting out the pause', async () => {
+    const { user } = await mount();
+    await openWithKeys(user);
+    await user.keyboard('fu{Enter}');
+    expect(pathname()).toBe('/');
+    expect(palette()).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Funds' })).not.toBeInTheDocument();
+    await screen.findAllByRole('option', { name: /Fund/ });
+    expect(pathname()).toBe('/');
+  });
+
+  it('never shows a slow answer for words that have since changed', async () => {
+    const answers = new Map<string, (value: SearchResponse) => void>();
+    source.search.mockImplementation((q: string) => new Promise<SearchResponse>((resolve) => answers.set(q, resolve)));
+    const { user } = await mount();
+    await openWithKeys(user);
+    await user.keyboard('r');
+    await waitFor(() => expect(answers.has('r')).toBe(true));
+    await user.keyboard('e');
+    await waitFor(() => expect(answers.has('re')).toBe(true));
+    await act(async () => answers.get('re')!(await sampleSource.search('re')));
+    await option(/Reliance Industries/);
+    // The answer for "r" lands last.
+    await act(async () =>
+      answers.get('r')!({ results: [{ kind: 'stock', id: 'RSTOCK', name: 'Late Answer Ltd', last: 1, ret_1d_pct: 0 }] }),
+    );
+    expect(screen.queryByText('Late Answer Ltd')).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Reliance Industries/ })).toBeInTheDocument();
+  });
+
+  it('opens a symbol with an ampersand by its encoded address', async () => {
+    source.search.mockResolvedValue({ results: [{ kind: 'stock', id: 'M&M', name: 'Mahindra', last: 1, ret_1d_pct: 0 }] });
+    const { user } = await mount();
+    await openWithKeys(user);
+    await user.keyboard('m');
+    await option(/Mahindra/);
+    await user.keyboard('{Enter}');
+    expect(pathname()).toBe('/stocks/M%26M');
+  });
+});
+
 describe('no match', () => {
   it('no match copy includes counts', async () => {
     const { user } = await mount();
@@ -420,6 +507,26 @@ describe('watchlist from the palette', () => {
     expect(saved()).toEqual([]);
   });
 
+  it('Meta Enter adds too', async () => {
+    const { user } = await mount();
+    await openWithKeys(user);
+    await user.keyboard('tcs');
+    await option(/Tata Consultancy Services/);
+    await user.keyboard('{Meta>}{Enter}{/Meta}');
+    expect(saved()).toEqual([stock('TCS')]);
+    expect(palette()).toBeInTheDocument();
+  });
+
+  it('Ctrl Enter on a Page does nothing, and does not open it', async () => {
+    const { user } = await mount({ path: '/news' });
+    await openWithKeys(user);
+    expect(await option('Markets')).toHaveAttribute('aria-selected', 'true');
+    await ctrlEnter(user);
+    expect(saved()).toEqual([]);
+    expect(pathname()).toBe('/news');
+    expect(palette()).toBeInTheDocument();
+  });
+
   it('Ctrl Enter on a fund adds it, and does nothing on the Index or a page', async () => {
     const { user } = await mount();
     await openWithKeys(user);
@@ -464,6 +571,21 @@ describe('watchlist from the palette', () => {
     await user.keyboard('{Enter}');
     expect(saved()).toEqual([stock('TCS')]);
     noPalette();
+  });
+
+  it('add mode with nothing recent says what to type', async () => {
+    const { user } = await mount({ ui: <WatchlistPanel /> });
+    await user.click(screen.getByRole('button', { name: 'Add to watchlist' }));
+    expect(screen.getByText('Type a stock or fund name to add it.')).toBeInTheDocument();
+    await user.keyboard('t');
+    expect(screen.queryByText('Type a stock or fund name to add it.')).not.toBeInTheDocument();
+  });
+
+  it('add mode with recent items shows them instead of the hint', async () => {
+    const { user } = await mount({ ui: <WatchlistPanel />, recent: [stock('TCS')] });
+    await user.click(screen.getByRole('button', { name: 'Add to watchlist' }));
+    expect(await option(/Tata Consultancy Services/)).toBeInTheDocument();
+    expect(screen.queryByText('Type a stock or fund name to add it.')).not.toBeInTheDocument();
   });
 
   it('opening it with Ctrl K while it is open in add mode switches to search', async () => {

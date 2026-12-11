@@ -1,5 +1,5 @@
 import { Command } from 'cmdk';
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useBand } from '../../app/layout/bands';
 import type { FundRow, StockRow } from '../../data/contract';
@@ -27,6 +27,11 @@ const PLACEHOLDER: Record<PaletteMode, string> = {
   go: 'Search stocks, funds and pages',
   add: 'Add to watchlist…',
 };
+/** Where focus goes when the control that opened the palette is gone (a page that navigated away). */
+export const FALLBACK_OPENER_ATTRIBUTE = 'data-palette-fallback';
+/** How long to let a page change finish before looking for where focus ended up. */
+const FOCUS_SETTLE_MS = 50;
+const ADD_HINT = 'Type a stock or fund name to add it.';
 const SEARCH_FAILED = "Search isn't available right now. Try again in a moment.";
 
 interface CommandPaletteProps {
@@ -59,7 +64,17 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
   const [opener] = useState(() => document.activeElement);
   useEffect(
     () => () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (!(opener instanceof HTMLElement) || opener === document.body) return;
+      if (opener.isConnected) opener.focus();
+      // Choosing a result can take the opener's page away a moment after the palette closes (the router changes page
+      // in a transition). If so, and focus has been left nowhere, it goes to the top bar's search, else the page.
+      setTimeout(() => {
+        if (opener.isConnected) return;
+        const active = document.activeElement;
+        if (active && active !== document.body) return;
+        const fallback = document.querySelector<HTMLElement>(`[${FALLBACK_OPENER_ATTRIBUTE}]`) ?? document.querySelector('main');
+        fallback?.focus();
+      }, FOCUS_SETTLE_MS);
     },
     [opener],
   );
@@ -94,7 +109,10 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
     () => cleanRecent(prefs.recent).slice(0, RECENT_MAX).map((item) => instrumentFromRecent(item, stockLookup, fundLookup)),
     [prefs.recent, stockLookup, fundLookup],
   );
-  const pages = useMemo(() => (mode === 'go' ? pageEntries(text, mobile) : []), [mode, text, mobile]);
+  // Pages wait for the results like everything else: a Page shown early would take the highlight, and Enter would open
+  // it instead of the best match that lands a moment later.
+  const ready = text === '' || (settled && !searching);
+  const pages = useMemo(() => (mode === 'go' && ready ? pageEntries(text, mobile) : []), [mode, ready, text, mobile]);
 
   const indexes = mode === 'go' ? results.filter((r) => r.type === 'index') : [];
   const stockResults = results.filter((r) => r.type === 'stock');
@@ -113,6 +131,13 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
         ];
   const shown = groups.filter((group) => group.entries.length > 0);
   const byValue = new Map(shown.flatMap((group) => group.entries).map((entry) => [entry.value, entry]));
+  // The highlight goes to the first row whenever the rows change, so Enter always means the top row now showing, and
+  // means nothing while there are none (typing, or waiting for results).
+  const order = shown.flatMap((group) => group.entries.map((entry) => entry.value));
+  const orderKey = order.join('\n');
+  useLayoutEffect(() => {
+    setHighlight(orderKey === '' ? '' : orderKey.split('\n')[0]);
+  }, [orderKey]);
   const noMatch = text !== '' && settled && !searching && !failed && byValue.size === 0;
 
   const close = () => onOpenChange(false);
@@ -171,6 +196,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
       <Command.List className={styles.list} label="Results">
         {searching && <p className={styles.note}>Searching…</p>}
         {failed && <p className={styles.note}>{SEARCH_FAILED}</p>}
+        {mode === 'add' && text === '' && shown.length === 0 && <p className={styles.note}>{ADD_HINT}</p>}
         {shown.map((group) => (
           <Command.Group key={group.heading} heading={group.heading}>
             {group.entries.map((entry) => (
