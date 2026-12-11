@@ -9,6 +9,8 @@ const library = vi.hoisted(() => ({
   options: undefined as Options | undefined,
   actions: new Map<string, (data?: unknown) => void>(),
   dom: undefined as HTMLElement | undefined,
+  width: 800,
+  setBarSpace: vi.fn(),
 }));
 
 vi.mock('klinecharts', () => {
@@ -16,7 +18,12 @@ vi.mock('klinecharts', () => {
     getDom: () => library.dom,
     subscribeAction: (type: string, cb: (data?: unknown) => void) => library.actions.set(type, cb),
     convertFromPixel: () => [{ dataIndex: 1 }],
-    getSize: () => null,
+    getSize: () => ({ width: library.width, height: 400, left: 0, right: library.width, top: 0, bottom: 400 }),
+    setBarSpace: (space: number) => library.setBarSpace(space),
+    // The real library reports a zoom and a scroll as they happen, including the ones the adapter asks for itself.
+    zoomAtCoordinate: () => library.actions.get('onZoom')?.({ scale: 1.1 }),
+    scrollByDistance: () => library.actions.get('onScroll')?.({ distance: 30 }),
+    scrollToRealTime: () => library.actions.get('onScroll')?.({ distance: 8 }),
     getVisibleRange: () => ({ from: 0, to: 3, realFrom: 0, realTo: 3 }),
     getBarSpace: () => ({ bar: 8, halfBar: 4, gapBar: 6, halfGapBar: 3 }),
   };
@@ -112,6 +119,8 @@ describe('createKlineEngine', () => {
     library.options = undefined;
     library.actions.clear();
     library.dom = document.createElement('div');
+    library.width = 800;
+    library.setBarSpace.mockClear();
   });
 
   it("turns the library's own hotkeys off: they listen on the whole page", () => {
@@ -150,5 +159,104 @@ describe('createKlineEngine', () => {
     engine.clearCrosshair();
     engine.clearCrosshair();
     expect(seen).toEqual(['2026-12-08', null]);
+  });
+});
+
+describe('createKlineEngine resize', () => {
+  const week = Array.from({ length: 30 }, (_, i) => bar(`2026-11-${String(i + 1).padStart(2, '0')}`));
+  // The space is the plot width less the right gap, shared by the bars and one slot of slack, capped at 48.
+  // The library lays out in a microtask, and the refit waits for it.
+  const settled = () => Promise.resolve().then(() => Promise.resolve());
+  const spaceFor = (width: number) => Math.min(48, Math.floor((width - 8) / 31));
+
+  beforeEach(() => {
+    library.options = undefined;
+    library.actions.clear();
+    library.dom = document.createElement('div');
+    library.width = 800;
+    library.setBarSpace.mockClear();
+  });
+
+  it('fits the range to the width when the bars are set', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(week);
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(800));
+  });
+
+  it('refits to the new width when the chart is resized while it is still fitted', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(week);
+    library.width = 1400;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(1400));
+    library.width = 500;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(500));
+  });
+
+  it("is not taken out of the fitted view by its own fit's scroll", async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(week);
+    engine.resize();
+    await settled();
+    library.setBarSpace.mockClear();
+    library.width = 1000;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the view the user zoomed to', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(week);
+    engine.zoom(2);
+    library.setBarSpace.mockClear();
+    library.width = 1400;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+  });
+
+  it('keeps the view the user scrolled to, by the chart itself or by the crosshair keys', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(week);
+    library.actions.get('onScroll')?.({ distance: 40 }); // a drag or the wheel
+    library.setBarSpace.mockClear();
+    library.width = 1400;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+  });
+
+  it('fits again once new bars are set, after a zoom', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(week);
+    engine.zoom(2);
+    engine.setBars(week);
+    library.setBarSpace.mockClear();
+    library.width = 1400;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(1400));
+  });
+
+  it('does nothing about the fit when the chart has no size yet, or no bars', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    library.width = 1400;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+  });
+
+  it('does not refit a chart that was destroyed while the layout was pending', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(week);
+    library.setBarSpace.mockClear();
+    engine.resize();
+    engine.destroy();
+    await settled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
   });
 });

@@ -335,13 +335,29 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
 
   const drawings = (): Overlay[] => chart.getOverlays().filter((o) => DRAWING_NAMES.has(o.name));
 
+  // True while the view is the one `fit` made: nobody has zoomed or panned since. Only then does a resize refit.
+  let fitted = true;
+  let fitting = false;
+  // The library reports a zoom or a scroll whoever asked for it, and does so before the call returns.
+  const leaveFitted = () => {
+    if (!fitting) fitted = false;
+  };
+  chart.subscribeAction('onZoom', leaveFitted);
+  chart.subscribeAction('onScroll', leaveFitted);
+
   const fit = () => {
     const size = chart.getSize(PRICE_PANE, 'main');
     if (!size || rows.length === 0) return;
     const space = Math.min(MAX_FIT_BAR_SPACE, Math.max(MIN_BAR_SPACE, (size.width - RIGHT_OFFSET_PX) / (rows.length + 1)));
-    // A whole number of pixels keeps one-pixel candle outlines on the pixel grid, where they stay crisp.
-    chart.setBarSpace(space >= 2 ? Math.floor(space) : space);
-    chart.scrollToRealTime(0);
+    fitting = true;
+    try {
+      // A whole number of pixels keeps one-pixel candle outlines on the pixel grid, where they stay crisp.
+      chart.setBarSpace(space >= 2 ? Math.floor(space) : space);
+      chart.scrollToRealTime(0);
+    } finally {
+      fitting = false;
+    }
+    fitted = true;
   };
 
   const pointerAt = (index: number) => {
@@ -531,6 +547,13 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
 
     resize() {
       chart.resize();
+      // The chosen range should keep filling the plot. A view the user has zoomed or panned is theirs, and stays.
+      // The library measures its panes in a microtask after `resize`, so the new width is only there once this runs.
+      if (fitted) {
+        void Promise.resolve().then(() => {
+          if (!destroyed && fitted) fit();
+        });
+      }
     },
 
     destroy() {
@@ -540,6 +563,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       dom?.removeEventListener('mouseleave', onPointerLeave);
       chart.unsubscribeAction('onCrosshairChange', onCrosshairChange);
       chart.unsubscribeAction('onVisibleRangeChange', scheduleRange);
+      chart.unsubscribeAction('onZoom', leaveFitted);
+      chart.unsubscribeAction('onScroll', leaveFitted);
       crosshairListeners.clear();
       drawingListeners.clear();
       rangeListeners.clear();
