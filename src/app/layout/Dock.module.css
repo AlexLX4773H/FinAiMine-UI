@@ -66,14 +66,6 @@
   overflow: auto;
 }
 
-.placeholder {
-  margin: 0;
-  padding: var(--space-4);
-  color: var(--silver-dim);
-  font-size: var(--t-sm);
-  line-height: var(--t-sm-lh);
-}
-
 .iconButton {
   display: grid;
   place-items: center;

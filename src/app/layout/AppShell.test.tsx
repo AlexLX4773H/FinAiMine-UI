@@ -1,6 +1,6 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ import { AppShell } from './AppShell';
 import { useDockSlot } from './DockContext';
 
 // The top bar asks for the user and the data date; neither answers here, so nothing in the shell changes mid-test.
-const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
+const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn(), stocks: vi.fn(), funds: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
 const emptyStore: PrefsStore = {
@@ -50,6 +50,8 @@ const prefs = (c: PrefsController) => c.snapshot('prefs').value;
 beforeEach(() => {
   source.me.mockReset().mockReturnValue(new Promise(() => undefined));
   source.overview.mockReset().mockReturnValue(new Promise(() => undefined));
+  source.stocks.mockReset().mockReturnValue(new Promise(() => undefined));
+  source.funds.mockReset().mockReturnValue(new Promise(() => undefined));
 });
 
 afterEach(() => {
@@ -74,11 +76,11 @@ describe('AppShell', () => {
     expect(screen.getByRole('main')).toHaveTextContent('Markets page');
   });
 
-  it('shows the dock open on wide windows, with the Watchlist tab and its placeholder', async () => {
+  it('shows the dock open on wide windows, with the Watchlist tab and its panel', async () => {
     await mountShell(1500);
     expect(screen.getByRole('tab', { name: 'Watchlist', selected: true })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull();
-    expect(screen.getByRole('tabpanel', { name: 'Watchlist' })).toHaveTextContent('Watchlist');
+    expect(within(screen.getByRole('tabpanel', { name: 'Watchlist' })).getByRole('list', { name: 'Watchlist' })).toBeInTheDocument();
   });
 
   it('Ctrl B writes the opposite sidebar state to prefs.sidebar for this band only', async () => {

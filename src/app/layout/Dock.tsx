@@ -1,6 +1,7 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import { ChevronsLeft, ChevronsRight, Info, Newspaper, Star, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { WatchlistPanel } from '../../features/watchlist/WatchlistPanel';
 import { useShortcut } from '../../lib/keys';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import type { DockState } from './bands';
@@ -79,7 +80,7 @@ export function Dock({ state, onSetOpen }: DockProps) {
         </Tip>
       </div>
       <Tabs.Content value="watchlist" className={styles.content}>
-        <p className={styles.placeholder}>Watchlist</p>
+        <WatchlistPanel variant="dock" />
       </Tabs.Content>
       {slot.details && (
         <Tabs.Content value="details" className={styles.content}>
