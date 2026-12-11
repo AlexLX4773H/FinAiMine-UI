@@ -23,11 +23,22 @@
   overflow: hidden;
 }
 
-/* The chart takes whatever the legend leaves. */
-.canvas {
+/* The chart takes whatever the legend leaves. The indicator legends sit on top of it, each at the top of its pane. */
+.plot {
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.legends {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
 /* The figures under the crosshair, in a row of their own above the chart, so they never sit on a price. */

@@ -22,6 +22,8 @@ export interface ChartColors {
 
 const SERIES_TOKENS = ['--series-1', '--series-2', '--series-3', '--series-4'] as const;
 const LABEL_SIZE = 11;
+/** The opacity of a histogram or a volume bar. */
+export const BAR_ALPHA = 0.6;
 /** Candles for a bar that has no figures: nothing is drawn, so the slot reads as a gap. */
 const INVISIBLE = 'transparent';
 
@@ -30,6 +32,17 @@ function token(style: CSSStyleDeclaration, name: string): string {
   // A missing token would paint the chart in whatever the canvas defaults to, so fail where the cause is visible.
   if (value === '') throw new Error(`Design token ${name} is not defined`);
   return value;
+}
+
+/** The user-series palette, in the order it is handed out. */
+export function seriesPalette(root: Element = document.documentElement): string[] {
+  const s = getComputedStyle(root);
+  return SERIES_TOKENS.map((name) => token(s, name));
+}
+
+/** A token colour at a given opacity, for canvas fills that should sit back (volume, histograms). */
+export function withAlpha(colour: string, alpha: number): string {
+  return `color-mix(in srgb, ${colour} ${Math.round(alpha * 100)}%, transparent)`;
 }
 
 /** Every chart colour, resolved from the tokens on `root`. */
@@ -47,7 +60,7 @@ export function chartColors(root: Element = document.documentElement): ChartColo
     silverDim: token(s, '--silver-dim'),
     surface: token(s, '--surface'),
     surface2: token(s, '--surface-2'),
-    series: SERIES_TOKENS.map((name) => token(s, name)),
+    series: seriesPalette(root),
     font: token(s, '--font-sans'),
   };
 }
@@ -139,6 +152,18 @@ export function chartStyles(root: Element = document.documentElement): DeepParti
     },
     indicator: {
       lines: colors.series.map((color) => ({ color, size: 1, style: 'solid', smooth: false, dashedValue: [2, 2] })),
+      // A histogram (the built-in MACD) sits behind the lines: up and down at 60%, not the loud candle colours.
+      bars: [
+        {
+          style: 'fill',
+          borderStyle: 'solid',
+          borderSize: 1,
+          borderDashedValue: [2, 2],
+          upColor: withAlpha(colors.up, BAR_ALPHA),
+          downColor: withAlpha(colors.down, BAR_ALPHA),
+          noChangeColor: withAlpha(colors.flat, BAR_ALPHA),
+        },
+      ],
       lastValueMark: { show: false },
       tooltip: { showRule: 'none' },
     },

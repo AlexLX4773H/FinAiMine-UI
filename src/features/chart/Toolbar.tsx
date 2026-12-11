@@ -22,8 +22,6 @@ const TYPES: ReadonlyArray<{ value: ChartType; label: string }> = [
   { value: 'area', label: 'Area' },
 ];
 
-const LATER = 'Coming in a later release';
-
 interface IconButtonProps {
   label: string;
   tip: string;
@@ -64,6 +62,12 @@ interface ToolbarProps {
   fullscreen: boolean;
   canFullscreen: boolean;
   onFullscreen: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  /** The indicator menu, which owns its own trigger. */
+  indicators?: ReactNode;
   /**
    * Where menus and tooltips are drawn. They default to the page, which a fullscreen element hides,
    * so the workspace passes its own root.
@@ -71,7 +75,7 @@ interface ToolbarProps {
   portalContainer?: HTMLElement | null;
 }
 
-/** The chart's controls: how far back, which bars, what to draw. Indicators, formulas and layouts join it in later tasks. */
+/** The chart's controls: how far back, which bars, what to draw, and the indicators. Formulas and layouts join it in later tasks. */
 export function Toolbar({
   bars,
   range,
@@ -83,6 +87,11 @@ export function Toolbar({
   fullscreen,
   canFullscreen,
   onFullscreen,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  indicators,
   portalContainer,
 }: ToolbarProps) {
   const reason = unavailableReason(bars);
@@ -116,11 +125,24 @@ export function Toolbar({
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      {indicators}
       <div className={styles.end}>
-        <IconButton label="Undo" tip={LATER} unavailable container={portalContainer}>
+        <IconButton
+          label="Undo"
+          tip={canUndo ? 'Undo (Ctrl Z)' : 'Nothing to undo'}
+          unavailable={!canUndo}
+          onClick={onUndo}
+          container={portalContainer}
+        >
           <Undo2 size={16} strokeWidth={1.5} aria-hidden />
         </IconButton>
-        <IconButton label="Redo" tip={LATER} unavailable container={portalContainer}>
+        <IconButton
+          label="Redo"
+          tip={canRedo ? 'Redo (Ctrl Shift Z)' : 'Nothing to redo'}
+          unavailable={!canRedo}
+          onClick={onRedo}
+          container={portalContainer}
+        >
           <Redo2 size={16} strokeWidth={1.5} aria-hidden />
         </IconButton>
         <IconButton

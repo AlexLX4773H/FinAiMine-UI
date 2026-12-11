@@ -1,0 +1,178 @@
+import { act, renderHook } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { DEFAULTS, type ChartLayout } from '../../lib/prefs/schema';
+import '../../styles/tokens.css';
+import { catalogEntry } from './indicators/catalog';
+import { chartColors } from './theme';
+import { HISTORY_LIMIT, layoutReducer, useUndoableLayout } from './layoutReducer';
+
+const BASE: ChartLayout = DEFAULTS.layouts.default;
+const series = chartColors().series;
+
+function add(state: ChartLayout, kind: string): ChartLayout {
+  return layoutReducer(state, { type: 'addIndicator', kind });
+}
+
+describe('layoutReducer', () => {
+  it('addIndicator assigns next palette colour and unique id', () => {
+    const a = add(BASE, 'sma');
+    const b = add(a, 'sma');
+    const c = add(b, 'rsi');
+    const added = c.indicators.slice(BASE.indicators.length);
+    expect(added.map((i) => i.color)).toEqual([series[0], series[1], series[2]]);
+    const ids = c.indicators.map((i) => i.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(added[0]).toEqual({ id: 'sma', kind: 'sma', params: [20], color: series[0], width: 1, visible: true, pane: 'price' });
+    expect(added[2]).toMatchObject({ kind: 'rsi', params: [14], pane: 'own' });
+    // The default layout is never changed in place.
+    expect(BASE.indicators).toHaveLength(2);
+  });
+
+  it('copies the catalog defaults, so editing one indicator never edits the catalog', () => {
+    const next = add(BASE, 'macd');
+    const macd = next.indicators[next.indicators.length - 1];
+    expect(macd.params).toEqual([12, 26, 9]);
+    expect(macd.params).not.toBe(catalogEntry('macd')?.defaults);
+  });
+
+  it('ignores a kind the catalog does not know', () => {
+    expect(add(BASE, 'nope')).toBe(BASE);
+  });
+
+  it('updates, hides and removes an indicator by id', () => {
+    const withSma = add(BASE, 'sma');
+    const id = withSma.indicators[2].id;
+    const changed = layoutReducer(withSma, { type: 'updateIndicator', id, patch: { params: [50], width: 2 } });
+    expect(changed.indicators[2]).toMatchObject({ params: [50], width: 2, visible: true });
+    const hidden = layoutReducer(changed, { type: 'updateIndicator', id, patch: { visible: false } });
+    expect(hidden.indicators[2].visible).toBe(false);
+    expect(hidden.indicators[2].params).toEqual([50]);
+    const gone = layoutReducer(hidden, { type: 'removeIndicator', id });
+    expect(gone.indicators.map((i) => i.id)).toEqual(['delivery_pct', 'delivery_spikes']);
+    // An id that is not there changes nothing, and says so by returning the same layout.
+    expect(layoutReducer(gone, { type: 'updateIndicator', id: 'x', patch: { visible: false } })).toBe(gone);
+    expect(layoutReducer(gone, { type: 'removeIndicator', id: 'x' })).toBe(gone);
+  });
+
+  it('reuses the id of a removed indicator, so undo and redo agree on ids', () => {
+    const one = add(BASE, 'sma');
+    const none = layoutReducer(one, { type: 'removeIndicator', id: 'sma' });
+    expect(add(none, 'sma').indicators[2].id).toBe('sma');
+    expect(add(one, 'sma').indicators[3].id).toBe('sma_2');
+  });
+
+  it('sets the type, range, interval, compare symbols and pane heights', () => {
+    let s = layoutReducer(BASE, { type: 'setType', value: 'line' });
+    s = layoutReducer(s, { type: 'setRange', value: '1Y' });
+    s = layoutReducer(s, { type: 'setInterval', value: 'W' });
+    s = layoutReducer(s, { type: 'setCompare', symbols: ['TCS'] });
+    s = layoutReducer(s, { type: 'setPaneHeight', pane: 'delivery_pct', height: 120 });
+    expect(s).toMatchObject({ type: 'line', range: '1Y', interval: 'W', compare: ['TCS'], paneHeights: { delivery_pct: 120 } });
+    // The same value again is not a change.
+    expect(layoutReducer(s, { type: 'setType', value: 'line' })).toBe(s);
+    expect(layoutReducer(s, { type: 'setPaneHeight', pane: 'delivery_pct', height: 120 })).toBe(s);
+  });
+
+  it('reset returns default layout', () => {
+    const changed = add(layoutReducer(BASE, { type: 'setRange', value: '5Y' }), 'rsi');
+    expect(layoutReducer(changed, { type: 'reset' })).toEqual(DEFAULTS.layouts.default);
+    const mine: ChartLayout = { ...BASE, range: '1M' };
+    expect(layoutReducer(changed, { type: 'reset', layout: mine })).toBe(mine);
+  });
+});
+
+describe('useUndoableLayout', () => {
+  it('undo/redo restores previous layout', () => {
+    const { result } = renderHook(() => useUndoableLayout(BASE));
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(false);
+
+    act(() => result.current.dispatch({ type: 'addIndicator', kind: 'sma' }));
+    act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
+    expect(result.current.layout.range).toBe('1Y');
+    expect(result.current.layout.indicators).toHaveLength(3);
+    expect(result.current.canUndo).toBe(true);
+
+    act(() => result.current.undo());
+    expect(result.current.layout.range).toBe('6M');
+    expect(result.current.layout.indicators).toHaveLength(3);
+    expect(result.current.canRedo).toBe(true);
+
+    act(() => result.current.undo());
+    expect(result.current.layout).toBe(BASE);
+    expect(result.current.canUndo).toBe(false);
+
+    act(() => result.current.redo());
+    act(() => result.current.redo());
+    expect(result.current.layout.range).toBe('1Y');
+    expect(result.current.layout.indicators.map((i) => i.id)).toEqual(['delivery_pct', 'delivery_spikes', 'sma']);
+    expect(result.current.canRedo).toBe(false);
+  });
+
+  it('a new change after an undo drops the steps that were undone', () => {
+    const { result } = renderHook(() => useUndoableLayout(BASE));
+    act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
+    act(() => result.current.undo());
+    act(() => result.current.dispatch({ type: 'setRange', value: '3M' }));
+    expect(result.current.canRedo).toBe(false);
+    act(() => result.current.undo());
+    expect(result.current.layout.range).toBe('6M');
+  });
+
+  it('a change that changes nothing is not a step', () => {
+    const { result } = renderHook(() => useUndoableLayout(BASE));
+    act(() => result.current.dispatch({ type: 'removeIndicator', id: 'missing' }));
+    act(() => result.current.dispatch({ type: 'setRange', value: '6M' }));
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it('keeps 50 steps', () => {
+    expect(HISTORY_LIMIT).toBe(50);
+    const { result } = renderHook(() => useUndoableLayout(BASE));
+    const ranges = ['1M', '3M'] as const;
+    for (let i = 0; i < 60; i += 1) act(() => result.current.dispatch({ type: 'setRange', value: ranges[i % 2] }));
+    let undone = 0;
+    while (result.current.canUndo) {
+      act(() => result.current.undo());
+      undone += 1;
+    }
+    expect(undone).toBe(50);
+  });
+
+  it('makes a run of changes with one merge key a single step', () => {
+    const { result } = renderHook(() => useUndoableLayout(add(BASE, 'sma')));
+    const patch = (n: number) => ({ type: 'updateIndicator' as const, id: 'sma', patch: { params: [n] } });
+    act(() => result.current.dispatch(patch(5), 'sma:one'));
+    act(() => result.current.dispatch(patch(50), 'sma:one'));
+    act(() => result.current.dispatch(patch(500), 'sma:one'));
+    expect(result.current.layout.indicators[2].params).toEqual([500]);
+    act(() => result.current.undo());
+    expect(result.current.layout.indicators[2].params).toEqual([20]);
+    expect(result.current.canUndo).toBe(false);
+    // Another key, or no key, starts a new step.
+    act(() => result.current.dispatch(patch(5), 'sma:two'));
+    act(() => result.current.dispatch(patch(6), 'sma:three'));
+    act(() => result.current.dispatch(patch(7)));
+    act(() => result.current.dispatch(patch(8)));
+    act(() => result.current.undo());
+    expect(result.current.layout.indicators[2].params).toEqual([7]);
+  });
+
+  it('can be reset and the reset undone', () => {
+    const { result } = renderHook(() => useUndoableLayout(BASE));
+    act(() => result.current.dispatch({ type: 'addIndicator', kind: 'rsi' }));
+    act(() => result.current.dispatch({ type: 'reset' }));
+    expect(result.current.layout).toEqual(BASE);
+    act(() => result.current.undo());
+    expect(result.current.layout.indicators).toHaveLength(3);
+  });
+
+  it('keeps undo, redo and dispatch stable between renders', () => {
+    const { result, rerender } = renderHook(() => useUndoableLayout(BASE));
+    const first = result.current;
+    rerender();
+    expect(result.current.undo).toBe(first.undo);
+    expect(result.current.redo).toBe(first.redo);
+    expect(result.current.dispatch).toBe(first.dispatch);
+  });
+});

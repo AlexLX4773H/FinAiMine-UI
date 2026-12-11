@@ -12,6 +12,8 @@ interface ExplainProps {
   term: TermId;
   /** The figure being labelled, if any. A term with a reading turns it into a sentence. */
   value?: number | null;
+  /** Where the popover is drawn. Give the fullscreen element when the label can be inside one. */
+  container?: HTMLElement | null;
   children: ReactNode;
 }
 
@@ -23,7 +25,7 @@ interface ExplainProps {
  * It renders a button, so do not place it inside another button, a clickable row or a link: nested interactive
  * elements are invalid and the inner one would swallow the outer one's clicks. Put it on the label beside them.
  */
-export function Explain({ term, value, children }: ExplainProps) {
+export function Explain({ term, value, container, children }: ExplainProps) {
   const [{ explanations }] = usePref('prefs');
   const entry = TERMS[term];
   const reading = entry.read && value != null && Number.isFinite(value) ? entry.read(value) : null;
@@ -98,7 +100,7 @@ export function Explain({ term, value, children }: ExplainProps) {
       >
         {children}
       </Popover.Trigger>
-      <Popover.Portal>
+      <Popover.Portal container={container}>
         <Popover.Content
           ref={contentRef}
           className={styles.popover}

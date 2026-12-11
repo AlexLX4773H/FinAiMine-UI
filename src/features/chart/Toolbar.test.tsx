@@ -37,6 +37,10 @@ function setup(over: Partial<Parameters<typeof Toolbar>[0]> = {}) {
     fullscreen: false,
     canFullscreen: true,
     onFullscreen: vi.fn(),
+    canUndo: false,
+    canRedo: false,
+    onUndo: vi.fn(),
+    onRedo: vi.fn(),
     ...over,
   };
   render(
@@ -99,13 +103,30 @@ describe('Toolbar', () => {
     expect(screen.getByRole('button', { name: 'Chart type: Line' })).toBeInTheDocument();
   });
 
-  it('keeps undo and redo off with a reason, and still reachable from the keyboard', async () => {
-    setup();
-    expect(screen.getByRole('button', { name: 'Redo' })).toHaveAttribute('aria-disabled', 'true');
+  it('keeps undo and redo off with a reason while there is nothing to go back to, and still reachable from the keyboard', async () => {
+    const props = setup();
+    const redo = screen.getByRole('button', { name: 'Redo' });
+    expect(redo).toHaveAttribute('aria-disabled', 'true');
     const undo = screen.getByRole('button', { name: 'Undo' });
     expect(undo).toHaveAttribute('aria-disabled', 'true');
     undo.focus();
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Coming in a later release');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Nothing to undo');
+    await userEvent.click(undo);
+    await userEvent.click(redo);
+    expect(props.onUndo).not.toHaveBeenCalled();
+    expect(props.onRedo).not.toHaveBeenCalled();
+  });
+
+  it('undoes and redoes when there is something to go back to', async () => {
+    const props = setup({ canUndo: true, canRedo: true });
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    expect(undo).not.toHaveAttribute('aria-disabled');
+    await userEvent.click(undo);
+    await userEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(props.onUndo).toHaveBeenCalledOnce();
+    expect(props.onRedo).toHaveBeenCalledOnce();
+    undo.focus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Undo (Ctrl Z)');
   });
 
   it('toggles fullscreen and reports its state', async () => {
@@ -129,7 +150,7 @@ describe('Toolbar', () => {
     expect(within(host).getByRole('menu')).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
     screen.getByRole('button', { name: 'Undo' }).focus();
-    expect(await within(host).findByRole('tooltip')).toHaveTextContent('Coming in a later release');
+    expect(await within(host).findByRole('tooltip')).toHaveTextContent('Nothing to undo');
     host.remove();
   });
 

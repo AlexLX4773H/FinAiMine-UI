@@ -1,26 +1,33 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
+import type { IndexBar } from '../../data/contract';
 import { inr, num, sessionDate, shares, shortDate, weekdayDate } from '../../lib/format';
-import { DEFAULTS, type ChartLayout, type ChartType, type Interval, type RangeKey } from '../../lib/prefs/schema';
-import { aggregate, rangeAvailable, sliceRange, type Bar } from './bars';
+import { isTypingTarget } from '../../lib/keys';
+import { DEFAULTS, type ChartLayout, type IndicatorConfig, type Interval, type RangeKey } from '../../lib/prefs/schema';
+import { aggregate, alignNifty, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
 import styles from './ChartWorkspace.module.css';
-import type { ChartEngine, CrosshairPoint, VisibleRange } from './engine';
+import type { ChartEngine, CrosshairPoint, IndicatorReadouts, PaneBox, VisibleRange } from './engine';
+import { IndicatorMenu } from './IndicatorMenu';
 import { createKlineEngine } from './kline';
+import { useUndoableLayout } from './layoutReducer';
+import { PaneLegend } from './Legend';
 import { Toolbar } from './Toolbar';
 
 const START_STEP = -Number.MAX_SAFE_INTEGER;
 const END_STEP = Number.MAX_SAFE_INTEGER;
 const NOT_THERE = 'Not in the warehouse for this session';
 
-type Initial = Partial<Pick<ChartLayout, 'type' | 'range' | 'interval' | 'indicators'>>;
-
 interface ChartWorkspaceProps {
   symbol: string;
   /** The whole daily history, oldest first. */
   bars: Bar[];
+  /** The Nifty 50's closes, for the indicators that compare with it. Without them those show no values. */
+  nifty?: readonly IndexBar[];
   /** Where the chart starts: the saved layout. Changes after mount are the user's own. */
-  initial?: Initial;
+  initial?: Partial<ChartLayout>;
+  /** The layout after each change the user makes (never the layout it started from), for saving. */
+  onLayoutChange?: (layout: ChartLayout) => void;
   /** The first and last visible bar, once a zoom or pan has settled. */
   onVisibleRange?: (range: VisibleRange) => void;
   /** Builds the chart in an element. Replaced by a fake in tests. */
@@ -89,19 +96,24 @@ function summary(range: RangeKey, interval: Interval, shown: Bar[]): string {
 export function ChartWorkspace({
   symbol,
   bars,
+  nifty,
   initial,
+  onLayoutChange,
   onVisibleRange,
   createEngine = createKlineEngine,
 }: ChartWorkspaceProps) {
   // Held in a ref: an inline function would otherwise be a new engine on every render.
   const createEngineRef = useRef(createEngine);
   createEngineRef.current = createEngine;
-  const start = { ...DEFAULTS.layouts.default, ...initial };
-  const [wantedRange, setRange] = useState<RangeKey>(start.range);
-  const [interval, setInterval] = useState<Interval>(start.interval);
-  const [type, setType] = useState<ChartType>(start.type);
+  // The layout is the one thing the user changes, and every change to it can be undone.
+  const { layout, dispatch, undo, redo, canUndo, canRedo } = useUndoableLayout({ ...DEFAULTS.layouts.default, ...initial });
+  const { type, interval, indicators, range: wantedRange } = layout;
   const [engine, setEngine] = useState<ChartEngine | null>(null);
   const [point, setPoint] = useState<CrosshairPoint | null>(null);
+  const [readouts, setReadouts] = useState<IndicatorReadouts>({});
+  const [panes, setPanes] = useState<PaneBox[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchFocus, setSearchFocus] = useState(0);
   const [announce, setAnnounce] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
 
@@ -116,13 +128,17 @@ export function ChartWorkspace({
   const keyboardMove = useRef(false);
   const visibleRangeRef = useRef(onVisibleRange);
   visibleRangeRef.current = onVisibleRange;
-  const indicatorsRef = useRef(start.indicators);
+  // The pane heights the chart has been given or has reported, so none is sent back to where it came from.
+  const appliedHeights = useRef(new Map<string, number>());
+  const onLayoutChangeRef = useRef(onLayoutChange);
+  onLayoutChangeRef.current = onLayoutChange;
   const helpId = useId();
   const summaryId = useId();
 
   // A range the history cannot cover shows the longest one it can.
   const range: RangeKey = rangeAvailable(bars, wantedRange) ? wantedRange : 'All';
-  const shown = useMemo(() => sliceRange(aggregate(bars, interval), range), [bars, interval, range]);
+  const aligned = useMemo(() => alignNifty(bars, nifty), [bars, nifty]);
+  const shown = useMemo(() => sliceRange(aggregate(aligned, interval), range), [aligned, interval, range]);
 
   // One engine per mount: made here, destroyed in the cleanup. StrictMode runs this twice and the first is torn down.
   useEffect(() => {
@@ -136,19 +152,78 @@ export function ChartWorkspace({
       if (keyboardMove.current && p) setAnnounce(announcement(p));
     });
     const stopRange = made.onVisibleRange((r) => visibleRangeRef.current?.(r));
-    indicatorsRef.current.forEach((cfg) => made.addIndicator(cfg));
+    const stopReadouts = made.onIndicators(setReadouts);
+    const stopPanes = made.onPanes(setPanes);
+    // A pane the user dragged is the height to keep. It is noted as applied, so it is not sent back to the chart.
+    const stopResize = made.onPaneResize((id, height) => {
+      appliedHeights.current.set(id, height);
+      dispatch({ type: 'setPaneHeight', pane: id, height }, `pane:${id}`);
+    });
     setEngine(made);
     return () => {
       stopCrosshair();
       stopRange();
+      stopReadouts();
+      stopPanes();
+      stopResize();
       watcher.disconnect();
       made.destroy();
       setEngine(null);
     };
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => engine?.setType(type), [engine, type]);
-  useEffect(() => engine?.setBars(shown), [engine, shown]);
+
+  // New bars re-fit the view, which would throw away the user's zoom, so only bars that really changed are sent: a
+  // refetch with the same figures, or an indicator change, leaves the chart as it is.
+  const sentBars = useRef<{ engine: ChartEngine; bars: Bar[] } | null>(null);
+  useEffect(() => {
+    if (!engine) return;
+    const sent = sentBars.current;
+    if (sent && sent.engine === engine && sameBars(sent.bars, shown)) return;
+    sentBars.current = { engine, bars: shown };
+    engine.setBars(shown);
+  }, [engine, shown]);
+
+  // The chart follows the layout: what was added is created, what changed is updated, what is gone is removed.
+  const syncedIndicators = useRef<{ engine: ChartEngine; byId: Map<string, IndicatorConfig> } | null>(null);
+  useEffect(() => {
+    if (!engine) return;
+    if (syncedIndicators.current?.engine !== engine) syncedIndicators.current = { engine, byId: new Map() };
+    const { byId } = syncedIndicators.current;
+    const wanted = new Set(indicators.map((i) => i.id));
+    byId.forEach((_, id) => {
+      if (wanted.has(id)) return;
+      engine.removeIndicator(id);
+      byId.delete(id);
+      appliedHeights.current.delete(id);
+    });
+    indicators.forEach((cfg) => {
+      const before = byId.get(cfg.id);
+      if (!before) engine.addIndicator(cfg);
+      else if (before !== cfg) engine.updateIndicator(cfg);
+      byId.set(cfg.id, cfg);
+    });
+  }, [engine, indicators]);
+
+  // A saved pane height is applied when its pane exists, and again when an undo changes it.
+  useEffect(() => {
+    if (!engine) return;
+    indicators.forEach(({ id }) => {
+      const height = layout.paneHeights[id];
+      if (height === undefined || appliedHeights.current.get(id) === height) return;
+      appliedHeights.current.set(id, height);
+      engine.setPaneHeight(id, height);
+    });
+  }, [engine, indicators, layout.paneHeights]);
+
+  // Each change the user makes goes on to be saved. The layout it started from is not a change.
+  const savedLayout = useRef(layout);
+  useEffect(() => {
+    if (layout === savedLayout.current) return;
+    savedLayout.current = layout;
+    onLayoutChangeRef.current?.(layout);
+  }, [layout]);
 
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === rootRef.current);
@@ -211,19 +286,57 @@ export function ChartWorkspace({
     event.preventDefault();
   };
 
+  // Undo, redo and the indicator search belong to the workspace: they act only while focus is inside it, and never
+  // while someone is typing (a text field keeps its own undo).
+  const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.altKey || isTypingTarget(event.target instanceof Element ? event.target : null)) return;
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (mod && key === 'z') {
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+    } else if (mod && !event.shiftKey && key === 'y') {
+      event.preventDefault();
+      redo();
+    } else if (!mod && event.key === '/') {
+      event.preventDefault();
+      setMenuOpen(true);
+      setSearchFocus((n) => n + 1);
+    }
+  };
+
+  const pricePane = indicators.filter((i) => i.pane === 'price');
+  const ownPanes = indicators.filter((i) => i.pane === 'own');
+  const topOf = (id: string) => panes.find((p) => p.id === id)?.top ?? 0;
+
   return (
-    <div className={styles.root} ref={setRootElement}>
+    <div className={styles.root} ref={setRootElement} onKeyDown={onRootKeyDown}>
       <Toolbar
         bars={bars}
         range={range}
-        onRange={setRange}
+        onRange={(value) => dispatch({ type: 'setRange', value })}
         interval={interval}
-        onInterval={setInterval}
+        onInterval={(value) => dispatch({ type: 'setInterval', value })}
         type={type}
-        onType={setType}
+        onType={(value) => dispatch({ type: 'setType', value })}
         fullscreen={fullscreen}
         canFullscreen={Boolean(document.fullscreenEnabled)}
         onFullscreen={toggleFullscreen}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={undo}
+        onRedo={redo}
+        indicators={
+          <IndicatorMenu
+            indicators={indicators}
+            onAdd={(kind) => dispatch({ type: 'addIndicator', kind })}
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            focusSignal={searchFocus}
+            container={root}
+          />
+        }
         portalContainer={root}
       />
       <div
@@ -236,7 +349,15 @@ export function ChartWorkspace({
         onBlur={onBlur}
       >
         <Legend symbol={symbol} interval={interval} point={point ?? lastPoint(shown)} />
-        <div className={styles.canvas} ref={chartRef} />
+        <div className={styles.plot}>
+          <div className={styles.canvas} ref={chartRef} />
+          <div className={styles.legends}>
+            <PaneLegend indicators={pricePane} top={topOf('price')} readouts={readouts} bars={shown.length} container={root} dispatch={dispatch} />
+            {ownPanes.map((cfg) => (
+              <PaneLegend key={cfg.id} indicators={[cfg]} top={topOf(cfg.id)} readouts={readouts} bars={shown.length} container={root} dispatch={dispatch} />
+            ))}
+          </div>
+        </div>
         <VisuallyHidden>
           <span id={helpId}>Left and right arrows move along the bars. Plus and minus zoom. Home and End jump to the ends.</span>
         </VisuallyHidden>

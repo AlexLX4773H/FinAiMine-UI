@@ -19,7 +19,7 @@ Types: `node_modules/klinecharts/dist/index.d.ts`. Every call below was run in a
 
 - Built-in indicators (`getSupportedIndicators()`): `AVP AO BIAS BOLL BRAR BBI CCI CR DMA DMI EMV EMA MTM MA MACD OBV PVT PSY ROC RSI SMA KDJ SAR TRIX VOL VR WR`.
 - **`SMA` is not a simple moving average.** It is a smoothed average (`calcParams` `[n, weight]`). The spec's "SMA (20)" is the built-in **`MA`** with `calcParams: [20]`.
-- Spec name to built-in name: Bollinger `BOLL` [20, 2]; EMA `EMA` [20]; Parabolic SAR `SAR` [2, 2, 20]; RSI `RSI` [14]; MACD `MACD` [12, 26, 9]; Stochastic/KDJ `KDJ` [9, 3, 3]; CCI `CCI` [20]; ROC `ROC` [12]; Volume `VOL`; OBV `OBV` [30].
+- Spec name to built-in name: Bollinger `BOLL` [20, 2]; EMA `EMA` [20]; Parabolic SAR `SAR` [2, 2, 20]; RSI `RSI` [14]; MACD `MACD` [12, 26, 9]; Stochastic/KDJ `KDJ` [9, 3, 3]; CCI `CCI` [20]; ROC `ROC` [12]; Volume `VOL`; OBV `OBV` [30] (Task 15 offers FinAiMine's own `FINAI_VOL` and `FINAI_OBV` instead, so a missing volume is a break and never a zero: see "Volume, delivery and the indicators" below).
 - Passing fewer `calcParams` than the default regenerates the figures (`RSI [14]` gives one line `rsi1`; `MA [20]` gives `ma1`). `SAR` draws circles, `VOL` is a bar figure with `series: 'volume'`.
 - **ATR is not built in.** Custom (`registerIndicator`), as the spec allows.
 - Built-in overlays (`getSupportedOverlays()`): `fibonacciLine horizontalRayLine horizontalSegment horizontalStraightLine parallelStraightLine priceChannelLine priceLine rayLine segment straightLine verticalRayLine verticalSegment verticalStraightLine simpleAnnotation simpleTag brush`.
@@ -113,7 +113,18 @@ Serialise: `{ name, points, extendData, styles, lock, visible, mode }` from `get
 4. The crosshair readout is built from our own `Bar` data, never from the flat-filled values.
 5. If the last bar is a gap, the chip still shows the held close, and its date line carries that close's date (`Row.closeTimestamp`), never the empty session's.
 
-Consequence for Task 15: built-in indicators (`MA`, `RSI`, ...) read `close` from the flat-filled bar, so across a gap they use the carried value. Custom indicators should check `gap`.
+### Volume, delivery and the indicators (Task 15)
+
+`buildRows` hands the library `volume: b.volume ?? 0` (it wants a number) and keeps the real one as `volumeValue`. The row also carries `delivery_pct`, `delivery_spike`, `avg_sentiment`, `news_count` and `nifty` (the Nifty close for that date, `null` where the index has none: never a held value).
+
+- **FinAiMine's own indicators** (`indicators/finaimine.ts`, registered once, names `FINAI_*`) read `gap`, `closeValue` and `volumeValue`, and return `null` for a session with nothing to show. A `null` figure is skipped by the library's drawing, so a line breaks and a bar is not drawn. Volume and OBV are among them (`FINAI_VOL`, `FINAI_OBV`): the built-in `VOL` draws a null volume as a zero-height bar and averages it in as 0, and the built-in `OBV` adds 0 for it. Our OBV leaves a break at a session with no volume and carries the running total on from where it was; it adds nothing because nothing is known, not because the volume was zero.
+- **Built-in indicators** (`MA`, `RSI`, `MACD`, ... every kind in "More") read the flat-filled bar: across a gap they use the held close, so they bridge it (no break), and the ones that read volume (`PVT`, `VR`, `CR`, `EMV`) see 0 for a session with no volume. The library offers no way to change that short of re-implementing them. The legend never shows those carried figures: a session with no prices has every indicator's value as a dash.
+- `AVP` (average price) is not offered. It divides turnover by volume; the warehouse has no turnover and the library draws it at 0. `ROC` is offered with its library default `[12, 6]`: with one parameter its second line has no value.
+- Only a figure's own keys count towards a pane's y-range. The spike indicator has one figure (`spike`, the session's low, so the marker hangs below the candle); `delivery` and `average` are extra keys on the result that only the legend reads. Putting them in `figures` would stretch the price axis down to 0..100.
+- A FinAiMine indicator is painted from its `extendData` (`FinaiStyle`: the saved colour and width, and the token colours the adapter read), through each figure's `styles` callback. The built-ins take `styles.lines` as before. Changing either never recalculates and never calls `resetData`, so the zoom stays.
+- The legend values come from `indicator.result[index]` (the library's own calculation), read a turn after it has had a chance to calculate (`settleLayout`), and on every crosshair move. Pane positions come from `getSize(paneId, 'root')`; `onPaneDrag` reports a drag.
+- A custom `draw` returning `true` replaces the library's drawing for that indicator (the spike diamonds); returning `false` adds to it (the close-line area).
+- Indicators are calculated over the bars the chart is given, which are the chosen range. An indicator that needs more sessions than the range has shows "needs N sessions" in its legend. A range too short for an average is the user's to widen.
 
 ## Last-price label
 

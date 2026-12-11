@@ -1,9 +1,12 @@
 import type { CandleBarColorCallback, KLineData } from 'klinecharts';
 import { describe, expect, it } from 'vitest';
 import '../../styles/tokens.css';
+import catalogSource from './indicators/catalog.ts?raw';
+import finaimineSource from './indicators/finaimine.ts?raw';
 import klineSource from './kline.ts?raw';
+import legendSource from './Legend.tsx?raw';
 import themeSource from './theme.ts?raw';
-import { candleColors, chartColors, chartStyles, lastPriceLabel } from './theme';
+import { candleColors, chartColors, chartStyles, lastPriceLabel, seriesPalette, withAlpha } from './theme';
 
 const HEX = /#[0-9a-f]{3,8}\b/i;
 
@@ -80,9 +83,28 @@ describe('chart theme', () => {
   });
 
   it('has no literal colour in the chart code', () => {
-    for (const source of [themeSource, klineSource]) {
+    for (const source of [themeSource, klineSource, catalogSource, finaimineSource, legendSource]) {
       expect(source).not.toMatch(HEX);
       expect(source).not.toMatch(/\brgba?\(|\bhsla?\(/);
     }
+  });
+});
+
+describe('series palette and bar colours', () => {
+  it('reads the series palette from the tokens, in order', () => {
+    expect(seriesPalette()).toEqual(chartColors().series);
+    expect(seriesPalette()).toHaveLength(4);
+  });
+
+  it('fades a token colour for bars without writing a literal one', () => {
+    const { gold } = chartColors();
+    expect(withAlpha(gold, 0.6)).toBe(`color-mix(in srgb, ${gold} 60%, transparent)`);
+  });
+
+  it('colours the library\u2019s own histogram bars from the up and down tokens', () => {
+    const { up, down } = chartColors();
+    const bars = chartStyles().indicator?.bars?.[0];
+    expect(bars?.upColor).toContain(up);
+    expect(bars?.downColor).toContain(down);
   });
 });

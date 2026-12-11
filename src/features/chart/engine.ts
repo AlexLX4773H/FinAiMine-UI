@@ -30,6 +30,23 @@ export interface CrosshairPoint {
   values: Record<string, number | null>;
 }
 
+/** One figure of an indicator at a bar: `key` is the library's, `type` is how it is drawn (`line`, `bar`, ...) or `extra` for a figure only the legend shows. `null` where there is no value. */
+export interface IndicatorValue {
+  key: string;
+  type: string;
+  value: number | null;
+}
+
+/** The values of every indicator, by its id, at the bar under the crosshair (the last bar when there is none). */
+export type IndicatorReadouts = Record<string, IndicatorValue[]>;
+
+/** Where a pane sits in the chart, in pixels from the top. `id` is `price` or the id of the indicator that owns the pane. */
+export interface PaneBox {
+  id: string;
+  top: number;
+  height: number;
+}
+
 export interface VisibleRange {
   /** `yyyy-mm-dd` of the first and last bar on screen. */
   from: string;
@@ -43,6 +60,8 @@ export interface ChartEngine {
   addIndicator(cfg: IndicatorConfig): void;
   updateIndicator(cfg: IndicatorConfig): void;
   removeIndicator(id: string): void;
+  /** Sets the height of the pane an indicator owns. */
+  setPaneHeight(id: string, height: number): void;
   /** A non-empty list switches the price axis to percent change from the first visible bar. */
   setCompare(series: CompareSeries[]): void;
 
@@ -58,6 +77,12 @@ export interface ChartEngine {
   /** `null` when the pointer leaves the chart. Returns the way to stop listening. */
   onCrosshair(cb: (p: CrosshairPoint | null) => void): () => void;
   onDrawingsChange(cb: () => void): () => void;
+  /** Called with the indicators' values after the crosshair moves and after they are calculated. */
+  onIndicators(cb: (readouts: IndicatorReadouts) => void): () => void;
+  /** Called with where the panes are, after indicators are added or removed, the chart is resized or a pane is dragged. */
+  onPanes(cb: (panes: PaneBox[]) => void): () => void;
+  /** Called when the user drags a pane to a new height. */
+  onPaneResize(cb: (id: string, height: number) => void): () => void;
   /** Called once the visible range settles after a zoom or a pan, and after new bars load. */
   onVisibleRange(cb: (r: VisibleRange) => void): () => void;
 

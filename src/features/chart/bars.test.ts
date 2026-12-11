@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, historyMonths, rangeAvailable, sliceRange, unavailableReason, type Bar } from './bars';
+import { aggregate, alignNifty, historyMonths, sameBars, rangeAvailable, sliceRange, unavailableReason, type Bar } from './bars';
 
 function bar(date: string, over: Partial<Bar> = {}): Bar {
   return {
@@ -188,5 +188,57 @@ describe('the reason a range is unavailable', () => {
   it('uses the singular for one month and a plain sentence for less', () => {
     expect(unavailableReason(daily('2026-11-09', '2026-12-09'))).toBe('Only 1 month of history');
     expect(unavailableReason(daily('2026-12-01', '2026-12-09'))).toBe('Less than 1 month of history');
+  });
+});
+
+describe('alignNifty', () => {
+  it('puts the Nifty close on the bar with the same date, and null where the index has none', () => {
+    const bars = [bar('2026-12-07'), bar('2026-12-08'), bar('2026-12-09')];
+    const out = alignNifty(bars, [
+      { date: '2026-12-07', close: 24_000 },
+      { date: '2026-12-08', close: null },
+      { date: '2026-12-10', close: 24_200 },
+    ]);
+    expect(out.map((b) => b.nifty)).toEqual([24_000, null, null]);
+    // The input is left alone.
+    expect(bars[0].nifty).toBeUndefined();
+  });
+
+  it('returns the same bars while the index has not loaded', () => {
+    const bars = [bar('2026-12-07')];
+    expect(alignNifty(bars, undefined)).toBe(bars);
+  });
+
+  it('takes the Nifty close of the last session in a week', () => {
+    const week = alignNifty(
+      [bar('2026-12-07'), bar('2026-12-08'), bar('2026-12-09')],
+      [
+        { date: '2026-12-07', close: 24_000 },
+        { date: '2026-12-08', close: 24_100 },
+        { date: '2026-12-09', close: null },
+      ],
+    );
+    expect(aggregate(week, 'W')[0].nifty).toBeNull();
+    expect(aggregate(week.slice(0, 2), 'W')[0].nifty).toBe(24_100);
+  });
+});
+
+describe('sameBars', () => {
+  it('is true for the same list and for a copy with the same figures', () => {
+    const bars = [bar('2026-12-07'), bar('2026-12-08')];
+    expect(sameBars(bars, bars)).toBe(true);
+    expect(sameBars(bars, bars.map((b) => ({ ...b })))).toBe(true);
+  });
+
+  it('is false when the length, a date or any figure differs', () => {
+    const bars = [bar('2026-12-07'), bar('2026-12-08')];
+    expect(sameBars(bars, bars.slice(0, 1))).toBe(false);
+    expect(sameBars(bars, [bars[0], bar('2026-12-09')])).toBe(false);
+    expect(sameBars(bars, [bars[0], bar('2026-12-08', { close: 106 })])).toBe(false);
+    expect(sameBars(bars, [bars[0], bar('2026-12-08', { nifty: 24_000 })])).toBe(false);
+  });
+
+  it('treats a missing nifty and a null one as the same', () => {
+    expect(sameBars([bar('2026-12-07')], [bar('2026-12-07', { nifty: null })])).toBe(true);
   });
 });

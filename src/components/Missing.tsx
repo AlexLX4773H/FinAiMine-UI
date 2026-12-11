@@ -12,13 +12,15 @@ interface MissingProps {
    * The reason is still read out and still shown on hover.
    */
   focusable?: boolean;
+  /** Where the tooltip is drawn. Give the fullscreen element when the dash can be inside one. */
+  container?: HTMLElement | null;
 }
 
 /** Same delay as the app's own provider (`app/providers.tsx`). */
 const TOOLTIP_DELAY_MS = 300;
 
 /** A figure that is not available: a dash, never zero. */
-export function Missing({ reason, focusable = true }: MissingProps) {
+export function Missing({ reason, focusable = true, container }: MissingProps) {
   const inTable = useInTableCell();
   const dash = (
     <>
@@ -30,7 +32,7 @@ export function Missing({ reason, focusable = true }: MissingProps) {
   return (
     // Its own provider, so a dash shown outside the app's providers still renders instead of throwing.
     <Tooltip.Provider delayDuration={TOOLTIP_DELAY_MS}>
-      <Tip label={reason} side="top">
+      <Tip label={reason} side="top" container={container}>
         <span className={styles.missing} tabIndex={focusable && !inTable ? 0 : undefined}>
           {dash}
         </span>

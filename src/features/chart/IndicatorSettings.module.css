@@ -1,0 +1,93 @@
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 240px;
+}
+
+.title {
+  margin: 0;
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 600;
+}
+
+/* The chip is as wide as its word, not the panel. */
+.settings > button {
+  align-self: flex-start;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.label {
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+}
+
+.input {
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+/* The message carries the problem; the border only repeats it. */
+.input[aria-invalid='true'] {
+  border-color: var(--down);
+}
+
+.error {
+  margin: 0;
+  color: var(--down);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.swatches {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  /* The tick sits on a series colour, so it takes the page ground for contrast. */
+  color: var(--bg);
+  cursor: pointer;
+}
+
+.swatch[aria-checked='true'] {
+  border-color: var(--platinum);
+}
