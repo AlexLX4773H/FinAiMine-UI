@@ -1,0 +1,44 @@
+.symbol {
+  font-weight: 600;
+}
+
+.delivery {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+/* The mark's slot is there on every row, so the figures line up whether or not it is drawn. */
+.markSlot {
+  display: inline-flex;
+  width: 10px;
+}
+
+.spark {
+  display: flex;
+}
+
+.sentiment {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.glyph {
+  font-size: var(--t-xs);
+  line-height: 1;
+}
+
+.up {
+  color: var(--up);
+}
+
+.down {
+  color: var(--down);
+}
+
+.dot {
+  color: var(--silver-dim);
+}

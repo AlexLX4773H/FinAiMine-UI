@@ -1,0 +1,86 @@
+/* The page is as tall as the window, so the table scrolls inside it with its header in view. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-5) var(--space-5) var(--space-4);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--t-lg);
+  line-height: var(--t-lg-lh);
+  font-weight: 600;
+}
+
+.asOf {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.count {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The table's frame. As tall as its rows, up to what the page has left; past that the table scrolls inside it. */
+.panel {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  /* The densest page: the table's cells are padded 8px a side, not 12. */
+  --cell-px: var(--space-2);
+}
+
+.panel > :first-child {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.clear {
+  height: 32px;
+  padding: 0 var(--space-3);
+  background: none;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-btn);
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease);
+}
+
+.clear:hover {
+  background: var(--surface-2);
+}
+
+.failure {
+  max-width: 560px;
+}
+
+@media (max-width: 959px) {
+  .page {
+    padding: var(--space-4) var(--space-4) var(--space-3);
+  }
+}

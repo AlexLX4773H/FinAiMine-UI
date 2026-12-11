@@ -1,0 +1,86 @@
+/* One row where there is room: the search, the chips, and the column chooser at the far end. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.search {
+  position: relative;
+  flex: none;
+  width: 280px;
+}
+
+.icon {
+  position: absolute;
+  top: 50%;
+  left: var(--space-3);
+  transform: translateY(-50%);
+  color: var(--silver-dim);
+  pointer-events: none;
+}
+
+.input {
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-3) 0 36px;
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  appearance: none;
+}
+
+.input::placeholder {
+  color: var(--silver-dim);
+  opacity: 1;
+}
+
+/* The clear cross is the browser's own; Escape clears the box in the browsers that draw one. */
+.input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.columns {
+  margin-left: auto;
+}
+
+/* A phone: the search takes the row with the chooser beside it, and the chips scroll sideways in one line. */
+@media (max-width: 959px) {
+  .toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .search {
+    width: auto;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .columns {
+    grid-column: 2;
+    grid-row: 1;
+    margin-left: 0;
+  }
+
+  .chips {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    /* Room for the focus ring above and below the chips, which the scroll box would clip. */
+    padding: var(--space-1) var(--space-1) var(--space-2);
+    margin: calc(var(--space-1) * -1) calc(var(--space-1) * -1) 0;
+  }
+}

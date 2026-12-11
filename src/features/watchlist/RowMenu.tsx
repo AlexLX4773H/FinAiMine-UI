@@ -1,6 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ArrowDown, ArrowUp, Ellipsis, Trash2 } from 'lucide-react';
 import type { MutableRefObject } from 'react';
+import menu from '../../components/menu.module.css';
 import styles from './WatchlistPanel.module.css';
 
 interface RowMenuProps {
@@ -29,7 +30,7 @@ export function RowMenu({ label, index, count, triggerRef, keepFocus, placeFocus
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          className={styles.menu}
+          className={menu.menu}
           align="end"
           sideOffset={4}
           onCloseAutoFocus={(event) => {
@@ -39,15 +40,15 @@ export function RowMenu({ label, index, count, triggerRef, keepFocus, placeFocus
             placeFocus();
           }}
         >
-          <DropdownMenu.Item className={styles.item} disabled={index === 0} onSelect={act(() => onMove(-1))}>
+          <DropdownMenu.Item className={menu.item} disabled={index === 0} onSelect={act(() => onMove(-1))}>
             <ArrowUp size={14} strokeWidth={1.5} aria-hidden />
             Move up
           </DropdownMenu.Item>
-          <DropdownMenu.Item className={styles.item} disabled={index === count - 1} onSelect={act(() => onMove(1))}>
+          <DropdownMenu.Item className={menu.item} disabled={index === count - 1} onSelect={act(() => onMove(1))}>
             <ArrowDown size={14} strokeWidth={1.5} aria-hidden />
             Move down
           </DropdownMenu.Item>
-          <DropdownMenu.Item className={styles.item} onSelect={act(onRemove)}>
+          <DropdownMenu.Item className={menu.item} onSelect={act(onRemove)}>
             <Trash2 size={14} strokeWidth={1.5} aria-hidden />
             Remove
           </DropdownMenu.Item>

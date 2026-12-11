@@ -5,6 +5,7 @@ import { useMe } from '../../data/queries';
 import { env } from '../../env';
 import type { PrefsState } from '../../lib/prefs/schema';
 import { usePref, usePrefsFlush } from '../../lib/prefs/usePref';
+import menu from '../../components/menu.module.css';
 import styles from './UserMenu.module.css';
 
 const ACCOUNT_URL = `${env.workspaceUrl}/account`;
@@ -56,40 +57,40 @@ export function UserMenu({ initial }: { initial: boolean }) {
         {!initial && <ChevronDown size={14} strokeWidth={1.5} aria-hidden />}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className={styles.menu} align="end" sideOffset={8}>
-          <DropdownMenu.Label className={styles.label}>
+        <DropdownMenu.Content className={`${menu.menu} ${styles.menu}`} align="end" sideOffset={8}>
+          <DropdownMenu.Label className={menu.label}>
             {me.username} &middot; {me.role}
           </DropdownMenu.Label>
-          <DropdownMenu.Separator className={styles.separator} />
+          <DropdownMenu.Separator className={menu.separator} />
           <DropdownMenu.Item asChild>
-            <a className={styles.item} href={env.workspaceUrl} target="_blank" rel="noopener">
+            <a className={`${menu.item} ${menu.spread}`} href={env.workspaceUrl} target="_blank" rel="noopener">
               Open Data workspace
               <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
             </a>
           </DropdownMenu.Item>
           <DropdownMenu.CheckboxItem
-            className={styles.item}
+            className={`${menu.item} ${menu.spread}`}
             checked={prefs.explanations}
             onCheckedChange={(checked) => updatePrefs((prev) => ({ ...prev, explanations: checked }))}
             // A switch: stay open so the new state is seen.
             onSelect={(event) => event.preventDefault()}
           >
             Show explanations
-            <DropdownMenu.ItemIndicator className={styles.check}>
+            <DropdownMenu.ItemIndicator className={menu.check}>
               <Check size={14} strokeWidth={1.5} aria-hidden />
             </DropdownMenu.ItemIndicator>
           </DropdownMenu.CheckboxItem>
-          <DropdownMenu.Item className={styles.item} onSelect={() => updatePrefs(resetLayout)}>
+          <DropdownMenu.Item className={`${menu.item} ${menu.spread}`} onSelect={() => updatePrefs(resetLayout)}>
             Reset layout
           </DropdownMenu.Item>
-          <DropdownMenu.Separator className={styles.separator} />
+          <DropdownMenu.Separator className={menu.separator} />
           <DropdownMenu.Item asChild>
-            <a className={styles.item} href={ACCOUNT_URL} target="_blank" rel="noopener">
+            <a className={`${menu.item} ${menu.spread}`} href={ACCOUNT_URL} target="_blank" rel="noopener">
               Account
               <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
             </a>
           </DropdownMenu.Item>
-          <DropdownMenu.Item className={styles.item} onSelect={() => void signOut()}>
+          <DropdownMenu.Item className={`${menu.item} ${menu.spread}`} onSelect={() => void signOut()}>
             Sign out
           </DropdownMenu.Item>
         </DropdownMenu.Content>

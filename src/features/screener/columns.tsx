@@ -1,0 +1,250 @@
+import { Change } from '../../components/Change';
+import type { Column } from '../../components/DataTable';
+import { Missing } from '../../components/Missing';
+import { Sparkline } from '../../components/Sparkline';
+import { SpikeMark } from '../../components/SpikeMark';
+import { Star } from '../../components/Star';
+import { VisuallyHidden } from '../../components/VisuallyHidden';
+import type { Spark, StockRow } from '../../data/contract';
+import { inr, inrBig, num } from '../../lib/format';
+import { SCREENER_COLUMN_IDS, isScreenerColumnId, type ScreenerColumnId } from './columnIds';
+import styles from './columns.module.css';
+
+const SPARK_WIDTH = 96;
+const SPARK_HEIGHT = 28;
+/** The screener's cells are padded 8px a side (see Stocks.module.css). */
+const CELL_PADDING = 16;
+
+const NOT_THERE = 'Not in the warehouse for this session';
+const NOT_YET = 'Not in the warehouse yet';
+const NO_MODEL = 'No model estimate for this stock yet';
+const NOT_BEATING = "Model doesn't beat its baseline";
+const NO_NEWS = 'No scored news in the last 7 days';
+
+/** What the column chooser calls each column. The star and the symbol are not a choice, so they are not here. */
+export const CHOOSABLE_LABELS: Partial<Record<ScreenerColumnId, string>> = {
+  name: 'Name',
+  close: 'Close',
+  ret_1d_pct: '1D',
+  ret_1w_pct: '1W',
+  ret_1m_pct: '1M',
+  ret_1y_pct: '1Y',
+  excess_1m_pts: 'vs Nifty 1M',
+  rsi_14: 'RSI',
+  delivery_pct: 'Delivery %',
+  sentiment_7d: 'Sentiment 7D',
+  model: 'Model estimate',
+  pe: 'P/E',
+  market_cap: 'Market cap',
+  volatility_20d_pct: 'Volatility 20D',
+  pos_52w: '52-week position',
+  spark_30: '30 sessions',
+};
+
+export const CHOOSABLE_IDS: readonly ScreenerColumnId[] = SCREENER_COLUMN_IDS.filter((id) => id in CHOOSABLE_LABELS);
+
+/** The saved choice, cleaned: real columns only, in the table's order, and the symbol always (it is what a row is). */
+export function visibleColumnIds(saved: readonly string[]): ScreenerColumnId[] {
+  const chosen = new Set(saved.filter(isScreenerColumnId));
+  return SCREENER_COLUMN_IDS.filter((id) => id === 'symbol' || chosen.has(id));
+}
+
+/** On a phone there is room for the symbol, the close and the day's move; the rest scrolls sideways. The name is left out. */
+export function phoneColumnIds(ids: readonly ScreenerColumnId[]): ScreenerColumnId[] {
+  const wanted = new Set<ScreenerColumnId>([...ids, 'close', 'ret_1d_pct']);
+  return SCREENER_COLUMN_IDS.filter((id) => wanted.has(id) && id !== 'name');
+}
+
+/** How the line moved over its window, as a ratio, for sorting. Null when fewer than two sessions have a close. */
+function sparkChange(spark: Spark): number | null {
+  const usable = spark.filter((v): v is number => v != null && Number.isFinite(v));
+  if (usable.length < 2 || usable[0] <= 0) return null;
+  return usable[usable.length - 1] / usable[0] - 1;
+}
+
+function percent(
+  id: ScreenerColumnId,
+  header: string,
+  read: (r: StockRow) => number | null,
+  term?: Column<StockRow>['term'],
+): Column<StockRow> {
+  return {
+    id,
+    header,
+    term,
+    align: 'right',
+    cell: (r) => <Change value={read(r)} pct glyph missingReason={NOT_THERE} />,
+    sortValue: read,
+  };
+}
+
+function figure(
+  id: ScreenerColumnId,
+  header: string,
+  term: Column<StockRow>['term'],
+  read: (r: StockRow) => number | null,
+  show: (v: number) => string,
+  reason: string,
+): Column<StockRow> {
+  return {
+    id,
+    header,
+    term,
+    align: 'right',
+    cell: (r) => {
+      const v = read(r);
+      return v == null ? <Missing reason={reason} /> : show(v);
+    },
+    sortValue: read,
+  };
+}
+
+function sentimentCell(r: StockRow) {
+  const { bullish, bearish, neutral, avg } = r.sentiment_7d;
+  if (bullish + bearish + neutral === 0 && avg == null) return <Missing reason={NO_NEWS} />;
+  return (
+    <span className={styles.sentiment}>
+      <span aria-hidden="true">
+        <span className={`${styles.glyph} ${styles.up}`}>{'\u25B2'}</span> {bullish}
+        <span className={styles.dot}> {'\u00B7'} </span>
+        <span className={`${styles.glyph} ${styles.down}`}>{'\u25BC'}</span> {bearish}
+      </span>
+      <VisuallyHidden>{`${bullish} bullish, ${bearish} bearish`}</VisuallyHidden>
+    </span>
+  );
+}
+
+function modelCell(r: StockRow) {
+  if (r.model == null) return <Missing reason={NO_MODEL} />;
+  // Estimates that do not beat a "no change" guess are noise, so they are never drawn.
+  if (!r.model.beats_baseline) return <Missing reason={NOT_BEATING} />;
+  return <Change value={r.model.predicted_return_pct} pct glyph missingReason={NO_MODEL} />;
+}
+
+function deliveryCell(r: StockRow) {
+  if (r.delivery_pct == null) {
+    return (
+      <span className={styles.delivery}>
+        <Missing reason={NOT_THERE} />
+        <span className={styles.markSlot} />
+      </span>
+    );
+  }
+  return (
+    <span className={styles.delivery}>
+      {`${num(r.delivery_pct, 1)}%`}
+      <span className={styles.markSlot}>{r.delivery_spike && <SpikeMark />}</span>
+    </span>
+  );
+}
+
+function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
+  switch (id) {
+    case 'symbol':
+      return {
+        id,
+        header: 'Symbol',
+        cell: (r) => <span className={styles.symbol}>{r.symbol}</span>,
+        sortValue: (r) => r.symbol,
+        width: '120px',
+        truncate: true,
+        title: (r) => r.symbol,
+      };
+    case 'name':
+      return {
+        id,
+        header: 'Name',
+        cell: (r) => r.name,
+        sortValue: (r) => r.name,
+        width: '152px',
+        truncate: true,
+        title: (r) => r.name,
+      };
+    case 'close':
+      return figure(id, 'Close', 'close', (r) => r.close, (v) => inr(v), NOT_THERE);
+    case 'ret_1d_pct':
+      return percent(id, '1D', (r) => r.ret_1d_pct, 'day_change');
+    case 'ret_1w_pct':
+      return percent(id, '1W', (r) => r.ret_1w_pct);
+    case 'ret_1m_pct':
+      return percent(id, '1M', (r) => r.ret_1m_pct);
+    case 'ret_1y_pct':
+      return percent(id, '1Y', (r) => r.ret_1y_pct);
+    case 'excess_1m_pts':
+      return {
+        id,
+        header: 'vs Nifty 1M',
+        term: 'vs_nifty',
+        align: 'right',
+        cell: (r) => <Change value={r.excess_1m_pts} pts glyph missingReason={NOT_THERE} />,
+        sortValue: (r) => r.excess_1m_pts,
+      };
+    case 'rsi_14':
+      return figure(id, 'RSI', 'rsi_14', (r) => r.rsi_14, (v) => num(v, 1), NOT_THERE);
+    case 'delivery_pct':
+      return {
+        id,
+        header: 'Delivery %',
+        term: 'delivery_pct',
+        align: 'right',
+        cell: deliveryCell,
+        sortValue: (r) => r.delivery_pct,
+      };
+    case 'sentiment_7d':
+      return {
+        id,
+        header: 'Sentiment 7D',
+        term: 'sentiment_score',
+        align: 'right',
+        cell: sentimentCell,
+        sortValue: (r) => r.sentiment_7d.avg,
+      };
+    case 'model':
+      return {
+        id,
+        header: 'Model',
+        term: 'model_estimate',
+        sortLabel: 'model estimate',
+        align: 'right',
+        cell: modelCell,
+        // The same rule as the cell: an estimate that is not shown does not take a place in the order.
+        sortValue: (r) => (r.model?.beats_baseline ? r.model.predicted_return_pct : null),
+      };
+    case 'pe':
+      return figure(id, 'P/E', 'pe', (r) => r.pe, (v) => num(v, 1), NOT_YET);
+    case 'market_cap':
+      return figure(id, 'Market cap', 'market_cap', (r) => r.market_cap, inrBig, NOT_YET);
+    case 'volatility_20d_pct':
+      return figure(id, 'Volatility 20D', 'volatility_20d', (r) => r.volatility_20d_pct, (v) => `${num(v, 1)}%`, NOT_THERE);
+    case 'pos_52w':
+      return figure(id, '52-week position', 'range_52w', (r) => r.pos_52w, (v) => `${num(v * 100, 0)}%`, NOT_THERE);
+    case 'spark_30':
+      return {
+        id,
+        header: '30 sessions',
+        cell: (r) => (
+          <span className={styles.spark}>
+            <Sparkline values={r.spark_30} niftyValues={nifty} width={SPARK_WIDTH} height={SPARK_HEIGHT} />
+          </span>
+        ),
+        sortValue: (r) => sparkChange(r.spark_30),
+        width: `${SPARK_WIDTH + CELL_PADDING}px`,
+      };
+    default: {
+      const unreachable: never = id;
+      return unreachable;
+    }
+  }
+}
+
+/** The watchlist star: always first, never a choice. No width: a capped cell would clip the focus ring. */
+const STAR: Column<StockRow> = {
+  id: 'watchlist',
+  header: <VisuallyHidden>Watchlist</VisuallyHidden>,
+  cell: (r) => <Star kind="stock" id={r.symbol} />,
+};
+
+/** The table's columns for these ids (already in table order), after the star. `nifty` is the index line under each sparkline. */
+export function buildColumns(ids: readonly ScreenerColumnId[], nifty: Spark): Column<StockRow>[] {
+  return [STAR, ...ids.map((id) => definition(id, nifty))];
+}

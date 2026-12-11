@@ -1,5 +1,7 @@
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { Explain } from '../features/glossary/Explain';
+import type { TermId } from '../features/glossary/terms';
 import styles from './DataTable.module.css';
 import { Skeleton } from './Skeleton';
 import { InTableCellProvider } from './TableCellContext';
@@ -25,6 +27,13 @@ export interface Column<Row> {
    * Left unset, only plain-text cells in left-aligned columns are cut.
    */
   truncate?: boolean;
+  /**
+   * The glossary term this header explains. The header is wrapped in `<Explain>`. Explain is a button, so on a sortable
+   * column the sort is a second, separate button (an arrow beside the label) and never wraps the label.
+   */
+  term?: TermId;
+  /** What the arrow button sorts by, read as "Sort by {sortLabel}". Defaults to the header when that is plain text. */
+  sortLabel?: string;
   /** The full text for a cut cell's tooltip. Defaults to the cell's text when the cell is a plain string. */
   title?: (row: Row) => string | undefined;
 }
@@ -118,6 +127,44 @@ function cx(...names: Array<string | false | undefined>): string {
   return names.filter(Boolean).join(' ');
 }
 
+interface TermHeaderProps<Row> {
+  column: Column<Row>;
+  term: TermId;
+  right: boolean;
+  /** The column can be sorted and the caller handles it: draw the arrow button. */
+  sortButton: boolean;
+  direction: SortDirection | null;
+  onSort: () => void;
+}
+
+/**
+ * A header that explains itself. Both controls are buttons, so they sit side by side. A right-aligned column puts the
+ * arrow first, which keeps the label's edge over its figures and the tab order the same as the reading order.
+ */
+function TermHeader<Row>({ column, term, right, sortButton, direction, onSort }: TermHeaderProps<Row>) {
+  const name = column.sortLabel ?? (typeof column.header === 'string' ? column.header : column.id);
+  const label = <Explain term={term}>{column.header}</Explain>;
+  if (!sortButton) return label;
+  const arrow = (
+    <button type="button" className={cx(styles.sortArrow, direction !== null && styles.sortArrowOn)} aria-label={`Sort by ${name}`} onClick={onSort}>
+      {direction === 'asc' ? (
+        <ArrowUp size={12} aria-hidden="true" />
+      ) : direction === 'desc' ? (
+        <ArrowDown size={12} aria-hidden="true" />
+      ) : (
+        <ArrowUpDown size={12} aria-hidden="true" />
+      )}
+    </button>
+  );
+  return (
+    <span className={styles.termHeader}>
+      {right && arrow}
+      {label}
+      {!right && arrow}
+    </span>
+  );
+}
+
 /** A table that sorts, truncates and opens rows. The page decides what is sorted and keeps the choice. */
 export function DataTable<Row>({
   columns,
@@ -186,7 +233,16 @@ export function DataTable<Row>({
                   style={{ width: column.width }}
                   aria-sort={sortable && (interactive || sort !== undefined) ? ariaSort(sort, column.id) : undefined}
                 >
-                  {interactive ? (
+                  {column.term ? (
+                    <TermHeader
+                      column={column}
+                      term={column.term}
+                      right={right}
+                      sortButton={interactive}
+                      direction={active ? sort.dir : null}
+                      onSort={() => requestSort(column)}
+                    />
+                  ) : interactive ? (
                     <button type="button" className={styles.sortButton} onClick={() => requestSort(column)}>
                       {column.header}
                       {/* The slot is always there, so choosing a sort does not shift the header. */}

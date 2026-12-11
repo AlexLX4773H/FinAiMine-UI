@@ -1,5 +1,138 @@
-import styles from './stub.module.css';
+import { useMemo, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useBand } from '../app/layout/bands';
+import { DataTable, type SortState } from '../components/DataTable';
+import { EmptyState } from '../components/EmptyState';
+import { PanelError } from '../components/PanelError';
+import { Skeleton } from '../components/Skeleton';
+import type { StockRow, StocksResponse } from '../data/contract';
+import { useStocks } from '../data/queries';
+import { isScreenerColumnId, type ScreenerColumnId } from '../features/screener/columnIds';
+import { buildColumns, phoneColumnIds, visibleColumnIds } from '../features/screener/columns';
+import { DEFAULT_SORT, FILTER_LABELS, matches, type FilterContext, type ScreenerState } from '../features/screener/filters';
+import { ScreenerToolbar } from '../features/screener/ScreenerToolbar';
+import { useScreenerState } from '../features/screener/useScreenerState';
+import { useWatchlist } from '../features/watchlist/useWatchlist';
+import { sessionDate } from '../lib/format';
+import { usePref } from '../lib/prefs/usePref';
+import styles from './Stocks.module.css';
 
+/** "No stock matches all of: RSI > 70, Delivery spike." The search, if any, is named with the filters. */
+function noMatchSentence(state: ScreenerState): string {
+  const parts = [...(state.q.trim() ? [`\u201C${state.q.trim()}\u201D`] : []), ...state.f.map((id) => FILTER_LABELS[id])];
+  return `No stock matches all of: ${parts.join(', ')}.`;
+}
+
+interface ResultsProps {
+  data: StocksResponse | undefined;
+  rows: StockRow[];
+  ids: readonly ScreenerColumnId[];
+  state: ScreenerState;
+  onSort: (sort: SortState) => void;
+  onClear: () => void;
+}
+
+/** The count and the table, or what to do when the filters leave nothing. */
+function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
+  const navigate = useNavigate();
+  const columns = useMemo(() => buildColumns(ids, data?.nifty_spark_30 ?? []), [ids, data?.nifty_spark_30]);
+  // A sort on a column that is not shown cannot be seen, so the table falls back to the symbol order.
+  const sort: SortState = ids.includes(state.sort.col) ? { id: state.sort.col, dir: state.sort.dir } : { id: DEFAULT_SORT.col, dir: DEFAULT_SORT.dir };
+
+  if (data && rows.length === 0) {
+    const nothing = data.stocks.length === 0;
+    return (
+      <>
+        <p className={styles.count} role="status">{`0 of ${data.stocks.length} stocks`}</p>
+        <div className={styles.panel}>
+          <EmptyState
+            action={
+              nothing ? undefined : (
+                <button type="button" className={styles.clear} onClick={onClear}>
+                  Clear filters
+                </button>
+              )
+            }
+          >
+            {nothing ? 'No stocks are in the warehouse yet.' : noMatchSentence(state)}
+          </EmptyState>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <p className={styles.count} role="status">
+        {data ? `${rows.length} of ${data.stocks.length} stocks` : <Skeleton width={96} height={16} />}
+      </p>
+      <div className={styles.panel}>
+        <DataTable
+          label="Stocks"
+          columns={columns}
+          rows={rows}
+          getKey={(r) => r.symbol}
+          sort={sort}
+          onSortChange={onSort}
+          onRowActivate={(r) => navigate(`/stocks/${encodeURIComponent(r.symbol)}`)}
+          loading={!data}
+        />
+      </div>
+    </>
+  );
+}
+
+/** The Nifty 50 as a table you can search, filter and sort. What you chose is in the address, so it can be shared. */
 export default function Stocks() {
-  return <h1 className={styles.title}>Stocks</h1>;
+  const query = useStocks();
+  const { data, isError } = query;
+  const watchlist = useWatchlist();
+  const [prefs] = usePref('prefs');
+  const band = useBand();
+  const screener = useScreenerState();
+  const { state } = screener;
+
+  const ids = useMemo(() => {
+    const chosen = visibleColumnIds(prefs.screenerColumns);
+    return band === 'mobile' ? phoneColumnIds(chosen) : chosen;
+  }, [prefs.screenerColumns, band]);
+
+  const ctx = useMemo<FilterContext>(() => ({ inWatchlist: (symbol) => watchlist.has('stock', symbol) }), [watchlist]);
+  const rows = useMemo(() => (data ? data.stocks.filter((row) => matches(row, state, ctx)) : []), [data, state, ctx]);
+
+  const onSort = ({ id, dir }: SortState) => {
+    if (isScreenerColumnId(id)) screener.setSort({ col: id, dir });
+  };
+
+  const results: ReactNode = (
+    <Results data={data} rows={rows} ids={ids} state={state} onSort={onSort} onClear={screener.clearFilters} />
+  );
+  const retry = () => void query.refetch();
+
+  return (
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <h1 className={styles.title}>Stocks</h1>
+        {data ? <p className={styles.asOf}>{`Close of ${sessionDate(data.as_of)}`}</p> : !isError && <Skeleton width={152} height={16} />}
+      </header>
+      <ScreenerToolbar
+        draft={screener.draft}
+        setDraft={screener.setDraft}
+        toggleFilter={screener.toggleFilter}
+        active={state.f}
+        shown={ids}
+      />
+      {isError && !data ? (
+        <div className={styles.failure}>
+          <PanelError error={query.error} onRetry={retry} />
+        </div>
+      ) : isError ? (
+        <PanelError error={query.error} onRetry={retry} dataUpdatedAt={query.dataUpdatedAt}>
+          {results}
+        </PanelError>
+      ) : (
+        results
+      )}
+    </div>
+  );
 }

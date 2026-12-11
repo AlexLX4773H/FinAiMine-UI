@@ -39,68 +39,10 @@
 }
 
 .menu {
-  z-index: 50;
-  min-width: 240px;
-  padding: var(--space-1);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-overlay);
-  animation: menu-in var(--dur) var(--ease);
-}
-
-@keyframes menu-in {
-  from {
-    opacity: 0;
-  }
-}
-
-.label {
-  padding: var(--space-2) var(--space-3);
-  color: var(--silver-dim);
-  font-size: var(--t-sm);
-  line-height: var(--t-sm-lh);
-  font-weight: 500;
-}
-
-.separator {
-  height: 1px;
-  margin: var(--space-1) 0;
-  background: var(--border);
-}
-
-.item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 36px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-input);
-  color: var(--platinum);
-  font-size: var(--t-base);
-  line-height: var(--t-base-lh);
-  text-decoration: none;
-  cursor: pointer;
-  user-select: none;
-}
-
-.item[data-highlighted] {
-  background: var(--border);
-}
-
-.item:focus-visible {
-  outline-offset: -2px;
+  --menu-min: 240px;
 }
 
 .trailing {
   flex: none;
   color: var(--silver-dim);
-}
-
-/* The tick is the switch's state, so it reads at full strength. */
-.check {
-  display: inline-flex;
-  flex: none;
-  color: var(--platinum);
 }

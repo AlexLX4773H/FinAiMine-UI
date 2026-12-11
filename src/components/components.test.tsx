@@ -697,6 +697,114 @@ describe('EmptyState', () => {
   });
 });
 
+describe('DataTable headers with a glossary term', () => {
+  const TERM_COLUMNS: Column<Row>[] = [
+    { id: 'symbol', header: 'Symbol', cell: (r) => r.symbol },
+    { id: 'price', header: 'Close', term: 'close', sortLabel: 'close', align: 'right', cell: (r) => String(r.price), sortValue: (r) => r.price },
+    { id: 'plain', header: 'Plain', term: 'delivery_pct', cell: (r) => r.name },
+  ];
+
+  function Held({ onSortChange }: { onSortChange?: (s: SortState) => void }) {
+    const [sort, setSort] = useState<SortState | null>(null);
+    return (
+      <DataTable
+        label="t"
+        columns={TERM_COLUMNS}
+        rows={ROWS}
+        getKey={(r) => r.symbol}
+        sort={sort}
+        onSortChange={(next) => {
+          onSortChange?.(next);
+          setSort(next);
+        }}
+      />
+    );
+  }
+
+  const header = () => screen.getAllByRole('columnheader')[1];
+
+  it('puts the explanation and the sort in two controls, never one inside the other', () => {
+    render(<Held />);
+    const th = header();
+    // A right-aligned column puts the arrow first, so the tab order matches what is on screen.
+    const [sort, explain] = within(th).getAllByRole('button');
+    expect(explain).toHaveTextContent('Close');
+    expect(sort).toHaveAccessibleName('Sort by close');
+    expect(explain.contains(sort)).toBe(false);
+    expect(sort.contains(explain)).toBe(false);
+    expect(th.querySelector('button button')).toBeNull();
+  });
+
+  it('puts the arrow after the label in a left-aligned column', () => {
+    render(
+      <DataTable
+        label="t"
+        columns={[{ id: 'price', header: 'Close', term: 'close', cell: (r: Row) => String(r.price), sortValue: (r: Row) => r.price }]}
+        rows={ROWS}
+        getKey={(r) => r.symbol}
+        onSortChange={() => undefined}
+      />,
+    );
+    const [explain, sort] = screen.getAllByRole('button');
+    expect(explain).toHaveTextContent('Close');
+    expect(sort).toHaveAccessibleName('Sort by Close');
+  });
+
+  it('keeps aria-sort on the header cell and flips it from the sort button', async () => {
+    const onSortChange = vi.fn();
+    render(<Held onSortChange={onSortChange} />);
+    expect(header()).toHaveAttribute('aria-sort', 'none');
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by close' }));
+    expect(onSortChange).toHaveBeenLastCalledWith({ id: 'price', dir: 'desc' });
+    expect(header()).toHaveAttribute('aria-sort', 'descending');
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by close' }));
+    expect(onSortChange).toHaveBeenLastCalledWith({ id: 'price', dir: 'asc' });
+    expect(header()).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('does not sort when the label is pressed: that opens its explanation', async () => {
+    const onSortChange = vi.fn();
+    render(<Held onSortChange={onSortChange} />);
+    await userEvent.click(within(header()).getByRole('button', { name: 'Close' }));
+    expect(onSortChange).not.toHaveBeenCalled();
+    expect(await screen.findByText(/price a stock finished/i)).toBeInTheDocument();
+  });
+
+  it('names the sort button after the header text when no sort label is given', () => {
+    render(
+      <DataTable
+        label="t"
+        columns={[{ id: 'price', header: 'Close', term: 'close', cell: (r: Row) => String(r.price), sortValue: (r: Row) => r.price }]}
+        rows={ROWS}
+        getKey={(r) => r.symbol}
+        onSortChange={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Sort by Close' })).toBeInTheDocument();
+  });
+
+  it('gives a column that cannot sort the explanation alone', () => {
+    render(<Held />);
+    const th = screen.getAllByRole('columnheader')[2];
+    expect(within(th).getAllByRole('button')).toHaveLength(1);
+    expect(th).not.toHaveAttribute('aria-sort');
+  });
+
+  it('shows the explanation but no sort button when the sort cannot be changed', () => {
+    render(<DataTable label="t" columns={TERM_COLUMNS} rows={ROWS} getKey={(r) => r.symbol} sort={{ id: 'price', dir: 'asc' }} />);
+    expect(header()).toHaveAttribute('aria-sort', 'ascending');
+    expect(screen.queryByRole('button', { name: /sort by/i })).not.toBeInTheDocument();
+    expect(within(header()).getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('leaves a header with no term as one sort button around its label', () => {
+    render(<SortableTable />);
+    const th = screen.getByRole('columnheader', { name: 'Name' });
+    expect(within(th).getAllByRole('button')).toHaveLength(1);
+    expect(within(th).getByRole('button')).toHaveTextContent('Name');
+  });
+});
+
 describe('DataTable fixes: truncation of any cell', () => {
   const long = 'Reliance Industries Limited and its many subsidiaries';
 
