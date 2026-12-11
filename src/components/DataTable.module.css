@@ -157,9 +157,43 @@
   color: var(--platinum);
 }
 
-.sortButton:focus-visible,
-.activatable:focus-visible {
+.sortButton:focus-visible {
   outline-offset: -2px;
+}
+
+/*
+ * A focused row's ring is drawn on its cells, as inset shadows, not as the row's outline: a sticky cell is positioned
+ * and opaque, so it would paint over an outline along its top and bottom. Shadows on every cell join into one ring
+ * (top and bottom everywhere, the left edge on the first cell, the right edge on the last), over any background.
+ * The colour and the 2px width are the app's focus ring.
+ */
+.activatable:focus-visible {
+  outline: none;
+}
+
+.activatable:focus-visible td {
+  box-shadow:
+    inset 0 2px 0 0 var(--gold-bright),
+    inset 0 -2px 0 0 var(--gold-bright);
+}
+
+.activatable:focus-visible td:first-child,
+.frame[data-scrolled] .activatable:focus-visible td.sticky {
+  box-shadow:
+    inset 0 2px 0 0 var(--gold-bright),
+    inset 0 -2px 0 0 var(--gold-bright),
+    inset 2px 0 0 0 var(--gold-bright);
+}
+
+.activatable:focus-visible td:last-child {
+  box-shadow:
+    inset 0 2px 0 0 var(--gold-bright),
+    inset 0 -2px 0 0 var(--gold-bright),
+    inset -2px 0 0 0 var(--gold-bright);
+}
+
+.activatable:focus-visible td:first-child:last-child {
+  box-shadow: inset 0 0 0 2px var(--gold-bright);
 }
 
 /* The arrow goes before the label so the label's right edge lines up with the figures under it. */

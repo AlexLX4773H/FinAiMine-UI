@@ -1151,6 +1151,50 @@ describe('DataTable edge cues and sticky column', () => {
     expect(fades().start).not.toHaveClass(tableStyles.fadeOn);
   });
 
+  describe('focus ring on a focused row', () => {
+    // jsdom's :focus-visible depends on what ran before it, so the rules are read from the stylesheet, not by focusing.
+    const row = tableStyles.activatable;
+    const rules = (selector: string): string[] =>
+      [...document.styleSheets]
+        .flatMap((sheet) => [...sheet.cssRules])
+        .flatMap((rule) => {
+          const styled = rule as CSSStyleRule;
+          return styled.selectorText?.split(',').some((part) => part.trim() === selector) ? [styled.cssText.replace(/\s+/g, ' ')] : [];
+        });
+    const RING = 'var(--gold-bright)';
+
+    it('turns the row outline off: a sticky cell would paint over it', () => {
+      const found = rules(`.${row}:focus-visible`);
+      expect(found).toHaveLength(1);
+      expect(found[0]).toContain('outline: none');
+    });
+
+    it('puts the top and bottom of the ring on every cell of the focused row, in the focus colour and 2px', () => {
+      const found = rules(`.${row}:focus-visible td`).join();
+      expect(found).toContain(`inset 0 2px 0 0 ${RING}`);
+      expect(found).toContain(`inset 0 -2px 0 0 ${RING}`);
+      expect(found).not.toMatch(/inset -?2px 0/);
+    });
+
+    it('closes the ring with the left edge on the first cell and the right edge on the last', () => {
+      expect(rules(`.${row}:focus-visible td:first-child`).join()).toContain(`inset 2px 0 0 0 ${RING}`);
+      expect(rules(`.${row}:focus-visible td:last-child`).join()).toContain(`inset -2px 0 0 0 ${RING}`);
+      expect(rules(`.${row}:focus-visible td:first-child:last-child`).join()).toContain(`inset 0 0 0 2px ${RING}`);
+    });
+
+    it('gives the sticky cell the left edge once the table is scrolled, since the first cell has gone', () => {
+      const found = rules(`.${tableStyles.frame}[data-scrolled] .${row}:focus-visible td.${tableStyles.sticky}`);
+      expect(found.join()).toContain(`inset 2px 0 0 0 ${RING}`);
+    });
+
+    it('draws no ring on a row that is not focused', () => {
+      render(<DataTable label="t" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} onRowActivate={() => undefined} />);
+      for (const cell of within(screen.getAllByRole('row')[1]).getAllByRole('cell')) {
+        expect(getComputedStyle(cell).boxShadow).not.toContain('gold-bright');
+      }
+    });
+  });
+
   it('gives every sortable header the same arrows, plain or with an explanation', () => {
     render(
       <DataTable
