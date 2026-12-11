@@ -14,7 +14,7 @@ export default function NotFound() {
         <Link to="/" className={styles.action}>
           Go to Markets
         </Link>
-        <button type="button" className={styles.action} onClick={open}>
+        <button type="button" className={styles.action} onClick={() => open('go')}>
           Search
         </button>
       </div>

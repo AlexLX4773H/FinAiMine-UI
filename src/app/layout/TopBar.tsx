@@ -18,10 +18,11 @@ const SEARCH_KEYS = 'Control+K Meta+K';
 export function TopBar() {
   const mobile = useBand() === 'mobile';
   const { open } = usePalette();
+  const openSearch = () => open('go');
 
-  useShortcut('mod+k', open, { allowInFields: true });
+  useShortcut('mod+k', openSearch, { allowInFields: true });
   // `/` is matched without Shift, so on a layout where it needs Shift the shortcut does not fire; Ctrl K still does.
-  useShortcut('/', open);
+  useShortcut('/', openSearch);
 
   return (
     <header className={styles.topbar}>
@@ -29,11 +30,11 @@ export function TopBar() {
         <Wordmark />
       </Link>
       {mobile ? (
-        <button type="button" className={styles.searchIcon} aria-label="Search" aria-keyshortcuts={SEARCH_KEYS} onClick={open}>
+        <button type="button" className={styles.searchIcon} aria-label="Search" aria-keyshortcuts={SEARCH_KEYS} onClick={openSearch}>
           <Search size={18} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
         </button>
       ) : (
-        <button type="button" className={styles.search} aria-keyshortcuts={SEARCH_KEYS} onClick={open}>
+        <button type="button" className={styles.search} aria-keyshortcuts={SEARCH_KEYS} onClick={openSearch}>
           <Search size={SEARCH_ICON_SIZE} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
           <span className={styles.searchText}>Search stocks &amp; funds&hellip;</span>
           <kbd className={styles.hint} aria-hidden>

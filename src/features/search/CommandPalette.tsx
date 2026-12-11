@@ -1,0 +1,210 @@
+import { Command } from 'cmdk';
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useBand } from '../../app/layout/bands';
+import type { FundRow, StockRow } from '../../data/contract';
+import { useFunds, useSearch, useStocks } from '../../data/queries';
+import { num } from '../../lib/format';
+import { usePref } from '../../lib/prefs/usePref';
+import { MOD_KEY } from '../../lib/shortcutHint';
+import { useDebouncedValue } from '../../lib/useDebouncedValue';
+import { useWatchlist } from '../watchlist/useWatchlist';
+import styles from './CommandPalette.module.css';
+import {
+  instrumentFromRecent,
+  instrumentFromResult,
+  pageEntries,
+  type Entry,
+  type Watchable,
+} from './paletteEntries';
+import { PaletteRow } from './PaletteRow';
+import { cleanRecent, RECENT_MAX } from './useRecordRecent';
+
+export type PaletteMode = 'go' | 'add';
+
+const SEARCH_DEBOUNCE_MS = 120;
+const PLACEHOLDER: Record<PaletteMode, string> = {
+  go: 'Search stocks, funds and pages',
+  add: 'Add to watchlist…',
+};
+const SEARCH_FAILED = "Search isn't available right now. Try again in a moment.";
+
+interface CommandPaletteProps {
+  open: boolean;
+  mode: PaletteMode;
+  onOpenChange: (open: boolean) => void;
+}
+
+const isWatchable = (entry: Entry | undefined): entry is Watchable =>
+  entry !== undefined && (entry.type === 'stock' || entry.type === 'fund');
+
+/** "No stock or fund matches 'xyz'. FinAiMine tracks the Nifty 50 and N funds." The count comes from the data. */
+function noMatchCopy(query: string, fundCount: number | undefined): string {
+  const first = `No stock or fund matches '${query}'.`;
+  // While the count loads, or if it can't, the sentence stays true without it.
+  if (fundCount === undefined) return first;
+  return `${first} FinAiMine tracks the Nifty 50 and ${num(fundCount)} ${fundCount === 1 ? 'fund' : 'funds'}.`;
+}
+
+/** The dialog and everything in it. Mounted only while open, so its data and query start fresh each time. */
+function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>) {
+  const navigate = useNavigate();
+  const mobile = useBand() === 'mobile';
+  const watchlist = useWatchlist();
+  const [prefs] = usePref('prefs');
+  const stocks = useStocks();
+  const funds = useFunds();
+
+  // Where focus was when it opened: Esc, or choosing something, gives focus back there.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    },
+    [opener],
+  );
+
+  const [query, setQuery] = useState('');
+  const [highlight, setHighlight] = useState('');
+  const [message, setMessage] = useState('');
+  const text = query.trim();
+  // The server is asked only once typing pauses; until then the last words typed have no results to show.
+  const asked = useDebouncedValue(text, SEARCH_DEBOUNCE_MS);
+  const settled = asked === text;
+  const search = useSearch(asked);
+
+  const stockLookup = useMemo(
+    () => (stocks.data ? new Map<string, StockRow>(stocks.data.stocks.map((row) => [row.symbol, row])) : undefined),
+    [stocks.data],
+  );
+  const fundLookup = useMemo(
+    () => (funds.data ? new Map<string, FundRow>(funds.data.funds.map((row) => [row.code, row])) : undefined),
+    [funds.data],
+  );
+
+  // The server ranks results, so they keep its order within each group. A query waits out the debounce first.
+  const searching = text !== '' && (!settled || search.isPending) && !search.isError;
+  const failed = text !== '' && settled && search.isError;
+  const results = useMemo(() => {
+    if (text === '' || !settled || !search.data) return [];
+    return search.data.results.map(instrumentFromResult);
+  }, [text, settled, search.data]);
+
+  const recent = useMemo(
+    () => cleanRecent(prefs.recent).slice(0, RECENT_MAX).map((item) => instrumentFromRecent(item, stockLookup, fundLookup)),
+    [prefs.recent, stockLookup, fundLookup],
+  );
+  const pages = useMemo(() => (mode === 'go' ? pageEntries(text, mobile) : []), [mode, text, mobile]);
+
+  const indexes = mode === 'go' ? results.filter((r) => r.type === 'index') : [];
+  const stockResults = results.filter((r) => r.type === 'stock');
+  const fundResults = results.filter((r) => r.type === 'fund');
+  const groups: { heading: string; entries: Entry[] }[] =
+    text === ''
+      ? [
+          { heading: 'Recent', entries: recent },
+          { heading: 'Pages', entries: pages },
+        ]
+      : [
+          { heading: 'Index', entries: indexes },
+          { heading: 'Stocks', entries: stockResults },
+          { heading: 'Funds', entries: fundResults },
+          { heading: 'Pages', entries: pages },
+        ];
+  const shown = groups.filter((group) => group.entries.length > 0);
+  const byValue = new Map(shown.flatMap((group) => group.entries).map((entry) => [entry.value, entry]));
+  const noMatch = text !== '' && settled && !searching && !failed && byValue.size === 0;
+
+  const close = () => onOpenChange(false);
+
+  const choose = (entry: Entry) => {
+    if (mode === 'add') {
+      // Pages and the Index are not offered here. Something already watched is left as it is.
+      if (isWatchable(entry)) watchlist.add(entry.type, entry.id);
+      close();
+      return;
+    }
+    navigate(entry.to);
+    close();
+  };
+
+  // Ctrl Enter (Cmd Enter on a Mac) says what the row shows: add what is not watched, remove what is. It never flips,
+  // so a change replayed on a newer saved list does what the user asked. The palette stays open.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    const entry = byValue.get(highlight);
+    if (!isWatchable(entry)) return;
+    const label = entry.type === 'stock' ? entry.id : entry.name || entry.id;
+    if (watchlist.has(entry.type, entry.id)) {
+      watchlist.remove(entry.type, entry.id);
+      setMessage(`${label} removed from watchlist`);
+    } else {
+      watchlist.add(entry.type, entry.id);
+      setMessage(`${label} added to watchlist`);
+    }
+  };
+
+  const placeholder = PLACEHOLDER[mode];
+  return (
+    <Command.Dialog
+      open
+      onOpenChange={onOpenChange}
+      label={placeholder.replace('…', '')}
+      shouldFilter={false}
+      // Ctrl K is the shortcut that opens this, not "up".
+      vimBindings={false}
+      value={highlight}
+      onValueChange={setHighlight}
+      onKeyDown={onKeyDown}
+      overlayClassName={styles.overlay}
+      contentClassName={styles.content}
+      className={styles.root}
+    >
+      <div className={styles.bar}>
+        <Command.Input className={styles.input} placeholder={placeholder} value={query} onValueChange={setQuery} />
+        {/* Phones have no Esc key. */}
+        <button type="button" className={styles.cancel} onClick={close}>
+          Cancel
+        </button>
+      </div>
+      <Command.List className={styles.list} label="Results">
+        {searching && <p className={styles.note}>Searching…</p>}
+        {failed && <p className={styles.note}>{SEARCH_FAILED}</p>}
+        {shown.map((group) => (
+          <Command.Group key={group.heading} heading={group.heading}>
+            {group.entries.map((entry) => (
+              <PaletteRow
+                key={entry.value}
+                entry={entry}
+                watched={isWatchable(entry) && watchlist.has(entry.type, entry.id)}
+                onSelect={choose}
+              />
+            ))}
+          </Command.Group>
+        ))}
+        {noMatch && <p className={styles.note}>{noMatchCopy(text, funds.data?.funds.length)}</p>}
+      </Command.List>
+      <div role="status" className={styles.sr}>
+        {message}
+      </div>
+      <div className={styles.footer}>
+        <span>
+          <kbd>Enter</kbd> {mode === 'add' ? 'adds' : 'opens'}
+        </span>
+        <span>
+          <kbd>{MOD_KEY}</kbd> <kbd>Enter</kbd> adds or removes from the watchlist
+        </span>
+        <span>
+          <kbd>Esc</kbd> closes
+        </span>
+      </div>
+    </Command.Dialog>
+  );
+}
+
+/** The command palette: jump to any stock, fund or page, or add one to the watchlist. Mounted once, by the provider. */
+export function CommandPalette({ open, mode, onOpenChange }: CommandPaletteProps) {
+  if (!open) return null;
+  return <PaletteDialog mode={mode} onOpenChange={onOpenChange} />;
+}

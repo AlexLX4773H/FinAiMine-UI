@@ -1,0 +1,85 @@
+import { Command } from 'cmdk';
+import { Star } from 'lucide-react';
+import { Change } from '../../components/Change';
+import { Missing } from '../../components/Missing';
+import { inr, level, navFmt } from '../../lib/format';
+import { NAV_ICON_SIZE, NAV_ICON_STROKE } from '../../app/layout/navItems';
+import type { Entry, Instrument } from './paletteEntries';
+import styles from './CommandPalette.module.css';
+
+interface PaletteRowProps {
+  entry: Entry;
+  /** Whether the stock or fund is on the watchlist; ignored for the Index and pages. */
+  watched: boolean;
+  onSelect: (entry: Entry) => void;
+}
+
+function lastText(item: Instrument): string {
+  switch (item.type) {
+    case 'index':
+      return level(item.last);
+    case 'stock':
+      return inr(item.last);
+    case 'fund':
+      return navFmt(item.last);
+    default: {
+      const unreachable: never = item.type;
+      return unreachable;
+    }
+  }
+}
+
+const missingLast = (item: Instrument) => (item.type === 'fund' ? 'No NAV for this date' : 'No close for this session');
+
+/** Symbol (or scheme name) over the company name; figures as text; a star that shows the watchlist state. */
+function InstrumentRow({ item, watched }: { item: Instrument; watched: boolean }) {
+  // A fund is named by its scheme; a stock by its symbol, with the company beneath.
+  const primary = item.type === 'stock' ? item.id : item.name || item.id;
+  const secondary = item.type === 'stock' ? item.name : item.type === 'fund' ? item.id : 'Index';
+  const watchable = item.type !== 'index';
+  return (
+    <>
+      <span className={styles.who}>
+        <span className={styles.primary} title={primary}>
+          {primary}
+        </span>
+        {secondary !== '' && (
+          <span className={styles.secondary} title={secondary}>
+            {secondary}
+          </span>
+        )}
+      </span>
+      <span className={styles.last}>
+        {item.known && (item.last === null ? <Missing reason={missingLast(item)} focusable={false} /> : lastText(item))}
+      </span>
+      <span className={styles.change}>
+        {item.known && (
+          <Change value={item.change} pct glyph missingReason="No change for the day" />
+        )}
+      </span>
+      <span className={styles.star} data-on={watchable && watched}>
+        {watchable && (
+          <>
+            <Star size={14} strokeWidth={1.5} fill={watched ? 'currentColor' : 'none'} aria-hidden="true" />
+            {watched && <span className={styles.sr}>On watchlist</span>}
+          </>
+        )}
+      </span>
+    </>
+  );
+}
+
+export function PaletteRow({ entry, watched, onSelect }: PaletteRowProps) {
+  return (
+    <Command.Item value={entry.value} className={styles.item} onSelect={() => onSelect(entry)}>
+      {entry.type === 'page' ? (
+        <span className={styles.page}>
+          <entry.Icon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden />
+          {entry.label}
+        </span>
+      ) : (
+        <InstrumentRow item={entry} watched={watched} />
+      )}
+    </Command.Item>
+  );
+}

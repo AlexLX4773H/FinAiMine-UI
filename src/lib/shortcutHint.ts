@@ -13,3 +13,6 @@ function currentPlatform(): string {
 
 /** Worked out once: the platform does not change while the page is open. */
 export const SEARCH_HINT = searchHint(currentPlatform());
+
+/** The modifier key as it is written for this platform. */
+export const MOD_KEY = SEARCH_HINT === '\u2318K' ? '\u2318' : 'Ctrl';

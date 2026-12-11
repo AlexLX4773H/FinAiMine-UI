@@ -309,7 +309,7 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
           type="button"
           className={styles.add}
           aria-label="Add to watchlist"
-          onClick={() => palette.open()}
+          onClick={() => palette.open('add')}
         >
           <Plus size={14} strokeWidth={1.5} aria-hidden />
           Add

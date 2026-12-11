@@ -1,0 +1,240 @@
+/* The palette: a dialog near the top of the window, full screen on phones. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--bg);
+  opacity: 0.6;
+}
+
+.content {
+  position: fixed;
+  top: max(var(--space-8), 12vh);
+  left: 0;
+  right: 0;
+  z-index: 41;
+  width: min(640px, calc(100vw - var(--space-6)));
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-overlay);
+  color: var(--platinum);
+  overflow: hidden;
+}
+
+.root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 var(--space-4);
+  background: transparent;
+  border: 0;
+  /* 16px also keeps phones from zooming the page when the field takes focus. */
+  font-size: var(--t-md);
+  line-height: var(--t-md-lh);
+  color: var(--platinum);
+}
+
+.input::placeholder {
+  color: var(--silver-dim);
+  opacity: 1;
+}
+
+/* The page ring would be clipped by the panel, so it sits inside the field. */
+.input:focus-visible {
+  outline-offset: -2px;
+}
+
+.cancel {
+  display: none;
+  flex: none;
+  height: 32px;
+  margin-right: var(--space-2);
+  padding: 0 var(--space-3);
+  background: none;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-btn);
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  cursor: pointer;
+}
+
+.cancel:hover {
+  background: var(--surface-2);
+}
+
+.list {
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  padding: var(--space-2);
+}
+
+.list [cmdk-group-heading] {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 500;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 20px;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-btn);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The highlighted row is the selection, so it takes the gold. */
+.item[aria-selected='true'] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--gold-deep);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.primary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+}
+
+.secondary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.last {
+  color: var(--platinum);
+  font-size: var(--t-base);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.change {
+  min-width: 72px;
+  font-size: var(--t-sm);
+  text-align: right;
+}
+
+.star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--silver-dim);
+}
+
+.star[data-on='true'] {
+  color: var(--gold);
+}
+
+.page {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  overflow-wrap: anywhere;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.footer kbd {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--silver);
+  font: inherit;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 767px) {
+  .content {
+    top: 0;
+    bottom: 0;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .root {
+    height: 100%;
+  }
+
+  .cancel {
+    display: inline-flex;
+    align-items: center;
+    height: 40px;
+  }
+
+  .list {
+    flex: 1;
+    max-height: none;
+  }
+
+  /* Keys are for keyboards. */
+  .footer {
+    display: none;
+  }
+}

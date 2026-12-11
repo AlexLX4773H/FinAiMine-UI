@@ -54,6 +54,8 @@ describe('TopBar search', () => {
     expect(button).toHaveTextContent('Ctrl K');
     await user.click(button);
     expect(open).toHaveBeenCalledTimes(1);
+    // Search for anything, not the watchlist's add mode (and never the click event, which is not a mode).
+    expect(open).toHaveBeenCalledWith('go');
   });
 
   it('Ctrl K opens search from anywhere, including a text field', async () => {
@@ -65,6 +67,7 @@ describe('TopBar search', () => {
     field.focus();
     await user.keyboard('{Control>}k{/Control}');
     expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('go');
     field.remove();
   });
 

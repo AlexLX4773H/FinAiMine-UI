@@ -23,5 +23,6 @@ describe('NotFound', () => {
     expect(screen.getByRole('link', { name: 'Go to Markets' })).toHaveAttribute('href', '/');
     await user.click(screen.getByRole('button', { name: 'Search' }));
     expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('go');
   });
 });

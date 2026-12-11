@@ -487,11 +487,12 @@ describe('WatchlistPanel empty state', () => {
 });
 
 describe('WatchlistPanel add and states', () => {
-  it('+ Add opens the palette', async () => {
+  it('+ Add opens the palette in add mode', async () => {
     const open = vi.fn();
     const { user } = await mount([stock('TCS')], { palette: { open } });
     await user.click(screen.getByRole('button', { name: 'Add to watchlist' }));
     expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('add');
   });
 
   it('shows skeleton rows while the prices load', async () => {

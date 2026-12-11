@@ -1,0 +1,103 @@
+import type { LucideIcon } from 'lucide-react';
+import type { FundRow, SearchResult, StockRow } from '../../data/contract';
+import { FUNDS, MARKETS, NEWS, STOCKS, WATCHLIST } from '../../app/layout/navItems';
+import type { WatchItem } from '../../lib/prefs/schema';
+
+/** A thing with a price: the Nifty 50, a stock or a fund. Figures are null where the data has none. */
+export interface Instrument {
+  type: 'index' | 'stock' | 'fund';
+  /** Unique within the list; also what cmdk highlights. */
+  value: string;
+  id: string;
+  name: string;
+  last: number | null;
+  change: number | null;
+  /** False for a recent item the data does not know (it shows by its id, with no figures). */
+  known: boolean;
+  to: string;
+}
+
+/** A stock or fund: what the watchlist can hold. */
+export type Watchable = Instrument & { type: 'stock' | 'fund' };
+
+export interface PageEntry {
+  type: 'page';
+  value: string;
+  label: string;
+  to: string;
+  Icon: LucideIcon;
+}
+
+export type Entry = Instrument | PageEntry;
+
+/** The Nifty 50 has no page of its own: it lives on Markets. */
+export const INDEX_ROUTE = MARKETS.to;
+
+export const stockRoute = (symbol: string) => `/stocks/${encodeURIComponent(symbol)}`;
+export const fundRoute = (code: string) => `/funds/${encodeURIComponent(code)}`;
+
+export function instrumentFromResult(result: SearchResult): Instrument {
+  const base = { id: result.id, name: result.name, last: result.last, change: result.ret_1d_pct, known: true };
+  switch (result.kind) {
+    case 'index':
+      return { ...base, type: 'index', value: `index:${result.id}`, to: INDEX_ROUTE };
+    case 'stock':
+      return { ...base, type: 'stock', value: `stock:${result.id}`, to: stockRoute(result.id) };
+    case 'fund':
+      return { ...base, type: 'fund', value: `fund:${result.id}`, to: fundRoute(result.id) };
+    default: {
+      const unreachable: never = result.kind;
+      return unreachable;
+    }
+  }
+}
+
+/** A recent item, named from the data when the data has it, and by its id when it does not. */
+export function instrumentFromRecent(
+  item: WatchItem,
+  stocks: ReadonlyMap<string, StockRow> | undefined,
+  funds: ReadonlyMap<string, FundRow> | undefined,
+): Instrument {
+  const value = `${item.kind}:${item.id}`;
+  switch (item.kind) {
+    case 'stock': {
+      const row = stocks?.get(item.id);
+      return {
+        type: 'stock',
+        value,
+        id: item.id,
+        name: row?.name ?? '',
+        last: row?.close ?? null,
+        change: row?.ret_1d_pct ?? null,
+        known: row !== undefined,
+        to: stockRoute(item.id),
+      };
+    }
+    case 'fund': {
+      const row = funds?.get(item.id);
+      return {
+        type: 'fund',
+        value,
+        id: item.id,
+        name: row?.name ?? '',
+        last: row?.nav ?? null,
+        change: row?.ret_1d_pct ?? null,
+        known: row !== undefined,
+        to: fundRoute(item.id),
+      };
+    }
+    default: {
+      const unreachable: never = item.kind;
+      return unreachable;
+    }
+  }
+}
+
+/** Assistant is not listed (it is not built yet). Watchlist is a page only where there is no dock (mobile). */
+export function pageEntries(query: string, mobile: boolean): PageEntry[] {
+  const q = query.trim().toLowerCase();
+  const items = mobile ? [MARKETS, STOCKS, FUNDS, NEWS, WATCHLIST] : [MARKETS, STOCKS, FUNDS, NEWS];
+  return items
+    .filter((item) => q === '' || ` ${item.label.toLowerCase()}`.includes(` ${q}`))
+    .map(({ to, label, Icon }) => ({ type: 'page', value: `page:${to}`, label, to, Icon }));
+}
