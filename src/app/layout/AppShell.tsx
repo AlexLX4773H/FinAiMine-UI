@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link, Outlet } from 'react-router-dom';
 import { useShortcut } from '../../lib/keys';
 import { usePref } from '../../lib/prefs/usePref';
@@ -11,10 +12,22 @@ import { Sidebar } from './Sidebar';
 /** The frame every page lives in: top bar, sidebar (or bottom bar on mobile), the page, and the dock. */
 export function AppShell() {
   const band = useBand();
-  const [prefs, updatePrefs] = usePref('prefs');
+  const [prefs, updatePrefs, prefsStatus] = usePref('prefs');
+  // On compact windows the dock is a modal drawer; whether it is open is never saved, so a reload never opens it.
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const sidebar = effectiveSidebar(band, prefs.sidebar[band]);
-  const dock = effectiveDock(band, prefs.dock[band]);
+  const dock = effectiveDock(band, prefs.dock[band], drawerOpen);
   const mobile = band === 'mobile';
+
+  useEffect(() => {
+    if (band !== 'compact') setDrawerOpen(false);
+  }, [band]);
+
+  // Column widths animate only after the saved layout has loaded and been drawn once, so loading it never slides them.
+  const [animate, setAnimate] = useState(false);
+  useEffect(() => {
+    if (prefsStatus !== 'loading') setAnimate(true);
+  }, [prefsStatus]);
 
   // A manual toggle is saved for this band only, as the opposite of what is showing now.
   const toggleSidebar = () => {
@@ -24,13 +37,17 @@ export function AppShell() {
   };
   const setDockOpen = (open: boolean) => {
     if (mobile) return;
+    if (band === 'compact') {
+      setDrawerOpen(open);
+      return;
+    }
     const next = open ? 'open' : 'closed';
     updatePrefs((prev) => ({ ...prev, dock: { ...prev.dock, [band]: next } }));
   };
   const toggleDock = () => setDockOpen(dock === 'closed');
 
-  useShortcut('mod+b', toggleSidebar);
-  useShortcut('mod+.', toggleDock);
+  useShortcut('mod+b', toggleSidebar, { enabled: !mobile });
+  useShortcut('mod+.', toggleDock, { enabled: !mobile });
 
   return (
     <DockProvider>
@@ -46,7 +63,7 @@ export function AppShell() {
           <div className={styles.topbarRest} />
         </header>
         {/* The sample-data ribbon sits here, between the top bar and the body. */}
-        <div className={styles.body} data-sidebar={sidebar} data-dock={dock}>
+        <div className={styles.body} data-sidebar={sidebar} data-dock={dock} data-animate={animate}>
           {sidebar !== 'hidden' && <Sidebar state={sidebar} onToggle={toggleSidebar} />}
           <main className={styles.main}>
             <Outlet />

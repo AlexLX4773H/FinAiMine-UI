@@ -1,6 +1,7 @@
 .shell {
+  --topbar-h: 48px;
   display: grid;
-  grid-template-rows: 48px minmax(0, 1fr) auto;
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto;
   height: 100vh;
   height: 100dvh;
 }
@@ -13,7 +14,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: 0 var(--space-4);
+  /* 22px puts the diamond's centre (12px wide) at x = 28, the centre of the nav icons below. */
+  padding: 0 var(--space-4) 0 22px;
   background: var(--bg);
 }
 
@@ -59,6 +61,10 @@
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--dock-w);
   min-height: 0;
+}
+
+/* Switched on only once saved layout prefs have loaded, so loading them never animates the columns. */
+.body[data-animate='true'] {
   transition: grid-template-columns var(--dur) var(--ease);
 }
 

@@ -41,3 +41,8 @@
   color: var(--gold);
   border-top-color: var(--gold);
 }
+
+/* Rows touch the screen edge, so the ring sits inside. */
+.item:focus-visible {
+  outline-offset: -2px;
+}

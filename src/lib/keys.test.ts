@@ -33,10 +33,11 @@ interface Props {
   combo: string;
   handler: () => void;
   allowInFields?: boolean;
+  enabled?: boolean;
 }
 
 function mount(initial: Props) {
-  return renderHook((props: Props) => useShortcut(props.combo, props.handler, { allowInFields: props.allowInFields }), {
+  return renderHook((props: Props) => useShortcut(props.combo, props.handler, { allowInFields: props.allowInFields, enabled: props.enabled }), {
     initialProps: initial,
   });
 }
@@ -88,6 +89,31 @@ describe('useShortcut', () => {
     key(field, { key: 'b', ctrlKey: true });
     expect(handler).toHaveBeenCalledTimes(1);
     field.remove();
+  });
+
+  it('does nothing, and prevents nothing, while disabled', () => {
+    const handler = vi.fn();
+    const { rerender } = mount({ combo: 'mod+b', handler, enabled: false });
+    const off = key(document.body, { key: 'b', ctrlKey: true });
+    expect(handler).not.toHaveBeenCalled();
+    expect(off.defaultPrevented).toBe(false);
+    rerender({ combo: 'mod+b', handler, enabled: true });
+    key(document.body, { key: 'b', ctrlKey: true });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores auto-repeat', () => {
+    const handler = vi.fn();
+    mount({ combo: 'mod+b', handler });
+    key(document.body, { key: 'b', ctrlKey: true, repeat: true });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('matches Escape', () => {
+    const handler = vi.fn();
+    mount({ combo: 'escape', handler });
+    key(document.body, { key: 'Escape' });
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 
   it('calls the latest handler and stops listening on unmount', () => {

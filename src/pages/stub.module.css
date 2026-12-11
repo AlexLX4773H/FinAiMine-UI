@@ -13,5 +13,6 @@
 }
 
 .note a {
-  color: var(--gold);
+  color: var(--platinum);
+  text-decoration: underline;
 }

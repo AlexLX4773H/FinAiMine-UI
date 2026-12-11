@@ -25,9 +25,13 @@ export function effectiveSidebar(band: Band, pref: SidebarPref): SidebarState {
   return band === 'wide' ? 'expanded' : 'rail';
 }
 
-export function effectiveDock(band: Band, pref: DockPref): DockState {
+/**
+ * On compact windows the dock is a modal drawer, so its open state is never saved: it is `overlayOpen` (session state
+ * held by the shell), and a saved "open" reads as closed. Otherwise a reload would open a modal over the page.
+ */
+export function effectiveDock(band: Band, pref: DockPref, overlayOpen = false): DockState {
   if (band === 'mobile') return 'page';
-  if (band === 'compact') return pref === 'open' ? 'overlay' : 'closed';
+  if (band === 'compact') return overlayOpen ? 'overlay' : 'closed';
   if (pref !== 'auto') return pref;
   return 'open';
 }

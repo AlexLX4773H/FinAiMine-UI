@@ -30,17 +30,18 @@ const emptyStore: PrefsStore = {
 let controller: PrefsController | null = null;
 
 function DetailsPage() {
-  useDockSlot({ details: <p>Detail body</p>, defaultTab: 'details' });
+  useDockSlot({ details: <p>Detail body</p>, news: <p>News body</p>, defaultTab: 'details' });
   return <h1>Stock page</h1>;
 }
 
-async function mountShell(width: number, path = '/') {
+async function mountShell(width: number, path = '/', seed?: (c: PrefsController) => void) {
   setWidth(width);
   controller = createPrefsController(emptyStore);
+  seed?.(controller);
   await act(async () => {
     render(
       <PrefsContext.Provider value={controller}>
-        <Tooltip.Provider>
+        <Tooltip.Provider delayDuration={0}>
           <MemoryRouter initialEntries={[path]}>
             <Routes>
               <Route element={<AppShell />}>
@@ -136,43 +137,107 @@ describe('AppShell', () => {
     field.remove();
   });
 
-  it('on compact windows the dock opens as a drawer that closes on Esc and returns focus to its toggle', async () => {
-    const user = userEvent.setup();
-    const c = await mountShell(1000);
-    expect(screen.queryByRole('dialog')).toBeNull();
+  describe('on compact windows the dock is a drawer', () => {
+    it('opens over the content, closes on Esc and returns focus to its toggle, saving nothing', async () => {
+      const user = userEvent.setup();
+      const c = await mountShell(1000);
+      expect(screen.queryByRole('dialog')).toBeNull();
 
-    const toggle = screen.getByRole('button', { name: 'Open dock' });
-    await user.click(toggle);
-    const drawer = screen.getByRole('dialog', { name: 'Dock' });
-    expect(prefs(c).dock.compact).toBe('open');
-    expect(drawer).toContainElement(document.activeElement as HTMLElement);
-
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(prefs(c).dock.compact).toBe('closed');
-    expect(screen.getByRole('button', { name: 'Open dock' })).toHaveFocus();
-  });
-
-  it('keeps Tab inside the open drawer', async () => {
-    const user = userEvent.setup();
-    await mountShell(1000);
-    await user.click(screen.getByRole('button', { name: 'Open dock' }));
-    const drawer = screen.getByRole('dialog', { name: 'Dock' });
-    for (let i = 0; i < 6; i++) {
-      await user.tab();
+      await user.click(screen.getByRole('button', { name: 'Open dock' }));
+      const drawer = screen.getByRole('dialog', { name: 'Dock' });
       expect(drawer).toContainElement(document.activeElement as HTMLElement);
-    }
+      expect(prefs(c).dock.compact).toBe('auto');
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Open dock' })).toHaveFocus();
+      expect(prefs(c).dock.compact).toBe('auto');
+    });
+
+    it('closes on Esc even when focus is outside the drawer', async () => {
+      const user = userEvent.setup();
+      await mountShell(1000);
+      await user.click(screen.getByRole('button', { name: 'Open dock' }));
+      screen.getByRole('link', { name: 'FINAIMINE' }).focus();
+      expect(screen.getByRole('dialog')).not.toContainElement(document.activeElement as HTMLElement);
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Open dock' })).toHaveFocus();
+    });
+
+    it('Ctrl . toggles it', async () => {
+      const user = userEvent.setup();
+      await mountShell(1000);
+      await user.keyboard('{Control>}.{/Control}');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      await user.keyboard('{Control>}.{/Control}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('stays closed on load even if an "open" was saved', async () => {
+      await mountShell(1000, '/', (c) =>
+        c.update('prefs', (p) => ({ ...p, dock: { ...p.dock, compact: 'open' as const } })),
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Open dock' })).toBeInTheDocument();
+    });
+
+    it('closes when the scrim is clicked', async () => {
+      const user = userEvent.setup();
+      await mountShell(1000);
+      await user.click(screen.getByRole('button', { name: 'Open dock' }));
+      await user.click(screen.getByTestId('dock-scrim'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('opens with the page default tab selected and focused, not the first one', async () => {
+      const user = userEvent.setup();
+      await mountShell(1000, '/stocks/RELIANCE');
+      await user.click(screen.getByRole('button', { name: 'Open dock' }));
+      const details = screen.getByRole('tab', { name: 'Details', selected: true });
+      expect(details).toHaveFocus();
+      expect(screen.getByRole('tab', { name: 'Watchlist', selected: false })).toBeInTheDocument();
+      expect(screen.getByText('Detail body')).toBeInTheDocument();
+    });
+
+    it('the strip icons open the drawer on their own tab', async () => {
+      const user = userEvent.setup();
+      await mountShell(1000, '/stocks/RELIANCE');
+      await user.click(screen.getByRole('button', { name: 'Open News' }));
+      expect(screen.getByRole('tab', { name: 'News', selected: true })).toBeInTheDocument();
+      expect(screen.getByText('News body')).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+
+      await user.click(screen.getByRole('button', { name: 'Open Details' }));
+      expect(screen.getByRole('tab', { name: 'Details', selected: true })).toBeInTheDocument();
+      expect(screen.getByText('Detail body')).toBeInTheDocument();
+    });
+
+    it('Tab wraps from the last control to the first, and Shift Tab the other way', async () => {
+      const user = userEvent.setup();
+      await mountShell(1000, '/stocks/RELIANCE');
+      await user.click(screen.getByRole('button', { name: 'Open dock' }));
+      const drawer = screen.getByRole('dialog');
+      const first = screen.getByRole('tab', { name: 'Details', selected: true });
+      const last = screen.getByRole('tabpanel');
+      // Inactive tab triggers (tabindex -1) are not part of the cycle.
+      expect(screen.getByRole('tab', { name: 'Watchlist' })).toHaveAttribute('tabindex', '-1');
+
+      await user.tab({ shift: true });
+      expect(last).toHaveFocus();
+      await user.tab();
+      expect(first).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Collapse dock' })).toHaveFocus();
+      await user.tab();
+      expect(last).toHaveFocus();
+      await user.tab();
+      expect(first).toHaveFocus();
+      expect(drawer).toContainElement(first);
+    });
   });
 
-  it('clicking the scrim closes the drawer', async () => {
-    const user = userEvent.setup();
-    const c = await mountShell(1000);
-    await user.click(screen.getByRole('button', { name: 'Open dock' }));
-    const scrim = document.querySelector('[aria-hidden="true"][class*="scrim"]') as HTMLElement;
-    await user.click(scrim);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(prefs(c).dock.compact).toBe('closed');
-  });
 
   it('on mobile there is a bottom bar, no sidebar or dock, and the shortcuts do nothing', async () => {
     const user = userEvent.setup();
@@ -189,6 +254,43 @@ describe('AppShell', () => {
     await user.keyboard('{Control>}b{/Control}{Control>}.{/Control}');
     expect(prefs(c).sidebar.mobile).toBe('auto');
     expect(prefs(c).dock.mobile).toBe('auto');
+  });
+
+  it('on mobile Ctrl B and Ctrl . are not default-prevented', async () => {
+    await mountShell(390);
+    for (const key of ['b', '.']) {
+      const event = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+  });
+
+  it('the rail tooltip for Assistant names the item and says why it is off', async () => {
+    const user = userEvent.setup();
+    await mountShell(1300);
+    await user.hover(screen.getByRole('button', { name: /Assistant/ }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Assistant \u00b7 Coming in a later release');
+  });
+
+  it('does not animate the columns until the saved layout has loaded', async () => {
+    setWidth(1300);
+    const { unmount } = render(
+      <Tooltip.Provider>
+        <MemoryRouter>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route index element={<h1>Markets page</h1>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </Tooltip.Provider>,
+    );
+    // No prefs context: they are still loading.
+    expect(screen.getByRole('main').parentElement).toHaveAttribute('data-animate', 'false');
+    unmount();
+
+    await mountShell(1300);
+    expect(screen.getByRole('main').parentElement).toHaveAttribute('data-animate', 'true');
   });
 
   it('a page can add a Details tab, which is its default, and the tab goes when the page does', async () => {

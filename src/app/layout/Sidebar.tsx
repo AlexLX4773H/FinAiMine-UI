@@ -51,7 +51,7 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           </div>
           <ul className={styles.list}>
             <li>
-              <Tip label="Coming in a later release">
+              <Tip label={rail ? `${ASSISTANT.label} \u00b7 Coming in a later release` : 'Coming in a later release'}>
                 <button type="button" aria-disabled="true" className={`${styles.item} ${styles.disabled}`}>
                   <AssistantIcon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden className={styles.icon} />
                   <span className={labelClass}>{ASSISTANT.label}</span>

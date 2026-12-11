@@ -165,3 +165,9 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* The sidebar clips its children, so focus rings sit inside the rows rather than outside. */
+.item:focus-visible,
+.toggle:focus-visible {
+  outline-offset: -2px;
+}

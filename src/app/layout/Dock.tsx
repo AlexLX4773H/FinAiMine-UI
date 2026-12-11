@@ -1,6 +1,7 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import { ChevronsLeft, ChevronsRight, Info, Newspaper, Star, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useShortcut } from '../../lib/keys';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import type { DockState } from './bands';
 import { useDockSlotValue, type DockTab } from './DockContext';
@@ -40,9 +41,11 @@ export function Dock({ state, onSetOpen }: DockProps) {
 
   const overlay = state === 'overlay';
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const drawerRef = useRef<HTMLElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   useFocusTrap(drawerRef, overlay);
-  // Closing the drawer hands focus back to the strip's toggle.
+  // Esc closes the drawer from anywhere, not only from inside it (focus can be anywhere once the user clicked or tabbed).
+  useShortcut('escape', () => onSetOpen(false), { allowInFields: true, enabled: overlay });
+  // Closing the drawer always hands focus back to the strip's toggle, however it was opened (a tab icon, Ctrl .).
   useEffect(() => {
     if (!overlay) return;
     return () => toggleRef.current?.focus();
@@ -56,7 +59,7 @@ export function Dock({ state, onSetOpen }: DockProps) {
   const panel = (
     <Tabs.Root className={styles.panel} value={active} onValueChange={(tab) => setChosen(tab as DockTab)}>
       <div className={styles.header}>
-        <Tabs.List className={styles.tabs} aria-label="Dock">
+        <Tabs.List className={styles.tabs} aria-label="Dock tabs">
           {available.map((tab) => (
             <Tabs.Trigger key={tab} value={tab} className={styles.tab}>
               {TAB_META[tab].label}
@@ -90,12 +93,6 @@ export function Dock({ state, onSetOpen }: DockProps) {
       )}
     </Tabs.Root>
   );
-
-  const onDrawerKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    event.stopPropagation();
-    onSetOpen(false);
-  };
 
   return (
     <>
@@ -140,18 +137,17 @@ export function Dock({ state, onSetOpen }: DockProps) {
       </div>
       {overlay && (
         <>
-          <div className={styles.scrim} onClick={() => onSetOpen(false)} aria-hidden />
-          <aside
+          <div data-testid="dock-scrim" className={styles.scrim} onClick={() => onSetOpen(false)} aria-hidden />
+          <div
             ref={drawerRef}
             role="dialog"
             aria-modal="true"
             aria-label="Dock"
             tabIndex={-1}
             className={styles.drawer}
-            onKeyDown={onDrawerKeyDown}
           >
             {panel}
-          </aside>
+          </div>
         </>
       )}
     </>

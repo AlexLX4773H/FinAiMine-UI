@@ -48,23 +48,26 @@ function matches(event: KeyboardEvent, combo: Combo): boolean {
 export interface ShortcutOptions {
   /** Fire even while a text field has focus. Off by default so typing never triggers a shortcut. */
   allowInFields?: boolean;
+  /** When false nothing is listened for, so nothing is prevented either. Default true. */
+  enabled?: boolean;
 }
 
-/** Calls `handler` when `combo` is pressed, and prevents the browser's own action for it. */
+/** Calls `handler` when `combo` is pressed (not while a key is held down), and prevents the browser's own action for it. */
 export function useShortcut(combo: string, handler: () => void, opts: ShortcutOptions = {}): void {
   const latest = useRef(handler);
   latest.current = handler;
-  const { allowInFields = false } = opts;
+  const { allowInFields = false, enabled = true } = opts;
 
   useEffect(() => {
+    if (!enabled) return;
     const parsed = parseCombo(combo);
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!matches(event, parsed)) return;
+      if (event.repeat || !matches(event, parsed)) return;
       if (!allowInFields && isTypingTarget(event.target instanceof Element ? event.target : null)) return;
       event.preventDefault();
       latest.current();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [combo, allowInFields]);
+  }, [combo, allowInFields, enabled]);
 }

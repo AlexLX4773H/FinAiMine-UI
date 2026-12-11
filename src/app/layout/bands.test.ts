@@ -40,9 +40,13 @@ describe('manual preferences', () => {
     expect(effectiveDock('wide', 'closed')).toBe('closed');
     expect(effectiveDock('desktop', 'closed')).toBe('closed');
   });
-  it('an open dock on compact is an overlay drawer', () => {
-    expect(effectiveDock('compact', 'open')).toBe('overlay');
+  it('compact is a drawer: only session state opens it, and a saved "open" reads as closed', () => {
+    expect(effectiveDock('compact', 'open')).toBe('closed');
+    expect(effectiveDock('compact', 'auto')).toBe('closed');
     expect(effectiveDock('compact', 'closed')).toBe('closed');
+    expect(effectiveDock('compact', 'auto', true)).toBe('overlay');
+    expect(effectiveDock('compact', 'closed', true)).toBe('overlay');
+    expect(effectiveDock('desktop', 'closed', true)).toBe('closed');
   });
   it('never apply on mobile', () => {
     expect(effectiveSidebar('mobile', 'expanded')).toBe('hidden');
