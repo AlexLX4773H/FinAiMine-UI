@@ -1,0 +1,124 @@
+/* A fixed shape, so the tiles can be laid out in pixels from its measured size. Taller on a phone, where 50 tiles need room. */
+.map {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 959px) {
+  .map {
+    aspect-ratio: 4 / 7;
+  }
+}
+
+.cell {
+  position: absolute;
+}
+
+/* Inset by 1px on every side: 2px of surface between neighbours. */
+.tile {
+  position: absolute;
+  inset: 1px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  border-radius: 4px;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.tile[data-label='line'] {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tile[data-label='full'] {
+  align-items: flex-start;
+  padding: 0 var(--space-2);
+}
+
+.tile:hover {
+  outline: 1px solid var(--platinum);
+  outline-offset: -1px;
+}
+
+.tile:focus-visible {
+  outline-offset: -3px;
+  z-index: 1;
+}
+
+.symbol {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.change {
+  font-size: var(--t-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tile[data-large] .symbol {
+  font-size: var(--t-base);
+}
+
+.tile[data-large] .change {
+  font-size: var(--t-sm);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-3);
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The nine swatches with the two ends of the scale named under them. */
+.scale {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  max-width: 360px;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.swatch {
+  display: block;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.ends {
+  display: flex;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+
+.legendNote {
+  color: var(--silver-dim);
+}
+
+.nowrap {
+  white-space: nowrap;
+}

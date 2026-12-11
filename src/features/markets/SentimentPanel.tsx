@@ -1,0 +1,139 @@
+import { Link } from 'react-router-dom';
+import { Tip } from '../../app/layout/Tip';
+import { EmptyState } from '../../components/EmptyState';
+import { Skeleton } from '../../components/Skeleton';
+import { VisuallyHidden } from '../../components/VisuallyHidden';
+import type { DayCounts, OverviewSentiment } from '../../data/contract';
+import { num, shortDate, weekdayDate } from '../../lib/format';
+import { Explain } from '../glossary/Explain';
+import { OverviewPanel } from './Panel';
+import styles from './SentimentPanel.module.css';
+import { BarLegend, StackedBar } from './StackedBar';
+
+const NO_NEWS = 'No news scored in the last session';
+
+const dayTotal = (d: DayCounts) => d.bullish + d.bearish + d.neutral;
+
+function counts(c: { bullish: number; bearish: number; neutral: number }): string {
+  return `${num(c.bullish)} bullish · ${num(c.bearish)} bearish · ${num(c.neutral)} neutral`;
+}
+
+/** One stacked column per day, bullish on top and bearish at the bottom, tall in proportion to the busiest day. */
+function Strip({ days }: { days: readonly DayCounts[] }) {
+  const busiest = Math.max(1, ...days.map(dayTotal));
+  return (
+    <div className={styles.stripBlock}>
+      <div className={styles.strip} aria-hidden="true">
+        {days.map((d) => (
+          <Tip key={d.date} label={`${weekdayDate(d.date)}: ${counts(d)}`} side="top">
+            <span className={styles.day} data-day={d.date}>
+              <span className={styles.column} style={{ height: `${(dayTotal(d) / busiest) * 100}%` }}>
+                <span className={styles.part} data-tone="up" style={{ flexGrow: d.bullish }} />
+                <span className={styles.part} data-tone="neutral" style={{ flexGrow: d.neutral }} />
+                <span className={styles.part} data-tone="down" style={{ flexGrow: d.bearish }} />
+              </span>
+            </span>
+          </Tip>
+        ))}
+      </div>
+      <div className={styles.stripDates} aria-hidden="true">
+        <span>{shortDate(days[0].date)}</span>
+        <span>{shortDate(days[days.length - 1].date)}</span>
+      </div>
+      <VisuallyHidden as="div">
+        <table>
+          <caption>News sentiment by day</caption>
+          <thead>
+            <tr>
+              <th scope="col">Day</th>
+              <th scope="col">Bullish</th>
+              <th scope="col">Bearish</th>
+              <th scope="col">Neutral</th>
+            </tr>
+          </thead>
+          <tbody>
+            {days.map((d) => (
+              <tr key={d.date}>
+                <th scope="row">{weekdayDate(d.date)}</th>
+                <td>{num(d.bullish)}</td>
+                <td>{num(d.bearish)}</td>
+                <td>{num(d.neutral)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </VisuallyHidden>
+    </div>
+  );
+}
+
+function SentimentBody({ sentiment }: { sentiment: OverviewSentiment }) {
+  const { last_session: last, daily_14: days, most_covered: covered } = sentiment;
+  return (
+    <div className={styles.body}>
+      <p className={styles.counts}>{counts(last)}</p>
+      <StackedBar
+        label={`Last session: ${num(last.bullish)} bullish, ${num(last.bearish)} bearish, ${num(last.neutral)} neutral`}
+        segments={[
+          { key: 'bullish', tone: 'up', count: last.bullish },
+          { key: 'bearish', tone: 'down', count: last.bearish },
+          { key: 'neutral', tone: 'neutral', count: last.neutral },
+        ]}
+      />
+      <BarLegend
+        items={[
+          { key: 'bullish', tone: 'up', label: 'Bullish' },
+          { key: 'bearish', tone: 'down', label: 'Bearish' },
+          { key: 'neutral', tone: 'neutral', label: 'Neutral' },
+        ]}
+      />
+      {days.length > 0 && <Strip days={days} />}
+      {covered.length > 0 && (
+        <div className={styles.covered}>
+          <span className={styles.coveredLabel}>Most covered</span>
+          <ul className={styles.coveredList} aria-label="Most covered">
+            {covered.map((c) => (
+              <li key={c.symbol}>
+                <Link className={styles.coveredLink} to={`/news?symbols=${encodeURIComponent(c.symbol)}`}>
+                  {c.symbol}
+                </Link>
+                {` (${num(c.count)})`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SentimentSkeleton() {
+  return (
+    <div className={styles.body} aria-hidden="true">
+      <Skeleton width="75%" height={24} />
+      <Skeleton height={28} />
+      <Skeleton height={56} />
+      <Skeleton width="60%" height={20} />
+    </div>
+  );
+}
+
+/** What the last session's news sounded like, and the last 14 days of it. Scored by a program, so it can misread tone. */
+export function SentimentPanel() {
+  return (
+    <OverviewPanel
+      title={
+        <>
+          <Explain term="sentiment_score">News sentiment</Explain>
+          {' \u00B7 last session'}
+        </>
+      }
+      select={(o) => o.sentiment}
+      isEmpty={(s) => s.last_session.bullish + s.last_session.bearish + s.last_session.neutral === 0}
+      empty={<EmptyState title={NO_NEWS}>Counts appear once articles about the Nifty 50 have been scored.</EmptyState>}
+      skeleton={<SentimentSkeleton />}
+    >
+      {(sentiment) => <SentimentBody sentiment={sentiment} />}
+    </OverviewPanel>
+  );
+}

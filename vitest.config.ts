@@ -9,6 +9,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     // Component rules are real in tests, so a test can read the computed style a class gives.
-    css: { include: /\.module\.css$/ },
+    // The tokens too, so a test can read the real token values (`tokens.css?raw`) rather than copies of them.
+    css: { include: [/\.module\.css$/, /tokens\.css/] },
   },
 });

@@ -1,0 +1,118 @@
+import { Link } from 'react-router-dom';
+import { EmptyState } from '../../components/EmptyState';
+import { Change } from '../../components/Change';
+import { Missing } from '../../components/Missing';
+import { Skeleton } from '../../components/Skeleton';
+import type { OverviewModel, TopEstimate } from '../../data/contract';
+import { inr, num, shortDate } from '../../lib/format';
+import { Explain } from '../glossary/Explain';
+import styles from './ModelPanel.module.css';
+import { OverviewPanel } from './Panel';
+
+const NO_BEAT = "The model doesn't beat a 'no change' guess right now. Its estimates are hidden.";
+const NOT_ADVICE = 'Not financial advice.';
+
+function Accuracy({ model }: { model: OverviewModel }) {
+  const { test_direction_accuracy_pct: tested, baseline_direction_accuracy_pct: baseline } = model;
+  if (tested == null || baseline == null) {
+    return (
+      <p className={styles.line}>
+        <Explain term="direction_accuracy">Direction accuracy</Explain>: <Missing reason="Not in the warehouse yet" />
+      </p>
+    );
+  }
+  return (
+    <p className={styles.line}>
+      <Explain term="direction_accuracy" value={tested}>
+        Direction accuracy
+      </Explain>
+      {`: ${num(tested, 1)}% right vs ${num(baseline, 1)}% for `}
+      <Explain term="baseline">&quot;no change&quot;</Explain>
+      {' (median across stocks).'}
+    </p>
+  );
+}
+
+function Estimates({ title, glyph, rows }: { title: string; glyph: string; rows: readonly TopEstimate[] }) {
+  return (
+    <div className={styles.group}>
+      <h3 className={styles.groupTitle}>
+        <span className={styles.glyph} data-way={glyph === '\u25B2' ? 'up' : 'down'} aria-hidden="true">
+          {glyph}
+        </span>
+        {title}
+      </h3>
+      <p className={styles.caption}>Estimate, implied close</p>
+      <ul className={styles.rows} aria-label={`${title} estimates`}>
+        {rows.map((r) => (
+          <li key={r.symbol} className={styles.row}>
+            <Link className={styles.symbol} to={`/stocks/${encodeURIComponent(r.symbol)}`} title={r.name}>
+              {r.symbol}
+            </Link>
+            <Change value={r.predicted_return_pct} pct />
+            <span className={styles.close} title="Implied close">
+              {inr(r.implied_close)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ModelBody({ model }: { model: OverviewModel }) {
+  // The estimates stay hidden unless some stocks beat the baseline, whatever else the data carries.
+  const beating = model.rows_beating > 0;
+  return (
+    <div className={styles.body}>
+      {beating ? (
+        <div className={styles.status}>
+          <p className={styles.lead}>
+            {`${num(model.rows_beating)} of ${num(model.rows_total)} stocks beat a "no change" guess.`}
+          </p>
+          <Accuracy model={model} />
+        </div>
+      ) : (
+        <p className={styles.lead}>{NO_BEAT}</p>
+      )}
+      {beating && (
+        <>
+          <p className={styles.heading}>
+            <Explain term="model_estimate">Largest estimates</Explain>
+            {model.as_of_date && <span className={styles.asOf}>{`, model run of ${shortDate(model.as_of_date)}`}</span>}
+          </p>
+          <div className={styles.groups}>
+            <Estimates title="Largest up" glyph={'\u25B2'} rows={model.top_up} />
+            <Estimates title="Largest down" glyph={'\u25BC'} rows={model.top_down} />
+          </div>
+        </>
+      )}
+      <p className={styles.advice}>{NOT_ADVICE}</p>
+    </div>
+  );
+}
+
+function ModelSkeleton() {
+  return (
+    <div className={styles.body} aria-hidden="true">
+      <Skeleton width="85%" height={20} />
+      <Skeleton width="70%" height={20} />
+      <Skeleton height={112} />
+    </div>
+  );
+}
+
+/** The price-direction model, and only while it beats a plain "no change" guess. Estimates are hidden the rest of the time. */
+export function ModelPanel() {
+  return (
+    <OverviewPanel
+      title="Model · next session"
+      select={(o) => o.model}
+      isEmpty={(m) => m.rows_total === 0}
+      empty={<EmptyState title="No model estimates yet">Estimates appear after the daily model run has finished.</EmptyState>}
+      skeleton={<ModelSkeleton />}
+    >
+      {(model) => <ModelBody model={model} />}
+    </OverviewPanel>
+  );
+}

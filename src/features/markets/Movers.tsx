@@ -1,0 +1,198 @@
+import * as Tabs from '@radix-ui/react-tabs';
+import { ArrowRight } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useBand } from '../../app/layout/bands';
+import { Change } from '../../components/Change';
+import { DataTable, type Column } from '../../components/DataTable';
+import { EmptyState } from '../../components/EmptyState';
+import { Missing } from '../../components/Missing';
+import { Skeleton } from '../../components/Skeleton';
+import { Sparkline } from '../../components/Sparkline';
+import { SpikeMark } from '../../components/SpikeMark';
+import { Star } from '../../components/Star';
+import type { MarketOverview, StockRow } from '../../data/contract';
+import { inr, num } from '../../lib/format';
+import { VisuallyHidden } from '../../components/VisuallyHidden';
+import { Explain } from '../glossary/Explain';
+import styles from './Movers.module.css';
+import { OverviewPanel } from './Panel';
+
+type ListId = 'gainers' | 'losers' | 'delivery_spikes' | 'most_news';
+
+interface ListInfo {
+  id: ListId;
+  label: string;
+  /** Said when the list has no rows. */
+  empty: { title: string; message: string };
+}
+
+const LISTS: readonly ListInfo[] = [
+  { id: 'gainers', label: 'Gainers', empty: { title: 'No stock rose in the last session', message: 'Gainers appear when at least one of the 50 closes up.' } },
+  { id: 'losers', label: 'Losers', empty: { title: 'No stock fell in the last session', message: 'Losers appear when at least one of the 50 closes down.' } },
+  {
+    id: 'delivery_spikes',
+    label: 'Delivery spikes',
+    empty: { title: 'No delivery spikes in the last session', message: 'A stock shows here when buyers took delivery of far more of its shares than usual.' },
+  },
+  {
+    id: 'most_news',
+    label: 'Most in the news',
+    empty: { title: 'No stock had news in the last session', message: 'Stocks appear here once articles about them have been scored.' },
+  },
+];
+
+const SPARK_WIDTH = 96;
+const SPARK_HEIGHT = 28;
+const SESSIONS = 30;
+const NOT_THERE = 'Not in the warehouse for this session';
+
+/** The Nifty 50's last 30 closes, so each row's line can be drawn over it. */
+function niftySpark(overview: MarketOverview): Array<number | null> {
+  return overview.nifty.bars_1y.slice(-SESSIONS).map((b) => b.close);
+}
+
+type Slice = { movers: MarketOverview['movers']; spark: Array<number | null> };
+
+function columns(compact: boolean, spark: Array<number | null>): Column<StockRow>[] {
+  const symbol: Column<StockRow> = {
+    id: 'symbol',
+    header: 'Symbol',
+    cell: (r) => <span className={styles.symbol}>{r.symbol}</span>,
+    // Phone: as wide as the longest symbol needs. Otherwise a cap, so a long one is cut with its full name on hover.
+    width: compact ? undefined : '128px',
+    truncate: !compact,
+    title: (r) => r.symbol,
+  };
+  const close: Column<StockRow> = {
+    id: 'close',
+    header: <Explain term="close">Close</Explain>,
+    cell: (r) => (r.close == null ? <Missing reason={NOT_THERE} /> : inr(r.close)),
+    align: 'right',
+  };
+  const day: Column<StockRow> = {
+    id: 'day',
+    header: <Explain term="day_change">1D</Explain>,
+    cell: (r) => <Change value={r.ret_1d_pct} pct glyph missingReason={NOT_THERE} />,
+    align: 'right',
+  };
+  const line: Column<StockRow> = {
+    id: 'spark',
+    header: '30 sessions',
+    cell: (r) => (
+      <span className={styles.spark}>
+        <Sparkline values={r.spark_30} niftyValues={spark} width={SPARK_WIDTH} height={SPARK_HEIGHT} />
+      </span>
+    ),
+    width: `${SPARK_WIDTH + 24}px`,
+  };
+  const star: Column<StockRow> = {
+    id: 'watch',
+    header: <VisuallyHidden>Watchlist</VisuallyHidden>,
+    cell: (r) => (
+      <span className={styles.star}>
+        <Star kind="stock" id={r.symbol} />
+      </span>
+    ),
+    width: '56px',
+  };
+  // A phone has no room for the line: the figures that matter are the symbol, the close and the day's move.
+  if (compact) return [symbol, close, day, star];
+  return [
+    symbol,
+    { id: 'name', header: 'Name', cell: (r) => r.name, truncate: true, title: (r) => r.name },
+    close,
+    day,
+    {
+      id: 'excess',
+      header: <Explain term="vs_nifty">vs Nifty</Explain>,
+      cell: (r) => <Change value={r.excess_1d_pts} pts missingReason={NOT_THERE} />,
+      align: 'right',
+    },
+    {
+      id: 'delivery',
+      header: <Explain term="delivery_pct">Delivery</Explain>,
+      cell: (r) =>
+        r.delivery_pct == null ? (
+          <span className={styles.delivery}>
+            <Missing reason={NOT_THERE} />
+            <span className={styles.markSlot} />
+          </span>
+        ) : (
+          <span className={styles.delivery}>
+            {`${num(r.delivery_pct, 1)}%`}
+            {/* The mark's slot is there on every row, so the figures line up whether or not it is drawn. */}
+            <span className={styles.markSlot}>{r.delivery_spike && <SpikeMark />}</span>
+          </span>
+        ),
+      align: 'right',
+    },
+    line,
+    star,
+  ];
+}
+
+function MoversTable({ slice, list }: { slice: Slice; list: ListInfo }) {
+  const navigate = useNavigate();
+  const compact = useBand() === 'mobile';
+  const rows = slice.movers[list.id];
+  const cols = useMemo(() => columns(compact, slice.spark), [compact, slice.spark]);
+  if (rows.length === 0) return <EmptyState title={list.empty.title}>{list.empty.message}</EmptyState>;
+  return (
+    <DataTable
+      label={list.label}
+      columns={cols}
+      rows={rows}
+      getKey={(r) => r.symbol}
+      onRowActivate={(r) => navigate(`/stocks/${encodeURIComponent(r.symbol)}`)}
+    />
+  );
+}
+
+function MoversSkeleton() {
+  return (
+    <div className={styles.skeleton} aria-hidden="true">
+      {Array.from({ length: 5 }, (_, i) => (
+        <Skeleton key={i} height={20} />
+      ))}
+    </div>
+  );
+}
+
+/** Four ranked lists of ten, one at a time. A row opens its stock; the star beside it keeps it on the watchlist. */
+export function Movers() {
+  const [active, setActive] = useState<ListId>('gainers');
+  return (
+    <OverviewPanel
+      title="Movers"
+      className={styles.panel}
+      select={(o) => ({ movers: o.movers, spark: niftySpark(o) })}
+      empty={null}
+      skeleton={<MoversSkeleton />}
+    >
+      {(slice) => (
+        <Tabs.Root value={active} onValueChange={(v) => setActive(v as ListId)} className={styles.tabs}>
+          <Tabs.List className={styles.list} aria-label="Movers">
+            {LISTS.map((l) => (
+              <Tabs.Trigger key={l.id} value={l.id} className={styles.tab}>
+                {l.id === 'delivery_spikes' && <SpikeMark label={false} />}
+                {l.label}
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+          {LISTS.map((l) => (
+            <Tabs.Content key={l.id} value={l.id} className={styles.content}>
+              <MoversTable slice={slice} list={l} />
+            </Tabs.Content>
+          ))}
+          <div className={styles.more}>
+            <Link to="/stocks" className={styles.seeAll}>
+              See all in Stocks
+              <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+            </Link>
+          </div>
+        </Tabs.Root>
+      )}
+    </OverviewPanel>
+  );
+}

@@ -1,0 +1,135 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.lead {
+  margin: 0;
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  max-width: 60ch;
+  text-wrap: pretty;
+}
+
+.line {
+  margin: 0;
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.heading {
+  margin: var(--space-2) 0 0;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+}
+
+.asOf {
+  color: var(--silver-dim);
+}
+
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+
+.group {
+  min-width: 0;
+}
+
+.groupTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 600;
+}
+
+.glyph {
+  font-size: var(--t-xs);
+  line-height: 1;
+}
+
+.glyph[data-way='up'] {
+  color: var(--up);
+}
+
+.glyph[data-way='down'] {
+  color: var(--down);
+}
+
+.caption {
+  margin: 0 0 var(--space-1);
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--border);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.symbol {
+  overflow: hidden;
+  color: var(--platinum);
+  font-weight: 600;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--radius-input);
+}
+
+.symbol:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.close {
+  grid-column: 1 / -1;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.advice {
+  margin: var(--space-1) 0 0;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}

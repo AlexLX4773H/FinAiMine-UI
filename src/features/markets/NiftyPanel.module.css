@@ -1,0 +1,57 @@
+.panel {
+  gap: 0;
+}
+
+.ranges {
+  display: flex;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  column-gap: var(--space-7);
+  row-gap: var(--space-3);
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.caption {
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.level {
+  color: var(--platinum);
+  font-size: var(--t-xl);
+  line-height: var(--t-xl-lh);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.move {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: var(--t-md);
+  line-height: var(--t-xl-lh);
+  font-weight: 600;
+}
+
+.note {
+  margin: var(--space-3) 0 0;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}

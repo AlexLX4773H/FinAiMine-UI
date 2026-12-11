@@ -1,0 +1,36 @@
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.counts {
+  margin: 0;
+  color: var(--platinum);
+  font-size: var(--t-md);
+  line-height: var(--t-md-lh);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.spikes {
+  /* Pinned to the foot of the panel, whatever height the row gives it. */
+  margin: auto 0 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.spikeCount {
+  margin-left: var(--space-1);
+  color: var(--platinum);
+  font-weight: 600;
+}

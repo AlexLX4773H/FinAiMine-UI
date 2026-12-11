@@ -1,0 +1,11 @@
+.mark {
+  display: inline-flex;
+  align-items: center;
+  color: var(--silver);
+}
+
+.diamond {
+  display: block;
+  width: 10px;
+  height: 10px;
+}

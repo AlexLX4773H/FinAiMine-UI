@@ -1,0 +1,78 @@
+.page {
+  padding: var(--space-6) var(--space-6) var(--space-7);
+}
+
+/* The title, with the date of the close beside it. */
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--t-lg);
+  line-height: var(--t-lg-lh);
+  font-weight: 600;
+}
+
+.asOf {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+/* Twelve columns: index 8, breadth 4; movers and map full width; sentiment and model half each. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.nifty {
+  grid-column: span 8;
+}
+
+.breadth {
+  grid-column: span 4;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.sentiment,
+.model {
+  grid-column: span 6;
+}
+
+/* The top pair share a row's height, so their edges line up. */
+.nifty > *,
+.breadth > * {
+  height: 100%;
+}
+
+/* The lower pair keep their own heights: the model's two lists make it much taller than the sentiment panel,
+   and stretching the shorter card would only add empty space inside it. */
+.sentiment,
+.model {
+  align-self: start;
+}
+
+/* On a phone the panels stack, in the order of the sketch. */
+@media (max-width: 959px) {
+  .page {
+    padding: var(--space-4) var(--space-4) var(--space-6);
+  }
+
+  .nifty,
+  .breadth,
+  .sentiment,
+  .model {
+    grid-column: 1 / -1;
+  }
+}

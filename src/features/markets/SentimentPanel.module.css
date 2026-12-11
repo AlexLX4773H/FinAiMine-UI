@@ -1,0 +1,114 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.counts {
+  margin: 0;
+  color: var(--platinum);
+  font-size: var(--t-md);
+  line-height: var(--t-md-lh);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stripBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.strip {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-1);
+  height: 56px;
+}
+
+/* Each day is a tall hit area; the column inside is as tall as the day's news. */
+.day {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 2px;
+}
+
+.part {
+  flex-basis: 0;
+  min-height: 0;
+}
+
+.part[data-tone='up'] {
+  background: var(--up);
+}
+
+.part[data-tone='down'] {
+  background: var(--down);
+}
+
+.part[data-tone='neutral'] {
+  background: var(--silver-dim);
+}
+
+.part:first-child {
+  border-top-left-radius: 2px;
+  border-top-right-radius: 2px;
+}
+
+.part:last-child {
+  border-bottom-left-radius: 2px;
+  border-bottom-right-radius: 2px;
+}
+
+.stripDates {
+  display: flex;
+  justify-content: space-between;
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.covered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.coveredLabel {
+  color: var(--silver-dim);
+}
+
+.coveredList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.coveredLink {
+  color: var(--platinum);
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: var(--radius-input);
+}
+
+.coveredLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

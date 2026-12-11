@@ -1,0 +1,138 @@
+.panel {
+  padding-bottom: var(--space-2);
+}
+
+.tabs {
+  display: flex;
+  flex-direction: column;
+}
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 40px;
+  padding: 0 var(--space-3);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  /* The tab bar's bottom rule is the panel's, so the active tab sits on it. */
+  margin-bottom: -1px;
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.tab:hover {
+  color: var(--platinum);
+}
+
+/* The chosen list is a selection, so gold. */
+.tab[data-state='active'] {
+  color: var(--platinum);
+  border-bottom-color: var(--gold);
+}
+
+.tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.content {
+  min-width: 0;
+}
+
+.symbol {
+  font-weight: 600;
+}
+
+.delivery {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.markSlot {
+  display: inline-flex;
+  width: 10px;
+}
+
+.spark {
+  display: flex;
+}
+
+/* The star shows on hover and on focus, and always when it is on, and always on a touch screen, which has no hover. */
+.star {
+  display: inline-flex;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.content tr:hover .star,
+.content tr:focus-within .star,
+.star:focus-within,
+.star:has([aria-pressed='true']) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .star {
+    opacity: 1;
+  }
+}
+
+.more {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-1) 0;
+}
+
+.seeAll {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 32px;
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  text-decoration: none;
+  border-radius: var(--radius-input);
+}
+
+.seeAll:hover {
+  color: var(--platinum);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+
+/* On a phone the cells give up some padding, so symbol, close, move and star fit without scrolling sideways. */
+@media (max-width: 959px) {
+  .content th,
+  .content td {
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
+  }
+
+  .tab {
+    padding: 0 var(--space-2);
+  }
+}
