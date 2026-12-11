@@ -1,0 +1,167 @@
+.sidebar {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+/* Fixed widths, so labels do not reflow while the column animates. */
+.groups,
+.footer {
+  width: 220px;
+}
+
+.sidebar[data-state='rail'] .groups,
+.sidebar[data-state='rail'] .footer {
+  width: 56px;
+}
+
+.groups {
+  padding: var(--space-4) 0;
+  overflow-y: auto;
+}
+
+.group + .group {
+  margin-top: var(--space-4);
+}
+
+.sidebar[data-state='rail'] .group + .group {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.sectionLabel {
+  padding: 0 var(--space-4) var(--space-2);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A full-width row; the active one carries the 3px gold edge. */
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 40px;
+  padding: 0 var(--space-4);
+  background: none;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+
+.item:hover {
+  color: var(--platinum);
+  background: var(--surface-2);
+}
+
+.active,
+.active:hover {
+  color: var(--platinum);
+  background: var(--surface-2);
+  border-left-color: var(--gold);
+}
+
+.disabled,
+.disabled:hover {
+  color: var(--silver-dim);
+  background: none;
+  cursor: default;
+}
+
+/* The icon sits at the same x in both widths (the rail centres it, allowing for the 3px edge). */
+.icon {
+  flex: none;
+}
+
+.sidebar[data-state='rail'] .item,
+.sidebar[data-state='rail'] .toggle {
+  padding: 0 3px 0 0;
+  justify-content: center;
+  gap: 0;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+}
+
+.chip {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.footer {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.toggle {
+  display: flex;
+  text-align: left;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 40px;
+  padding: 0 var(--space-4);
+  background: none;
+  border: 0;
+  border-left: 3px solid transparent;
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+
+.toggle:hover {
+  color: var(--platinum);
+  background: var(--surface-2);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

@@ -1,0 +1,17 @@
+.title {
+  margin: 0;
+  padding: var(--space-6);
+  font-size: var(--t-lg);
+  line-height: var(--t-lg-lh);
+  font-weight: 600;
+}
+
+.note {
+  margin: 0;
+  padding: 0 var(--space-6) var(--space-2);
+  color: var(--silver);
+}
+
+.note a {
+  color: var(--gold);
+}

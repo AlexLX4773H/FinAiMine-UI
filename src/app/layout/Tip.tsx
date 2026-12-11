@@ -1,0 +1,27 @@
+import * as Tooltip from '@radix-ui/react-tooltip';
+import type { ReactNode } from 'react';
+import styles from './Tip.module.css';
+
+interface TipProps {
+  label: string;
+  side?: 'top' | 'right' | 'bottom' | 'left';
+  /** The trigger stays in place and the tooltip is simply not shown, so toggling it never remounts the control. */
+  muted?: boolean;
+  children: ReactNode;
+}
+
+/** A tooltip on hover and keyboard focus. `children` must be a single focusable element. */
+export function Tip({ label, side = 'right', muted = false, children }: TipProps) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+      {!muted && (
+        <Tooltip.Portal>
+          <Tooltip.Content className={styles.tip} side={side} sideOffset={8}>
+            {label}
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      )}
+    </Tooltip.Root>
+  );
+}

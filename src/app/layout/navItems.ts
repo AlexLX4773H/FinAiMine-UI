@@ -1,0 +1,19 @@
+import { CandlestickChart, LayoutDashboard, Newspaper, PieChart, Sparkles, Star, type LucideIcon } from 'lucide-react';
+
+export interface NavItem {
+  to: string;
+  label: string;
+  Icon: LucideIcon;
+  /** The root route must match exactly, or it would be active on every page. */
+  end?: boolean;
+}
+
+export const MARKETS: NavItem = { to: '/', label: 'Markets', Icon: LayoutDashboard, end: true };
+export const STOCKS: NavItem = { to: '/stocks', label: 'Stocks', Icon: CandlestickChart };
+export const FUNDS: NavItem = { to: '/funds', label: 'Funds', Icon: PieChart };
+export const NEWS: NavItem = { to: '/news', label: 'News', Icon: Newspaper };
+export const WATCHLIST: NavItem = { to: '/watchlist', label: 'Watchlist', Icon: Star };
+export const ASSISTANT = { label: 'Assistant', Icon: Sparkles };
+
+export const NAV_ICON_SIZE = 18;
+export const NAV_ICON_STROKE = 1.5;

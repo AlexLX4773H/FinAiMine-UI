@@ -1,0 +1,88 @@
+.shell {
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr) auto;
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* Top bar: 48px, with the signature silver hairline fading out at both ends. */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-4);
+  background: var(--bg);
+}
+
+.topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--silver), transparent);
+  opacity: 0.55;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--gold);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 700; /* the only bold in the product */
+  letter-spacing: 0.14em;
+  text-decoration: none;
+  border-radius: var(--radius-input);
+}
+
+.diamond {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.topbarRest {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The sidebar and dock columns animate between their widths; the page takes the rest. */
+.body {
+  --sidebar-w: 0px;
+  --dock-w: 0px;
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--dock-w);
+  min-height: 0;
+  transition: grid-template-columns var(--dur) var(--ease);
+}
+
+.body[data-sidebar='expanded'] {
+  --sidebar-w: 220px;
+}
+
+.body[data-sidebar='rail'] {
+  --sidebar-w: 56px;
+}
+
+.body[data-dock='open'] {
+  --dock-w: 320px;
+}
+
+/* Collapsed, and the compact drawer's resting state, are both the 36px strip. */
+.body[data-dock='closed'],
+.body[data-dock='overlay'] {
+  --dock-w: 36px;
+}
+
+.main {
+  grid-column: 2;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}

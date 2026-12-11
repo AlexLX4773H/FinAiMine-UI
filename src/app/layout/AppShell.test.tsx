@@ -1,0 +1,207 @@
+import * as Tooltip from '@radix-ui/react-tooltip';
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
+import type { PrefsStore } from '../../lib/prefs/store';
+import { PrefsContext } from '../../lib/prefs/usePref';
+import { AppShell } from './AppShell';
+import { useDockSlot } from './DockContext';
+
+/** jsdom has no matchMedia: answer min-width queries for the given window width. */
+function setWidth(width: number) {
+  window.matchMedia = vi.fn((query: string) => {
+    const min = Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? 0);
+    return {
+      matches: width >= min,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    } as unknown as MediaQueryList;
+  });
+}
+
+const emptyStore: PrefsStore = {
+  get: async () => ({ value: null, version: 0 }),
+  put: async (_key, _value, version) => version + 1,
+};
+
+let controller: PrefsController | null = null;
+
+function DetailsPage() {
+  useDockSlot({ details: <p>Detail body</p>, defaultTab: 'details' });
+  return <h1>Stock page</h1>;
+}
+
+async function mountShell(width: number, path = '/') {
+  setWidth(width);
+  controller = createPrefsController(emptyStore);
+  await act(async () => {
+    render(
+      <PrefsContext.Provider value={controller}>
+        <Tooltip.Provider>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route index element={<h1>Markets page</h1>} />
+                <Route path="stocks/:symbol" element={<DetailsPage />} />
+                <Route path="watchlist" element={<h1>Watchlist page</h1>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </Tooltip.Provider>
+      </PrefsContext.Provider>,
+    );
+  });
+  return controller;
+}
+
+const prefs = (c: PrefsController) => c.snapshot('prefs').value;
+
+afterEach(() => {
+  controller?.dispose();
+  controller = null;
+});
+
+describe('AppShell', () => {
+  it('shows the wordmark, the sidebar sections and a disabled Assistant item', async () => {
+    await mountShell(1500);
+    expect(screen.getByRole('link', { name: 'FINAIMINE' })).toHaveAttribute('href', '/');
+    expect(screen.getByText('EXPLORE')).toBeInTheDocument();
+    expect(screen.getByText('ASK')).toBeInTheDocument();
+    for (const name of ['Markets', 'Stocks', 'Funds', 'News']) {
+      expect(screen.getByRole('link', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole('link', { name: 'Markets' })).toHaveAttribute('aria-current', 'page');
+    const assistant = screen.getByRole('button', { name: /Assistant/ });
+    expect(assistant).toHaveAttribute('aria-disabled', 'true');
+    expect(assistant).toHaveTextContent('SOON');
+    expect(screen.queryByRole('link', { name: /Assistant/ })).toBeNull();
+    expect(screen.getByRole('main')).toHaveTextContent('Markets page');
+  });
+
+  it('shows the dock open on wide windows, with the Watchlist tab and its placeholder', async () => {
+    await mountShell(1500);
+    expect(screen.getByRole('tab', { name: 'Watchlist', selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull();
+    expect(screen.getByRole('tabpanel', { name: 'Watchlist' })).toHaveTextContent('Watchlist');
+  });
+
+  it('Ctrl B writes the opposite sidebar state to prefs.sidebar for this band only', async () => {
+    const user = userEvent.setup();
+    const c = await mountShell(1300); // desktop: the sidebar is a rail
+    expect(screen.getByRole('navigation', { name: 'Main' })).toHaveAttribute('data-state', 'rail');
+
+    await user.keyboard('{Control>}b{/Control}');
+    expect(prefs(c).sidebar).toEqual({ wide: 'auto', desktop: 'expanded', compact: 'auto', mobile: 'auto' });
+    expect(screen.getByRole('navigation', { name: 'Main' })).toHaveAttribute('data-state', 'expanded');
+
+    await user.keyboard('{Control>}b{/Control}');
+    expect(prefs(c).sidebar.desktop).toBe('rail');
+  });
+
+  it('the sidebar button toggles the same preference', async () => {
+    const user = userEvent.setup();
+    const c = await mountShell(1500); // wide: expanded
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(prefs(c).sidebar.wide).toBe('rail');
+    await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+    expect(prefs(c).sidebar.wide).toBe('expanded');
+  });
+
+  it('Ctrl . and the dock buttons write open/closed to prefs.dock for this band', async () => {
+    const user = userEvent.setup();
+    const c = await mountShell(1300); // desktop: the dock is open
+    await user.keyboard('{Control>}.{/Control}');
+    expect(prefs(c).dock.desktop).toBe('closed');
+    expect(screen.queryByRole('tablist')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Open Watchlist' }));
+    expect(prefs(c).dock.desktop).toBe('open');
+    expect(screen.getByRole('tab', { name: 'Watchlist', selected: true })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Collapse dock' }));
+    expect(prefs(c).dock.desktop).toBe('closed');
+  });
+
+  it('ignores Ctrl B while typing in a field', async () => {
+    const user = userEvent.setup();
+    const c = await mountShell(1300);
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    await user.keyboard('{Control>}b{/Control}');
+    expect(prefs(c).sidebar.desktop).toBe('auto');
+    field.remove();
+  });
+
+  it('on compact windows the dock opens as a drawer that closes on Esc and returns focus to its toggle', async () => {
+    const user = userEvent.setup();
+    const c = await mountShell(1000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    const toggle = screen.getByRole('button', { name: 'Open dock' });
+    await user.click(toggle);
+    const drawer = screen.getByRole('dialog', { name: 'Dock' });
+    expect(prefs(c).dock.compact).toBe('open');
+    expect(drawer).toContainElement(document.activeElement as HTMLElement);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(prefs(c).dock.compact).toBe('closed');
+    expect(screen.getByRole('button', { name: 'Open dock' })).toHaveFocus();
+  });
+
+  it('keeps Tab inside the open drawer', async () => {
+    const user = userEvent.setup();
+    await mountShell(1000);
+    await user.click(screen.getByRole('button', { name: 'Open dock' }));
+    const drawer = screen.getByRole('dialog', { name: 'Dock' });
+    for (let i = 0; i < 6; i++) {
+      await user.tab();
+      expect(drawer).toContainElement(document.activeElement as HTMLElement);
+    }
+  });
+
+  it('clicking the scrim closes the drawer', async () => {
+    const user = userEvent.setup();
+    const c = await mountShell(1000);
+    await user.click(screen.getByRole('button', { name: 'Open dock' }));
+    const scrim = document.querySelector('[aria-hidden="true"][class*="scrim"]') as HTMLElement;
+    await user.click(scrim);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(prefs(c).dock.compact).toBe('closed');
+  });
+
+  it('on mobile there is a bottom bar, no sidebar or dock, and the shortcuts do nothing', async () => {
+    const user = userEvent.setup();
+    const c = await mountShell(390);
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(nav).not.toHaveAttribute('data-state');
+    for (const name of ['Markets', 'Stocks', 'Funds', 'News', 'Watchlist']) {
+      expect(screen.getByRole('link', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole('link', { name: 'Watchlist' })).toHaveAttribute('href', '/watchlist');
+    expect(screen.queryByText('EXPLORE')).toBeNull();
+    expect(screen.queryByRole('button', { name: /dock/i })).toBeNull();
+
+    await user.keyboard('{Control>}b{/Control}{Control>}.{/Control}');
+    expect(prefs(c).sidebar.mobile).toBe('auto');
+    expect(prefs(c).dock.mobile).toBe('auto');
+  });
+
+  it('a page can add a Details tab, which is its default, and the tab goes when the page does', async () => {
+    const user = userEvent.setup();
+    await mountShell(1500, '/stocks/RELIANCE');
+    expect(screen.getByRole('tab', { name: 'Details', selected: true })).toBeInTheDocument();
+    expect(screen.getByText('Detail body')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Watchlist' }));
+    expect(screen.queryByText('Detail body')).toBeNull();
+
+    await user.click(screen.getByRole('link', { name: 'FINAIMINE' }));
+    expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Watchlist', selected: true })).toBeInTheDocument();
+  });
+});
