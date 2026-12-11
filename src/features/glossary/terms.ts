@@ -1,0 +1,220 @@
+import { direction, num } from '../../lib/format';
+
+/** Design section 8.8, in its order. This list is the only place a term is added. */
+export const TERM_IDS = [
+  'close',
+  'day_change',
+  'vs_nifty',
+  'range_52w',
+  'volume',
+  'delivery_pct',
+  'delivery_spike',
+  'rsi_14',
+  'sma',
+  'ema',
+  'macd',
+  'bollinger_bands',
+  'atr_14',
+  'volatility_20d',
+  'pe',
+  'pb',
+  'eps',
+  'market_cap',
+  'dividend_yield',
+  'profit_margin',
+  'debt_equity',
+  'nav',
+  'annualised_yield',
+  'worst_fall',
+  'sentiment_score',
+  'model_estimate',
+  'baseline',
+  'direction_accuracy',
+] as const;
+
+export type TermId = (typeof TERM_IDS)[number];
+
+export interface Term {
+  /** As it appears on a header or legend, and as the popover's first line. */
+  label: string;
+  /** One or two plain sentences, under 200 characters. Says what the figure is, never what to do about it. */
+  meaning: string;
+  /** How to read this particular value. Only where there is a stated threshold or a plain way to put the figure in words. */
+  read?: (value: number) => string;
+}
+
+/** "Up 1.24% from the previous close." The value is a percent number, as the API sends it. */
+function movedFromClose(percent: number): string {
+  const size = `${num(Math.abs(percent), 2)}%`;
+  const way = direction(percent, 2);
+  switch (way) {
+    case 'up':
+      return `Up ${size} from the previous close.`;
+    case 'down':
+      return `Down ${size} from the previous close.`;
+    case 'flat':
+    case 'none':
+      return 'Unchanged from the previous close.';
+    default: {
+      const unreachable: never = way;
+      return unreachable;
+    }
+  }
+}
+
+/** The value is the gap in percentage points, as the API sends it. */
+function againstNifty(points: number): string {
+  const size = `${num(Math.abs(points), 2)} percentage points`;
+  const way = direction(points, 2);
+  switch (way) {
+    case 'up':
+      return `Ahead of the Nifty 50 by ${size}.`;
+    case 'down':
+      return `Behind the Nifty 50 by ${size}.`;
+    case 'flat':
+    case 'none':
+      return 'Level with the Nifty 50.';
+    default: {
+      const unreachable: never = way;
+      return unreachable;
+    }
+  }
+}
+
+function readRsi(value: number): string {
+  const shown = num(value, 1);
+  if (value > 70) return `${shown} is above 70. The stock has risen fast lately, and some people read that as stretched.`;
+  if (value < 30) return `${shown} is below 30. The stock has fallen fast lately, and some people read that as overdone.`;
+  return `${shown} is between 30 and 70, so neither end of the scale.`;
+}
+
+export const TERMS: Record<TermId, Term> = {
+  close: {
+    label: 'Close',
+    meaning: 'The price a stock finished the trading day at on the NSE. Day changes and charts are measured from it.',
+  },
+  day_change: {
+    label: 'Day change',
+    meaning: "How far the price moved since the previous session's close, in rupees and as a percent.",
+    read: movedFromClose,
+  },
+  vs_nifty: {
+    label: 'vs Nifty',
+    meaning:
+      "The gap between this stock's return and the Nifty 50's over the same period, in percentage points. Above zero means it did better than the index.",
+    read: againstNifty,
+  },
+  range_52w: {
+    label: '52-week range',
+    meaning: 'The lowest and highest prices of the last 52 weeks, and where the latest close sits between them.',
+    read: (value) => `The latest close is ${num(value * 100, 0)}% of the way from the 52-week low to the high.`,
+  },
+  volume: {
+    label: 'Volume',
+    meaning: 'How many shares were bought and sold in the session. A bigger number means more trading.',
+  },
+  delivery_pct: {
+    label: 'Delivery %',
+    meaning:
+      'Of all shares traded in the session, the percent that buyers took delivery of and held, instead of selling again the same day.',
+  },
+  delivery_spike: {
+    label: 'Delivery spike',
+    meaning:
+      "Delivery % at least 1.5 times its 20-session average. More of the day's trades than usual were held. The price can rise or fall on such a day.",
+    read: (ratio) => `Delivery was ${num(ratio, 1)} times its 20-session average.`,
+  },
+  rsi_14: {
+    label: 'RSI 14',
+    meaning:
+      'Momentum over the last 14 sessions, from 0 to 100. It shows how fast the price has been rising or falling.',
+    read: readRsi,
+  },
+  sma: {
+    label: 'SMA',
+    meaning:
+      'Simple moving average: the average closing price over the last few sessions, drawn as a line. It smooths day-to-day noise so the trend shows.',
+  },
+  ema: {
+    label: 'EMA',
+    meaning:
+      'Exponential moving average: an average of recent closes that counts the latest sessions more, so it reacts faster than an SMA.',
+  },
+  macd: {
+    label: 'MACD',
+    meaning:
+      'Compares a fast and a slow moving average of the close. Above zero, recent prices run above the longer trend. Below zero, they run below it.',
+  },
+  bollinger_bands: {
+    label: 'Bollinger Bands',
+    meaning: 'A band drawn around the 20-session average price. It widens when the price swings a lot and narrows when it is calm.',
+  },
+  atr_14: {
+    label: 'ATR 14',
+    meaning: 'Average true range: how far the price typically moves in a session, in rupees, averaged over 14 sessions. A bigger number means larger daily moves.',
+  },
+  volatility_20d: {
+    label: 'Volatility 20D',
+    meaning: 'How much the price has swung over the last 20 sessions, shown as a yearly percent. A higher number means larger swings up and down.',
+  },
+  pe: {
+    label: 'P/E',
+    meaning: "Price-to-earnings: the share price divided by the company's profit per share. It shows what buyers pay for each ₹1 of profit.",
+  },
+  pb: {
+    label: 'P/B',
+    meaning: "Price-to-book: the share price divided by the company's net worth per share, which is what it owns minus what it owes.",
+  },
+  eps: {
+    label: 'EPS',
+    meaning: "Earnings per share: the company's profit divided by its number of shares. It is the profit that belongs to one share, in ₹.",
+  },
+  market_cap: {
+    label: 'Market cap',
+    meaning: "The market's price for the whole company: share price times number of shares. One crore is ten million rupees.",
+  },
+  dividend_yield: {
+    label: 'Dividend yield',
+    meaning: 'The dividends paid per share as a percent of the share price. Future payouts can differ.',
+  },
+  profit_margin: {
+    label: 'Profit margin',
+    meaning: "The part of the company's sales left as profit, as a percent. 12% means ₹12 of profit for every ₹100 of sales.",
+  },
+  debt_equity: {
+    label: 'Debt/equity',
+    meaning: "How much the company owes compared with the owners' money in it. Higher means more borrowing. Compare within one industry.",
+  },
+  nav: {
+    label: 'NAV',
+    meaning: 'Net asset value: the price of one unit of a mutual fund, worked out each day from the value of everything the fund holds.',
+  },
+  annualised_yield: {
+    label: 'Annualised yield',
+    meaning:
+      'The steady yearly growth rate that would take the starting value to the ending value over the period. Real years varied. It describes the past only.',
+  },
+  worst_fall: {
+    label: 'Worst fall',
+    meaning: 'The biggest drop from a high point to a later low within the period shown, also called drawdown.',
+  },
+  sentiment_score: {
+    label: 'Sentiment score',
+    meaning: 'How positive or negative the news about a stock sounds. A program scores the text and averages it over the day, so it can misread tone.',
+  },
+  model_estimate: {
+    label: 'Model estimate',
+    meaning:
+      "A statistical model's guess at the next price move, from past market data. It can be wrong, and it's shown only while it beats the baseline. Not financial advice.",
+  },
+  baseline: {
+    label: 'Baseline',
+    meaning: "The simple guess the model has to beat: that the price won't change. If the model can't beat it, its estimates are treated as noise.",
+  },
+  direction_accuracy: {
+    label: 'Direction accuracy',
+    meaning:
+      "How often the model called the direction right, up or down, on test data it hadn't learned from. Compare it with the baseline's figure.",
+    read: (value) => `${num(value, 1)}% of its test calls got the direction right.`,
+  },
+};

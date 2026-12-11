@@ -1,0 +1,128 @@
+import * as Popover from '@radix-ui/react-popover';
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { usePref } from '../../lib/prefs/usePref';
+import styles from './Explain.module.css';
+import { TERMS, type TermId } from './terms';
+
+/** How long the pointer rests on the label before the popover opens, and how long it may be away before it closes. */
+const HOVER_OPEN_MS = 400;
+const HOVER_CLOSE_MS = 150;
+
+interface ExplainProps {
+  term: TermId;
+  /** The figure being labelled, if any. A term with a reading turns it into a sentence. */
+  value?: number | null;
+  children: ReactNode;
+}
+
+/**
+ * A label that explains itself. Wrap a figure's label in it and a first-time investor can find out what it means
+ * without leaving the page. Opens on hover (after a pause), on keyboard focus, and on click or tap; Escape closes it.
+ * Nothing in the popover takes focus, so tabbing on carries straight past it.
+ */
+export function Explain({ term, value, children }: ExplainProps) {
+  const [{ explanations }] = usePref('prefs');
+  const entry = TERMS[term];
+  const reading = entry.read && value != null && Number.isFinite(value) ? entry.read(value) : null;
+
+  const [open, setOpen] = useState(false);
+  const titleId = useId();
+  const bodyId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const openTimer = useRef<number | undefined>(undefined);
+  const closeTimer = useRef<number | undefined>(undefined);
+  // A press focuses the button before the click that toggles it, so that focus must not also open it.
+  const pressing = useRef(false);
+  // Giving focus back to the trigger after Escape must not count as arriving there.
+  const returningFocus = useRef(false);
+
+  const clearTimers = useCallback(() => {
+    window.clearTimeout(openTimer.current);
+    window.clearTimeout(closeTimer.current);
+  }, []);
+  useEffect(() => clearTimers, [clearTimers]);
+
+  const hoverIn = (event: PointerEvent) => {
+    // Touch has no hover: a tap opens it through the click.
+    if (!explanations || event.pointerType === 'touch') return;
+    window.clearTimeout(closeTimer.current);
+    if (open) return;
+    window.clearTimeout(openTimer.current);
+    openTimer.current = window.setTimeout(() => setOpen(true), HOVER_OPEN_MS);
+  };
+
+  const hoverOut = (event: PointerEvent) => {
+    if (event.pointerType === 'touch') return;
+    window.clearTimeout(openTimer.current);
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => setOpen(false), HOVER_CLOSE_MS);
+  };
+
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        clearTimers();
+        setOpen(next);
+      }}
+    >
+      <Popover.Trigger
+        ref={triggerRef}
+        className={styles.trigger}
+        data-explain={explanations ? 'on' : 'off'}
+        aria-describedby={open ? bodyId : undefined}
+        onPointerEnter={hoverIn}
+        onPointerLeave={hoverOut}
+        onPointerDown={() => {
+          pressing.current = true;
+        }}
+        onClick={() => {
+          pressing.current = false;
+        }}
+        onBlur={() => {
+          pressing.current = false;
+        }}
+        onFocus={() => {
+          if (pressing.current || returningFocus.current) return;
+          clearTimers();
+          setOpen(true);
+        }}
+      >
+        {children}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          className={styles.popover}
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          collisionPadding={8}
+          aria-labelledby={titleId}
+          // Hover and focus open it without taking focus from where it is, so Tab carries on from the label.
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          onEscapeKeyDown={() => {
+            const trigger = triggerRef.current;
+            if (trigger && document.activeElement !== trigger) {
+              returningFocus.current = true;
+              trigger.focus();
+              returningFocus.current = false;
+            }
+          }}
+          onPointerEnter={(event) => {
+            if (event.pointerType !== 'touch') window.clearTimeout(closeTimer.current);
+          }}
+          onPointerLeave={hoverOut}
+        >
+          <div id={bodyId}>
+            <p id={titleId} className={styles.title}>
+              {entry.label}
+            </p>
+            <p className={styles.meaning}>{entry.meaning}</p>
+            {reading && <p className={styles.reading}>{reading}</p>}
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
