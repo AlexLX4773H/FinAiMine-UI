@@ -204,6 +204,10 @@ describe('Movers', () => {
     expect(screen.getByTestId('at').textContent).toBe('/');
     await user.click(row);
     expect(screen.getByTestId('at').textContent).toBe(`/stocks/${symbol}`);
+    const second = base.movers.gainers[1].symbol;
+    within(screen.getByRole('tabpanel')).getAllByRole('row')[2].focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByTestId('at').textContent).toBe(`/stocks/${second}`);
   });
 
   it('links to the whole list in Stocks', async () => {
@@ -350,6 +354,18 @@ describe('NiftyPanel', () => {
     expect(screen.getByRole('radio', { name: '3M' })).toBeChecked();
   });
 
+  it('ends the chart on the close it reports as the level', () => {
+    // The sample's last bar and its headline close are the same session; the panel relies on that.
+    expect(base.nifty.bars_1y[base.nifty.bars_1y.length - 1].close).toBe(base.nifty.close);
+  });
+
+  it('has no range control when there is nothing to chart', async () => {
+    serve({ nifty: { ...base.nifty, close: null, change: null, change_pct: null, bars_1y: [] } });
+    await renderApp(<NiftyPanel />);
+    expect(screen.getByText('No Nifty 50 data yet')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+  });
+
   it('switches the range of the chart', async () => {
     await renderApp(<NiftyPanel />);
     const user = userEvent.setup();
@@ -394,26 +410,40 @@ describe('Markets page', () => {
     ]);
   });
 
-  it('shows each panel its own fixed error and retry when the overview cannot be read, and never the error text', async () => {
+  it('shows one fixed error with a retry, and no panels, when the overview cannot be read, and never the error text', async () => {
     source.overview.mockReset().mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.7:8000'));
     await renderApp(<Markets />);
     expect(screen.getByRole('heading', { level: 1, name: 'Markets' })).toBeInTheDocument();
-    const alerts = screen.getAllByRole('alert');
-    expect(alerts).toHaveLength(6);
-    for (const alert of alerts) {
-      expect(alert).toHaveTextContent("Can't reach FinAiMine right now. Nothing is shown rather than old numbers.");
-      expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    }
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent("Can't reach FinAiMine right now. Nothing is shown rather than old numbers.");
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Close of/)).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('heading', { level: 2 })).toHaveLength(0);
   });
 
-  it('retries from a panel', async () => {
+  it('retries from the page error and then shows the panels', async () => {
     source.overview.mockReset().mockRejectedValueOnce(new Error('down')).mockImplementation(async () => base);
     await renderApp(<Markets />);
     const user = userEvent.setup();
-    await user.click(within(screen.getAllByRole('alert')[0]).getByRole('button', { name: 'Try again' }));
+    await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryAllByRole('alert')).toHaveLength(0));
+    expect(screen.getByText('Close of Wed 9 Dec 2026')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(6);
+  });
+
+  it('shows one dated notice over the last good panels when a later read fails', async () => {
+    source.overview.mockReset().mockImplementationOnce(async () => base).mockRejectedValue(new Error('down'));
+    const { client } = await renderApp(<Markets />);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['overview'] });
+    });
+    await waitFor(() => expect(screen.getAllByText(/^As of your last successful load, \d\d:\d\d$/)).toHaveLength(1));
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+    // The panels still draw what the session holds, without a notice of their own.
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(6);
+    expect(screen.getByText('36 up · 12 down · 2 unchanged')).toBeInTheDocument();
     expect(screen.getByText('Close of Wed 9 Dec 2026')).toBeInTheDocument();
   });
 
@@ -441,5 +471,130 @@ describe('Markets page', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Markets' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(6);
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
+  });
+});
+
+describe('ModelPanel when some beat but there is nothing to list', () => {
+  it('says so in one line, with no empty headed lists', async () => {
+    serve({ model: { ...base.model, top_up: [], top_down: [] } });
+    await renderApp(<ModelPanel />);
+    expect(screen.getByText('No stock has an estimate to list right now.')).toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.queryByText('Largest up')).not.toBeInTheDocument();
+    expect(screen.queryByText('Largest down')).not.toBeInTheDocument();
+    expect(screen.getByText('Not financial advice.')).toBeInTheDocument();
+  });
+
+  it('leaves out only the list that is empty', async () => {
+    serve({ model: { ...base.model, top_down: [] } });
+    await renderApp(<ModelPanel />);
+    expect(screen.getByRole('list', { name: 'Largest up estimates' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Largest down estimates' })).not.toBeInTheDocument();
+  });
+
+  it('shows the accuracy it has and a dash for the one it lacks', async () => {
+    serve({ model: { ...base.model, baseline_direction_accuracy_pct: null } });
+    await renderApp(<ModelPanel />);
+    const line = screen.getByText(/right vs/);
+    expect(line).toHaveTextContent('49.7% right vs');
+    expect(line).toHaveTextContent(DASH);
+    expect(line).not.toHaveTextContent('51.4');
+  });
+
+  it('shows one dash when neither accuracy is there', async () => {
+    serve({ model: { ...base.model, test_direction_accuracy_pct: null, baseline_direction_accuracy_pct: null } });
+    await renderApp(<ModelPanel />);
+    expect(screen.queryByText(/right vs/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Direction accuracy' }).closest('p')).toHaveTextContent(DASH);
+  });
+});
+
+describe('Movers on a phone', () => {
+  it('drops name, vs Nifty and the line, but keeps the Delivery column on the delivery-spikes list', async () => {
+    setWidth(390);
+    await renderApp(<Movers />);
+    const headers = () => within(screen.getByRole('tabpanel')).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers()).toEqual(['Symbol', 'Close', '1D', 'Watchlist']);
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Delivery spikes' }));
+    expect(headers()).toEqual(['Symbol', '1D', 'Delivery', 'Watchlist']);
+    const first = within(screen.getByRole('tabpanel')).getAllByRole('row')[1];
+    const spike = base.movers.delivery_spikes[0];
+    expect(within(first).getAllByRole('cell')[2]).toHaveTextContent(`${spike.delivery_pct?.toFixed(1)}%`);
+  });
+});
+
+describe('NiftyMap on a phone', () => {
+  const links = () => within(screen.getByRole('region', { name: /Nifty 50 map/ })).getAllByRole('link');
+
+  it('merges tiles too thin to tap into one Others tile that lists them, and leaves no other tile under 24px', async () => {
+    setWidth(390);
+    await renderApp(<NiftyMap />);
+    const all = links();
+    const others = all.filter((l) => l.dataset.others);
+    expect(others).toHaveLength(1);
+    expect(others[0]).toHaveAttribute('href', '/stocks');
+    // It says what it is on the tile, not only to a screen reader.
+    expect(others[0]).toHaveTextContent(/^Others\d+ stocks$/);
+
+    const stockLinks = all.filter((l) => !l.dataset.others);
+    const drawn = new Set(stockLinks.map((l) => (l.getAttribute('aria-label') as string).split(/[ ,]/)[0]));
+    const merged = base.map.map((m) => m.symbol).filter((s) => !drawn.has(s));
+    expect(merged.length).toBeGreaterThan(1);
+    expect(others[0]).toHaveAccessibleName(`Others (${merged.length}): ${[...merged].sort().join(', ')}`);
+
+    for (const link of stockLinks) {
+      const cell = link.closest('li') as HTMLElement;
+      expect(Math.min(parseFloat(cell.style.width), parseFloat(cell.style.height))).toBeGreaterThanOrEqual(24);
+    }
+    const cell = others[0].closest('li') as HTMLElement;
+    expect(Math.min(parseFloat(cell.style.width), parseFloat(cell.style.height))).toBeGreaterThanOrEqual(24);
+    // Everything is accounted for: a tile or the merged one.
+    expect(stockLinks.length + merged.length).toBe(base.map.length);
+  });
+
+  it('draws the merged tile neutral, and names the merged stocks in its tooltip', async () => {
+    setWidth(390);
+    await renderApp(<NiftyMap />);
+    const others = links().find((l) => l.dataset.others) as HTMLElement;
+    expect(others).toHaveAttribute('data-step', '0');
+    await userEvent.setup().hover(others);
+    const tip = await screen.findAllByText(/^Others \(\d+\): /);
+    expect(tip[0].textContent).toContain(others.getAttribute('aria-label'));
+  });
+
+  it('does not merge anything on a wide screen', async () => {
+    await renderApp(<NiftyMap />);
+    expect(links()).toHaveLength(base.map.length);
+    expect(links().some((l) => l.dataset.others)).toBe(false);
+  });
+
+  it('states every step boundary in the legend', async () => {
+    await renderApp(<NiftyMap />);
+    expect(screen.getByRole('group', { name: 'Colour scale' })).toHaveTextContent('Steps at 0.25%, 1%, 2% and 3%.');
+  });
+});
+
+describe('SentimentPanel strip', () => {
+  it('leaves out a part with no articles, so no gap is left for it', async () => {
+    const days = base.sentiment.daily_14.map((d, i) => (i === 0 ? { ...d, neutral: 0, bearish: 0 } : d));
+    serve({ sentiment: { ...base.sentiment, daily_14: days } });
+    const { container } = await renderApp(<SentimentPanel />);
+    const first = container.querySelector('[data-day]') as HTMLElement;
+    expect(first.querySelectorAll('[data-tone]')).toHaveLength(1);
+    expect(first.querySelector('[data-tone="up"]')).toBeInTheDocument();
+  });
+});
+
+describe('a panel that cannot draw', () => {
+  it('names itself in the developer console and shows only its own fixed error', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const quiet = (event: ErrorEvent) => event.preventDefault();
+    window.addEventListener('error', quiet);
+    serve({ breadth: null as never });
+    await renderApp(<Markets />);
+    window.removeEventListener('error', quiet);
+    expect(within(screen.getByRole('region', { name: 'Breadth' })).getByRole('alert')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(log.mock.calls.some((c) => String(c[0]).includes('Markets panel "Breadth"'))).toBe(true);
   });
 });

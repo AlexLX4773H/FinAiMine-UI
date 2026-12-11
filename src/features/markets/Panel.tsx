@@ -1,38 +1,55 @@
-import type { UseQueryResult } from '@tanstack/react-query';
-import { Component, useId, type ErrorInfo, type ReactNode } from 'react';
+import { Component, createContext, useContext, useId, useMemo, type ReactNode } from 'react';
 import { PanelError } from '../../components/PanelError';
 import type { MarketOverview } from '../../data/contract';
 import { useOverview } from '../../data/queries';
 import styles from './Panel.module.css';
 
+/**
+ * Set by the page when it shows the one notice for a failed read itself. A panel then draws the last good data
+ * without a notice of its own, instead of repeating the same one six times.
+ */
+export const PageShowsReadErrors = createContext(false);
+
 interface PanelProps<T> {
-  /** The panel's name. It is the heading, set as a small tracked label. */
+  /** The panel's name as plain text, for the developer console when it fails to draw. */
+  name: string;
+  /** The panel's heading, set as a small tracked label. */
   title: ReactNode;
-  /** What the panel needs from the overview. */
+  /** What the panel needs from the overview. Pass a function that is the same every render, so the slice is kept. */
   select: (overview: MarketOverview) => T;
   /** Nothing to draw for this slice: `empty` is shown instead. */
   isEmpty?: (slice: T) => boolean;
   empty: ReactNode;
   /** The panel's final layout in grey, shown while the overview loads. */
   skeleton: ReactNode;
-  /** A control for the panel's top right (a range switch). Shown only when there is data. */
+  /** A control for the panel's top right (a range switch). Shown only when there is something to draw. */
   action?: (slice: T) => ReactNode;
   className?: string;
-  /** Names a region of the page the panel is a landmark for, e.g. to point `aria-describedby` at a note. */
+  /** The id of a note the panel is described by. */
   describedBy?: string;
   children: (slice: T) => ReactNode;
 }
 
+type Selected<T> = { ok: true; value: T } | { ok: false };
+
+/** In development the console says which panel failed and why. Nothing is reported from a production build: there is no telemetry yet. */
+function reportFailure(name: string, error: unknown) {
+  if (import.meta.env.DEV) console.error(`Markets panel "${name}" could not draw its data`, error);
+}
+
 /** Catches a panel that cannot draw its data, so the rest of the page stays up. */
-class PanelBoundary extends Component<{ children: ReactNode; onRetry: () => void }, { failed: boolean }> {
+class PanelBoundary extends Component<
+  { name: string; children: ReactNode; onRetry: () => void },
+  { failed: boolean }
+> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo) {
-    // The message can carry internals, and the panel shows fixed copy; nothing to do with it here.
+  componentDidCatch(error: Error) {
+    reportFailure(this.props.name, error);
   }
 
   render() {
@@ -49,59 +66,76 @@ class PanelBoundary extends Component<{ children: ReactNode; onRetry: () => void
   }
 }
 
-interface BodyProps<T> extends Omit<PanelProps<T>, 'title' | 'className' | 'action' | 'describedBy'> {
-  query: UseQueryResult<MarketOverview>;
+interface BodyProps<T> extends Pick<PanelProps<T>, 'isEmpty' | 'empty' | 'skeleton' | 'children'> {
+  selected: Selected<T> | undefined;
+  failedRead: boolean;
+  error: unknown;
+  dataUpdatedAt: number;
+  onRetry: () => void;
 }
 
 /** Skeleton while loading, the panel's own error with a retry when the read fails, and the empty state when there is nothing. */
-function Body<T>({ query, select, isEmpty, empty, skeleton, children }: BodyProps<T>) {
-  const { data } = query;
-  const ready = (overview: MarketOverview) => {
-    const slice = select(overview);
-    return isEmpty?.(slice) ? empty : children(slice);
+function Body<T>({ selected, failedRead, error, dataUpdatedAt, onRetry, isEmpty, empty, skeleton, children }: BodyProps<T>) {
+  const pageShowsErrors = useContext(PageShowsReadErrors);
+  const ready = () => {
+    if (!selected) return skeleton;
+    if (!selected.ok) return <PanelError error={null} onRetry={onRetry} />;
+    return isEmpty?.(selected.value) ? empty : children(selected.value);
   };
-  if (query.isError) {
+  if (failedRead && !pageShowsErrors) {
     // This session may still hold the last good read; PanelError dates it and shows it under the notice.
     return (
-      <PanelError error={query.error} onRetry={() => void query.refetch()} dataUpdatedAt={query.dataUpdatedAt}>
-        {data ? ready(data) : null}
+      <PanelError error={error} onRetry={onRetry} dataUpdatedAt={dataUpdatedAt}>
+        {selected?.ok ? ready() : null}
       </PanelError>
     );
   }
-  if (!data) return <>{skeleton}</>;
-  return <>{ready(data)}</>;
+  return <>{ready()}</>;
 }
 
 /**
  * One card on the Markets page. Every panel reads the same overview, but each loads, empties and fails on its own:
- * a failure or a bad slice in one never takes the page down.
+ * a bad slice or a render error in one never takes the page down. (A failed read is the page's to report once, when
+ * it says so through `PageShowsReadErrors`.)
  */
-export function OverviewPanel<T>({ title, select, isEmpty, empty, skeleton, action, className, describedBy, children }: PanelProps<T>) {
+export function OverviewPanel<T>({ name, title, select, isEmpty, empty, skeleton, action, className, describedBy, children }: PanelProps<T>) {
   const headingId = useId();
   const query = useOverview();
-  const slice = query.data && !query.isError ? safeSelect(query.data, select) : undefined;
+  const { data } = query;
+  // Chosen once per read, so a slice that is an object or array stays the same between renders.
+  const selected = useMemo<Selected<T> | undefined>(() => {
+    if (!data) return undefined;
+    try {
+      return { ok: true, value: select(data) };
+    } catch (error) {
+      reportFailure(name, error);
+      return { ok: false };
+    }
+  }, [data, select, name]);
+  const retry = () => void query.refetch();
+  const showAction = selected?.ok && action && !isEmpty?.(selected.value);
   return (
     <section className={`${styles.panel} ${className ?? ''}`} aria-labelledby={headingId} aria-describedby={describedBy}>
       <header className={styles.head}>
         <h2 id={headingId} className={styles.title}>
           {title}
         </h2>
-        {slice !== undefined && action ? <div className={styles.action}>{action(slice.value)}</div> : null}
+        {showAction ? <div className={styles.action}>{action(selected.value)}</div> : null}
       </header>
-      <PanelBoundary onRetry={() => void query.refetch()}>
-        <Body query={query} select={select} isEmpty={isEmpty} empty={empty} skeleton={skeleton}>
+      <PanelBoundary name={name} onRetry={retry}>
+        <Body
+          selected={selected}
+          failedRead={query.isError}
+          error={query.error}
+          dataUpdatedAt={query.dataUpdatedAt}
+          onRetry={retry}
+          isEmpty={isEmpty}
+          empty={empty}
+          skeleton={skeleton}
+        >
           {children}
         </Body>
       </PanelBoundary>
     </section>
   );
-}
-
-/** The slice for the header action, or nothing if the data is not in the shape the panel expects (the body will then fail on its own). */
-function safeSelect<T>(overview: MarketOverview, select: (o: MarketOverview) => T): { value: T } | undefined {
-  try {
-    return { value: select(overview) };
-  } catch {
-    return undefined;
-  }
 }

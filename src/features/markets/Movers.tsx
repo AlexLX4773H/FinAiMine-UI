@@ -54,7 +54,7 @@ function niftySpark(overview: MarketOverview): Array<number | null> {
 
 type Slice = { movers: MarketOverview['movers']; spark: Array<number | null> };
 
-function columns(compact: boolean, spark: Array<number | null>): Column<StockRow>[] {
+function columns(compact: boolean, list: ListId, spark: Array<number | null>): Column<StockRow>[] {
   const symbol: Column<StockRow> = {
     id: 'symbol',
     header: 'Symbol',
@@ -96,8 +96,27 @@ function columns(compact: boolean, spark: Array<number | null>): Column<StockRow
     ),
     width: '56px',
   };
+  const delivery: Column<StockRow> = {
+    id: 'delivery',
+    header: <Explain term="delivery_pct">Delivery</Explain>,
+    cell: (r) =>
+      r.delivery_pct == null ? (
+        <span className={styles.delivery}>
+          <Missing reason={NOT_THERE} />
+          <span className={styles.markSlot} />
+        </span>
+      ) : (
+        <span className={styles.delivery}>
+          {`${num(r.delivery_pct, 1)}%`}
+          {/* The mark's slot is there on every row, so the figures line up whether or not it is drawn. */}
+          <span className={styles.markSlot}>{r.delivery_spike && <SpikeMark />}</span>
+        </span>
+      ),
+    align: 'right',
+  };
   // A phone has no room for the line: the figures that matter are the symbol, the close and the day's move.
-  if (compact) return [symbol, close, day, star];
+  // On the delivery-spikes list the delivery figure is the point, so it takes the close's place.
+  if (compact) return list === 'delivery_spikes' ? [symbol, day, delivery, star] : [symbol, close, day, star];
   return [
     symbol,
     { id: 'name', header: 'Name', cell: (r) => r.name, truncate: true, title: (r) => r.name },
@@ -109,24 +128,7 @@ function columns(compact: boolean, spark: Array<number | null>): Column<StockRow
       cell: (r) => <Change value={r.excess_1d_pts} pts missingReason={NOT_THERE} />,
       align: 'right',
     },
-    {
-      id: 'delivery',
-      header: <Explain term="delivery_pct">Delivery</Explain>,
-      cell: (r) =>
-        r.delivery_pct == null ? (
-          <span className={styles.delivery}>
-            <Missing reason={NOT_THERE} />
-            <span className={styles.markSlot} />
-          </span>
-        ) : (
-          <span className={styles.delivery}>
-            {`${num(r.delivery_pct, 1)}%`}
-            {/* The mark's slot is there on every row, so the figures line up whether or not it is drawn. */}
-            <span className={styles.markSlot}>{r.delivery_spike && <SpikeMark />}</span>
-          </span>
-        ),
-      align: 'right',
-    },
+    delivery,
     line,
     star,
   ];
@@ -136,7 +138,7 @@ function MoversTable({ slice, list }: { slice: Slice; list: ListInfo }) {
   const navigate = useNavigate();
   const compact = useBand() === 'mobile';
   const rows = slice.movers[list.id];
-  const cols = useMemo(() => columns(compact, slice.spark), [compact, slice.spark]);
+  const cols = useMemo(() => columns(compact, list.id, slice.spark), [compact, list.id, slice.spark]);
   if (rows.length === 0) return <EmptyState title={list.empty.title}>{list.empty.message}</EmptyState>;
   return (
     <DataTable
@@ -159,14 +161,18 @@ function MoversSkeleton() {
   );
 }
 
+/** The same function every render, so the slice (and the columns built from it) is kept between renders. */
+const selectMovers = (o: MarketOverview): Slice => ({ movers: o.movers, spark: niftySpark(o) });
+
 /** Four ranked lists of ten, one at a time. A row opens its stock; the star beside it keeps it on the watchlist. */
 export function Movers() {
   const [active, setActive] = useState<ListId>('gainers');
   return (
     <OverviewPanel
+      name="Movers"
       title="Movers"
       className={styles.panel}
-      select={(o) => ({ movers: o.movers, spark: niftySpark(o) })}
+      select={selectMovers}
       empty={null}
       skeleton={<MoversSkeleton />}
     >

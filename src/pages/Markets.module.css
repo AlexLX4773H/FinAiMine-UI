@@ -50,9 +50,12 @@
   grid-column: span 6;
 }
 
-/* The top pair share a row's height, so their edges line up. */
-.nifty > *,
-.breadth > * {
+/* The index panel sets the row's height. Breadth keeps its own: stretched to match, it would be a short list in a tall card. */
+.breadth {
+  align-self: start;
+}
+
+.nifty > * {
   height: 100%;
 }
 
@@ -61,6 +64,10 @@
 .sentiment,
 .model {
   align-self: start;
+}
+
+.failure {
+  max-width: 560px;
 }
 
 /* On a phone the panels stack, in the order of the sketch. */

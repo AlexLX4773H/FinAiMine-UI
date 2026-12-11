@@ -10,7 +10,7 @@ export type Pole = 'up' | 'down';
 type LabelInk = 'bg' | 'platinum';
 
 /** Absolute change (in %) at which each step begins. Below the first, the tile is neutral. */
-const STEP_FROM = [0.25, 1, 2, CLIP_PCT] as const;
+export const STEP_FROM = [0.25, 1, 2, CLIP_PCT] as const;
 
 interface ArmStep {
   /** How much of the pole colour is mixed into `--surface-2`. */

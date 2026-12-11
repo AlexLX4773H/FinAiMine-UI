@@ -3,7 +3,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
 import { Skeleton } from '../../components/Skeleton';
-import type { OverviewModel, TopEstimate } from '../../data/contract';
+import type { MarketOverview, OverviewModel, TopEstimate } from '../../data/contract';
 import { inr, num, shortDate } from '../../lib/format';
 import { Explain } from '../glossary/Explain';
 import styles from './ModelPanel.module.css';
@@ -11,22 +11,32 @@ import { OverviewPanel } from './Panel';
 
 const NO_BEAT = "The model doesn't beat a 'no change' guess right now. Its estimates are hidden.";
 const NOT_ADVICE = 'Not financial advice.';
+const NOT_IN_WAREHOUSE = 'Not in the warehouse yet';
+const NOTHING_TO_LIST = 'No stock has an estimate to list right now.';
 
 function Accuracy({ model }: { model: OverviewModel }) {
   const { test_direction_accuracy_pct: tested, baseline_direction_accuracy_pct: baseline } = model;
-  if (tested == null || baseline == null) {
+  const label = (
+    <Explain term="direction_accuracy" value={tested}>
+      Direction accuracy
+    </Explain>
+  );
+  if (tested == null && baseline == null) {
     return (
       <p className={styles.line}>
-        <Explain term="direction_accuracy">Direction accuracy</Explain>: <Missing reason="Not in the warehouse yet" />
+        {label}: <Missing reason={NOT_IN_WAREHOUSE} />
       </p>
     );
   }
+  // One of the two can be missing; the one that is there is still shown.
   return (
     <p className={styles.line}>
-      <Explain term="direction_accuracy" value={tested}>
-        Direction accuracy
-      </Explain>
-      {`: ${num(tested, 1)}% right vs ${num(baseline, 1)}% for `}
+      {label}
+      {': '}
+      {tested == null ? <Missing reason={NOT_IN_WAREHOUSE} /> : `${num(tested, 1)}% right`}
+      {' vs '}
+      {baseline == null ? <Missing reason={NOT_IN_WAREHOUSE} /> : `${num(baseline, 1)}%`}
+      {' for '}
       <Explain term="baseline">&quot;no change&quot;</Explain>
       {' (median across stocks).'}
     </p>
@@ -75,15 +85,16 @@ function ModelBody({ model }: { model: OverviewModel }) {
       ) : (
         <p className={styles.lead}>{NO_BEAT}</p>
       )}
-      {beating && (
+      {beating && model.top_up.length + model.top_down.length === 0 && <p className={styles.line}>{NOTHING_TO_LIST}</p>}
+      {beating && model.top_up.length + model.top_down.length > 0 && (
         <>
           <p className={styles.heading}>
             <Explain term="model_estimate">Largest estimates</Explain>
             {model.as_of_date && <span className={styles.asOf}>{`, model run of ${shortDate(model.as_of_date)}`}</span>}
           </p>
           <div className={styles.groups}>
-            <Estimates title="Largest up" glyph={'\u25B2'} rows={model.top_up} />
-            <Estimates title="Largest down" glyph={'\u25BC'} rows={model.top_down} />
+            {model.top_up.length > 0 && <Estimates title="Largest up" glyph={'\u25B2'} rows={model.top_up} />}
+            {model.top_down.length > 0 && <Estimates title="Largest down" glyph={'\u25BC'} rows={model.top_down} />}
           </div>
         </>
       )}
@@ -102,12 +113,15 @@ function ModelSkeleton() {
   );
 }
 
+const selectModel = (o: MarketOverview) => o.model;
+
 /** The price-direction model, and only while it beats a plain "no change" guess. Estimates are hidden the rest of the time. */
 export function ModelPanel() {
   return (
     <OverviewPanel
+      name="Model"
       title="Model · next session"
-      select={(o) => o.model}
+      select={selectModel}
       isEmpty={(m) => m.rows_total === 0}
       empty={<EmptyState title="No model estimates yet">Estimates appear after the daily model run has finished.</EmptyState>}
       skeleton={<ModelSkeleton />}

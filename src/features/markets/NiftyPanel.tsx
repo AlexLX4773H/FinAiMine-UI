@@ -5,7 +5,7 @@ import { MiniAreaChart } from '../../components/MiniAreaChart';
 import { Missing } from '../../components/Missing';
 import { Segmented } from '../../components/Segmented';
 import { Skeleton } from '../../components/Skeleton';
-import type { NiftyOverview } from '../../data/contract';
+import type { MarketOverview, NiftyOverview } from '../../data/contract';
 import { level, num, sessionDate } from '../../lib/format';
 import { Explain } from '../glossary/Explain';
 import { barsFor, isAvailable, RANGES, type RangeId } from './niftyRange';
@@ -86,14 +86,17 @@ function NiftySkeleton() {
   );
 }
 
+const selectNifty = (o: MarketOverview) => o.nifty;
+
 /** The index: its level and day's move, and its closes over a range you choose. On this chart the index is the subject, so it is gold. */
 export function NiftyPanel() {
   const [range, setRange] = useState<RangeId>(DEFAULT_RANGE);
   return (
     <OverviewPanel
+      name="Nifty 50"
       title="Nifty 50"
       className={styles.panel}
-      select={(o) => o.nifty}
+      select={selectNifty}
       isEmpty={(n) => n.close == null && n.bars_1y.length === 0}
       empty={<EmptyState title="No Nifty 50 data yet">The index appears once the warehouse holds a session.</EmptyState>}
       skeleton={<NiftySkeleton />}

@@ -1,7 +1,7 @@
 import { EmptyState } from '../../components/EmptyState';
 import { Skeleton } from '../../components/Skeleton';
 import { SpikeMark } from '../../components/SpikeMark';
-import type { Breadth as BreadthCounts } from '../../data/contract';
+import type { Breadth as BreadthCounts, MarketOverview } from '../../data/contract';
 import { num } from '../../lib/format';
 import { Explain } from '../glossary/Explain';
 import styles from './Breadth.module.css';
@@ -49,12 +49,15 @@ function BreadthSkeleton() {
   );
 }
 
+const selectBreadth = (o: MarketOverview) => o.breadth;
+
 /** How many of the 50 rose, fell or held, and how many saw a delivery spike. */
 export function Breadth() {
   return (
     <OverviewPanel
+      name="Breadth"
       title="Breadth"
-      select={(o) => o.breadth}
+      select={selectBreadth}
       isEmpty={(b) => total(b) === 0}
       empty={<EmptyState title="No session to count yet">The count appears once a trading session is in the warehouse.</EmptyState>}
       skeleton={<BreadthSkeleton />}

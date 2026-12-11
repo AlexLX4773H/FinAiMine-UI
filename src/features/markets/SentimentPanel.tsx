@@ -3,7 +3,7 @@ import { Tip } from '../../app/layout/Tip';
 import { EmptyState } from '../../components/EmptyState';
 import { Skeleton } from '../../components/Skeleton';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
-import type { DayCounts, OverviewSentiment } from '../../data/contract';
+import type { DayCounts, MarketOverview, OverviewSentiment } from '../../data/contract';
 import { num, shortDate, weekdayDate } from '../../lib/format';
 import { Explain } from '../glossary/Explain';
 import { OverviewPanel } from './Panel';
@@ -28,9 +28,10 @@ function Strip({ days }: { days: readonly DayCounts[] }) {
           <Tip key={d.date} label={`${weekdayDate(d.date)}: ${counts(d)}`} side="top">
             <span className={styles.day} data-day={d.date}>
               <span className={styles.column} style={{ height: `${(dayTotal(d) / busiest) * 100}%` }}>
-                <span className={styles.part} data-tone="up" style={{ flexGrow: d.bullish }} />
-                <span className={styles.part} data-tone="neutral" style={{ flexGrow: d.neutral }} />
-                <span className={styles.part} data-tone="down" style={{ flexGrow: d.bearish }} />
+                {/* A part with no articles is left out, so it does not leave a gap behind. */}
+                {d.bullish > 0 && <span className={styles.part} data-tone="up" style={{ flexGrow: d.bullish }} />}
+                {d.neutral > 0 && <span className={styles.part} data-tone="neutral" style={{ flexGrow: d.neutral }} />}
+                {d.bearish > 0 && <span className={styles.part} data-tone="down" style={{ flexGrow: d.bearish }} />}
               </span>
             </span>
           </Tip>
@@ -118,6 +119,8 @@ function SentimentSkeleton() {
   );
 }
 
+const selectSentiment = (o: MarketOverview) => o.sentiment;
+
 /** What the last session's news sounded like, and the last 14 days of it. Scored by a program, so it can misread tone. */
 export function SentimentPanel() {
   return (
@@ -128,7 +131,8 @@ export function SentimentPanel() {
           {' \u00B7 last session'}
         </>
       }
-      select={(o) => o.sentiment}
+      name="News sentiment"
+      select={selectSentiment}
       isEmpty={(s) => s.last_session.bullish + s.last_session.bearish + s.last_session.neutral === 0}
       empty={<EmptyState title={NO_NEWS}>Counts appear once articles about the Nifty 50 have been scored.</EmptyState>}
       skeleton={<SentimentSkeleton />}
