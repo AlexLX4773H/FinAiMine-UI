@@ -3,6 +3,7 @@ import {
   direction,
   inr,
   inrBig,
+  istClock,
   level,
   navFmt,
   newsTime,
@@ -12,6 +13,7 @@ import {
   sessionDate,
   shares,
   shortDate,
+  signed,
   weekdayDate,
 } from './format';
 
@@ -333,5 +335,35 @@ describe('weekdayDate', () => {
   it('gives an em dash for missing or unparseable input', () => {
     expect(weekdayDate(null)).toBe('\u2014');
     expect(weekdayDate('nope')).toBe('\u2014');
+  });
+});
+
+describe('signed', () => {
+  it('shows the sign of a plain figure, with a true minus', () => {
+    expect(signed(12.5)).toBe('+12.50');
+    expect(signed(-1234.5, 1)).toBe(`${MINUS}1,234.5`);
+  });
+  it('shows no sign when the figure rounds to zero', () => {
+    expect(signed(0)).toBe('0.00');
+    expect(signed(-0.004)).toBe('0.00');
+  });
+  it('gives an em dash for missing input', () => {
+    for (const v of MISSING) expect(signed(v)).toBe('\u2014');
+  });
+});
+
+describe('istClock', () => {
+  it('formats an epoch in milliseconds as 24-hour HH:MM in India', () => {
+    expect(istClock(Date.UTC(2026, 11, 9, 12, 32))).toBe('18:02');
+  });
+  it('uses 00, not 24, just after midnight in India', () => {
+    expect(istClock(Date.UTC(2026, 11, 9, 18, 35))).toBe('00:05');
+  });
+  it('pads single digits', () => {
+    expect(istClock(Date.UTC(2026, 11, 9, 3, 34))).toBe('09:04');
+  });
+  it('gives an em dash for missing input', () => {
+    for (const v of MISSING) expect(istClock(v)).toBe('\u2014');
+    expect(istClock(0)).toBe('\u2014');
   });
 });

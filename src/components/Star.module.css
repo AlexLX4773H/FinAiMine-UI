@@ -1,0 +1,27 @@
+.star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-input);
+  background: none;
+  color: var(--silver-dim);
+  cursor: pointer;
+  transition: color var(--dur) var(--ease);
+}
+
+.star:hover {
+  color: var(--platinum);
+}
+
+/* On the watchlist is a selection, so gold. */
+.star[aria-pressed='true'] {
+  color: var(--gold);
+}
+
+.star[aria-pressed='true']:hover {
+  color: var(--gold-bright);
+}

@@ -54,6 +54,13 @@ export function num(v: number | null | undefined, dp = 0): string {
   return `${sign(s, false)}${s.text}`;
 }
 
+/** A plain figure with an explicit sign, for a change in the figure's own unit (a rupee move, a level move). */
+export function signed(v: number | null | undefined, dp = 2): string {
+  if (isMissing(v)) return MISSING;
+  const s = show(v, dp);
+  return `${sign(s, true)}${s.text}`;
+}
+
 export function inr(v: number | null | undefined, dp = 2): string {
   if (isMissing(v)) return MISSING;
   const s = show(v, dp);
@@ -216,4 +223,13 @@ export function newsTime(input: string | null | undefined): string {
   const c = toIstCivil(input);
   if (!c) return MISSING;
   return `${c.day} ${MONTHS[c.month - 1]}, ${two(c.hour)}:${two(c.minute)} IST`;
+}
+
+/** Always IST, 24-hour `HH:MM`, from an epoch in milliseconds. Zero is "never", as react-query's `dataUpdatedAt` uses it. */
+export function istClock(epochMs: number | null | undefined): string {
+  if (isMissing(epochMs) || epochMs <= 0) return MISSING;
+  const d = new Date(epochMs);
+  if (Number.isNaN(d.getTime())) return MISSING;
+  const c = civilInIst(d);
+  return `${two(c.hour)}:${two(c.minute)}`;
 }

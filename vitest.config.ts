@@ -8,6 +8,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
-    css: false,
+    // Component rules are real in tests, so a test can read the computed style a class gives.
+    css: { include: /\.module\.css$/ },
   },
 });

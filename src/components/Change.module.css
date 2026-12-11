@@ -1,0 +1,25 @@
+.change {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.up {
+  color: var(--up);
+}
+
+.down {
+  color: var(--down);
+}
+
+/* Unchanged: dim, with no glyph. */
+.flat {
+  color: var(--silver-dim);
+}
+
+.glyph {
+  font-size: var(--t-xs);
+  line-height: 1;
+}

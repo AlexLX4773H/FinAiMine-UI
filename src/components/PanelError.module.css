@@ -1,0 +1,56 @@
+.error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+}
+
+.cached {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Stale data wears the stale colour, as the top-bar pill does. */
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--gold-deep);
+  border-radius: var(--radius-input);
+  color: var(--gold-deep);
+}
+
+.text {
+  margin: 0;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.error .text {
+  color: var(--platinum);
+}
+
+.retry {
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-btn);
+  background: none;
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.retry:hover {
+  background: var(--surface-2);
+  border-color: var(--silver);
+}
