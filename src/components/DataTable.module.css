@@ -196,6 +196,18 @@
   box-shadow: inset 0 0 0 2px var(--gold-bright);
 }
 
+/*
+ * Windows High Contrast drops box-shadow, and the row's outline is off above, so the ring would vanish. There the
+ * outline comes back in the system highlight colour, on the sticky cell as well since it paints over the row's.
+ */
+@media (forced-colors: active) {
+  .activatable:focus-visible,
+  .activatable:focus-visible td.sticky {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* The arrow goes before the label so the label's right edge lines up with the figures under it. */
 .right .sortButton {
   flex-direction: row-reverse;

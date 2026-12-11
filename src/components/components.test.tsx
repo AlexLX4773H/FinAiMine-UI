@@ -6,6 +6,7 @@ import { renderApp } from '../test/harness';
 import { Change } from './Change';
 import changeStyles from './Change.module.css';
 import { DataTable, type Column, type SortState } from './DataTable';
+import baseCss from '../styles/base.css?raw';
 import tableStyles from './DataTable.module.css';
 import { EmptyState } from './EmptyState';
 import { Missing } from './Missing';
@@ -1161,7 +1162,40 @@ describe('DataTable edge cues and sticky column', () => {
           const styled = rule as CSSStyleRule;
           return styled.selectorText?.split(',').some((part) => part.trim() === selector) ? [styled.cssText.replace(/\s+/g, ' ')] : [];
         });
-    const RING = 'var(--gold-bright)';
+    // The ring's colour is whatever the app's focus ring uses, read from the base styles rather than copied here.
+    const RING = /:focus-visible\s*\{[^}]*outline:\s*2px solid (var\(--[a-z-]+\))/.exec(baseCss)?.[1] ?? '';
+    // Rules inside @media blocks, by the block's condition.
+    const inMedia = (condition: string, selector: string): string[] =>
+      [...document.styleSheets]
+        .flatMap((sheet) => [...sheet.cssRules])
+        .filter((rule) => (rule as CSSMediaRule).conditionText === condition || (rule as CSSMediaRule).media?.mediaText === condition)
+        .flatMap((rule) => [...(rule as CSSMediaRule).cssRules])
+        .flatMap((rule) => {
+          const styled = rule as CSSStyleRule;
+          return styled.selectorText?.split(',').some((part) => part.trim() === selector) ? [styled.cssText.replace(/\s+/g, ' ')] : [];
+        });
+
+    it('uses the same colour as the rest of the app', () => {
+      expect(RING).toBe('var(--gold-bright)');
+    });
+
+    it('keeps a ring in forced-colors mode, where shadows are dropped: a system-colour outline on the row and the sticky cell', () => {
+      for (const selector of [`.${row}:focus-visible`, `.${row}:focus-visible td.${tableStyles.sticky}`]) {
+        const found = inMedia('(forced-colors: active)', selector);
+        expect(found, selector).toHaveLength(1);
+        expect(found[0]).toContain('outline: 2px solid Highlight');
+        expect(found[0]).toContain('outline-offset: -2px');
+      }
+    });
+
+    it('uses no colour of its own in forced-colors mode', () => {
+      const all = [...document.styleSheets]
+        .flatMap((sheet) => [...sheet.cssRules])
+        .filter((rule) => (rule as CSSMediaRule).media?.mediaText === '(forced-colors: active)')
+        .map((rule) => rule.cssText)
+        .join(' ');
+      expect(all).not.toMatch(/#[0-9a-f]{3,8}|rgb|var\(--/i);
+    });
 
     it('turns the row outline off: a sticky cell would paint over it', () => {
       const found = rules(`.${row}:focus-visible`);
