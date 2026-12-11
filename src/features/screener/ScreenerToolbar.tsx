@@ -1,4 +1,5 @@
-import { Search } from 'lucide-react';
+import { Search, X } from 'lucide-react';
+import type { RefObject } from 'react';
 import { SpikeMark } from '../../components/SpikeMark';
 import { ToggleChip } from '../../components/ToggleChip';
 import type { ScreenerColumnId } from './columnIds';
@@ -9,16 +10,21 @@ import type { ScreenerControls } from './useScreenerState';
 
 interface ScreenerToolbarProps extends Pick<ScreenerControls, 'draft' | 'setDraft' | 'toggleFilter'> {
   active: readonly FilterId[];
-  shown: readonly ScreenerColumnId[];
+  /** The columns the user has chosen, as saved. */
+  chosen: readonly ScreenerColumnId[];
+  phone: boolean;
+  /** The search box, so the page can put focus back in it. */
+  inputRef: RefObject<HTMLInputElement>;
 }
 
 /** The search box, the filter chips and the column chooser, in the order of the design's sketch. */
-export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, shown }: ScreenerToolbarProps) {
+export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, chosen, phone, inputRef }: ScreenerToolbarProps) {
   return (
     <div className={styles.toolbar}>
       <div className={styles.search}>
         <Search className={styles.icon} size={16} strokeWidth={1.5} aria-hidden />
         <input
+          ref={inputRef}
           type="search"
           className={styles.input}
           aria-label="Filter by name or symbol"
@@ -28,6 +34,19 @@ export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, shown }
           autoComplete="off"
           spellCheck={false}
         />
+        {draft !== '' && (
+          <button
+            type="button"
+            className={styles.clear}
+            aria-label="Clear search"
+            onClick={() => {
+              setDraft('');
+              inputRef.current?.focus();
+            }}
+          >
+            <X size={14} strokeWidth={1.5} aria-hidden />
+          </button>
+        )}
       </div>
       <div className={styles.chips} role="group" aria-label="Filters">
         {FILTER_IDS.map((id) => (
@@ -38,7 +57,7 @@ export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, shown }
         ))}
       </div>
       <div className={styles.columns}>
-        <ColumnChooser shown={shown} />
+        <ColumnChooser chosen={chosen} phone={phone} />
       </div>
     </div>
   );

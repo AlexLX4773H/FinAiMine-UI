@@ -10,10 +10,10 @@ import { inr, inrBig, num } from '../../lib/format';
 import { SCREENER_COLUMN_IDS, isScreenerColumnId, type ScreenerColumnId } from './columnIds';
 import styles from './columns.module.css';
 
-const SPARK_WIDTH = 96;
+// Narrow enough for the default columns to fit beside the sidebar and the dock; wide enough to read two lines.
+const SPARK_WIDTH = 72;
 const SPARK_HEIGHT = 28;
-/** The screener's cells are padded 8px a side (see Stocks.module.css). */
-const CELL_PADDING = 16;
+const SPARK_NIFTY_MIN_WIDTH = 64;
 
 const NOT_THERE = 'Not in the warehouse for this session';
 const NOT_YET = 'Not in the warehouse yet';
@@ -49,10 +49,15 @@ export function visibleColumnIds(saved: readonly string[]): ScreenerColumnId[] {
   return SCREENER_COLUMN_IDS.filter((id) => id === 'symbol' || chosen.has(id));
 }
 
+/** On a phone these are always shown, whatever was chosen... */
+export const PHONE_ALWAYS: readonly ScreenerColumnId[] = ['close', 'ret_1d_pct'];
+/** ...and this one never is: there is no room for the name beside the symbol. */
+export const PHONE_NEVER: readonly ScreenerColumnId[] = ['name'];
+
 /** On a phone there is room for the symbol, the close and the day's move; the rest scrolls sideways. The name is left out. */
 export function phoneColumnIds(ids: readonly ScreenerColumnId[]): ScreenerColumnId[] {
-  const wanted = new Set<ScreenerColumnId>([...ids, 'close', 'ret_1d_pct']);
-  return SCREENER_COLUMN_IDS.filter((id) => wanted.has(id) && id !== 'name');
+  const wanted = new Set<ScreenerColumnId>([...ids, ...PHONE_ALWAYS]);
+  return SCREENER_COLUMN_IDS.filter((id) => wanted.has(id) && !PHONE_NEVER.includes(id));
 }
 
 /** How the line moved over its window, as a ratio, for sorting. Null when fewer than two sessions have a close. */
@@ -146,7 +151,8 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
         header: 'Symbol',
         cell: (r) => <span className={styles.symbol}>{r.symbol}</span>,
         sortValue: (r) => r.symbol,
-        width: '120px',
+        sticky: true,
+        width: '112px',
         truncate: true,
         title: (r) => r.symbol,
       };
@@ -156,7 +162,7 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
         header: 'Name',
         cell: (r) => r.name,
         sortValue: (r) => r.name,
-        width: '152px',
+        width: '96px',
         truncate: true,
         title: (r) => r.name,
       };
@@ -224,11 +230,11 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
         header: '30 sessions',
         cell: (r) => (
           <span className={styles.spark}>
-            <Sparkline values={r.spark_30} niftyValues={nifty} width={SPARK_WIDTH} height={SPARK_HEIGHT} />
+            <Sparkline values={r.spark_30} niftyValues={nifty} width={SPARK_WIDTH} height={SPARK_HEIGHT} niftyMinWidth={SPARK_NIFTY_MIN_WIDTH} />
           </span>
         ),
         sortValue: (r) => sparkChange(r.spark_30),
-        width: `${SPARK_WIDTH + CELL_PADDING}px`,
+        sortLabel: '30-session change',
       };
     default: {
       const unreachable: never = id;

@@ -4,15 +4,19 @@ import menu from '../../components/menu.module.css';
 import { usePref } from '../../lib/prefs/usePref';
 import type { ScreenerColumnId } from './columnIds';
 import styles from './ColumnChooser.module.css';
-import { CHOOSABLE_IDS, CHOOSABLE_LABELS, visibleColumnIds } from './columns';
+import { CHOOSABLE_IDS, CHOOSABLE_LABELS, PHONE_ALWAYS, PHONE_NEVER, visibleColumnIds } from './columns';
 
 interface ColumnChooserProps {
-  /** The columns now in the table. */
-  shown: readonly ScreenerColumnId[];
+  /** The columns the user has chosen, as saved. */
+  chosen: readonly ScreenerColumnId[];
+  /** The phone layout overrides the choice for a few columns, so those cannot be changed here. */
+  phone: boolean;
 }
 
+const PHONE_NOTE = 'On a phone the name is hidden, and the close and 1D always show.';
+
 /** Which columns the table shows. The choice is saved with the user's other preferences. */
-export function ColumnChooser({ shown }: ColumnChooserProps) {
+export function ColumnChooser({ chosen, phone }: ColumnChooserProps) {
   const [, updatePrefs] = usePref('prefs');
 
   // A function of the saved list, not of the copy on screen, so two quick changes both land.
@@ -32,21 +36,28 @@ export function ColumnChooser({ shown }: ColumnChooserProps) {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={`${menu.menu} ${styles.menu}`} align="end" sideOffset={4} collisionPadding={8}>
-          {CHOOSABLE_IDS.map((id) => (
-            <DropdownMenu.CheckboxItem
-              key={id}
-              className={`${menu.item} ${menu.spread}`}
-              checked={shown.includes(id)}
-              onCheckedChange={(checked) => set(id, checked)}
-              // A list of switches: stay open, so several can be changed in one go.
-              onSelect={(event) => event.preventDefault()}
-            >
-              {CHOOSABLE_LABELS[id]}
-              <DropdownMenu.ItemIndicator className={menu.check}>
-                <Check size={14} strokeWidth={1.5} aria-hidden />
-              </DropdownMenu.ItemIndicator>
-            </DropdownMenu.CheckboxItem>
-          ))}
+          {phone && <DropdownMenu.Label className={`${menu.label} ${styles.note}`}>{PHONE_NOTE}</DropdownMenu.Label>}
+          {CHOOSABLE_IDS.map((id) => {
+            // What the table shows on this screen: the phone layout wins over the saved choice for these.
+            const fixed = phone && (PHONE_ALWAYS.includes(id) || PHONE_NEVER.includes(id));
+            const on = phone && PHONE_ALWAYS.includes(id) ? true : chosen.includes(id);
+            return (
+              <DropdownMenu.CheckboxItem
+                key={id}
+                className={`${menu.item} ${menu.spread}`}
+                checked={on}
+                disabled={fixed}
+                onCheckedChange={(checked) => set(id, checked)}
+                // A list of switches: stay open, so several can be changed in one go.
+                onSelect={(event) => event.preventDefault()}
+              >
+                {CHOOSABLE_LABELS[id]}
+                <DropdownMenu.ItemIndicator className={menu.check}>
+                  <Check size={14} strokeWidth={1.5} aria-hidden />
+                </DropdownMenu.ItemIndicator>
+              </DropdownMenu.CheckboxItem>
+            );
+          })}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

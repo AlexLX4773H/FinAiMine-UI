@@ -129,6 +129,13 @@ describe('Sparkline', () => {
     expect(container.querySelector('path[data-series="nifty"]')).toBeInTheDocument();
   });
 
+  it('draws the nifty line down to a narrower width a caller asks for', () => {
+    const { container } = render(<Sparkline values={stock} niftyValues={nifty} width={72} height={20} niftyMinWidth={64} />);
+    expect(container.querySelector('path[data-series="nifty"]')).toBeInTheDocument();
+    const narrower = render(<Sparkline values={stock} niftyValues={nifty} width={60} height={20} niftyMinWidth={64} />);
+    expect(narrower.container.querySelector('path[data-series="nifty"]')).not.toBeInTheDocument();
+  });
+
   it('is decorative: hidden from assistive technology and not focusable', () => {
     const { container } = render(<Sparkline values={stock} width={96} height={20} />);
     const svg = container.querySelector('svg');
@@ -1061,6 +1068,141 @@ describe('DataTable keyboard, aria-sort and scrolling', () => {
       act(() => notify());
       expect(screen.getByRole('region', { name: 'Screener' })).toHaveAttribute('tabindex', '0');
     });
+  });
+});
+
+describe('DataTable edge cues and sticky column', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const scrollBox = () => screen.getByRole('table').parentElement as HTMLElement;
+  const frame = () => scrollBox().parentElement as HTMLElement;
+  const fades = () => ({
+    start: frame().querySelector(`.${tableStyles.fadeStart}`) as HTMLElement,
+    end: frame().querySelector(`.${tableStyles.fadeEnd}`) as HTMLElement,
+  });
+
+  function scrollingBy(scrollWidth: number, clientWidth: number) {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(scrollWidth);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(clientWidth);
+  }
+
+  it('shows the right-edge cue only while more lies to the right, and the left one only once scrolled', () => {
+    scrollingBy(600, 300);
+    render(<DataTable label="t" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} />);
+    expect(fades().end).toHaveClass(tableStyles.fadeOn);
+    expect(fades().start).not.toHaveClass(tableStyles.fadeOn);
+
+    act(() => {
+      scrollBox().scrollLeft = 100;
+      fireEvent.scroll(scrollBox());
+    });
+    expect(fades().start).toHaveClass(tableStyles.fadeOn);
+    expect(fades().end).toHaveClass(tableStyles.fadeOn);
+
+    act(() => {
+      scrollBox().scrollLeft = 300; // 300 + 300 = the whole width
+      fireEvent.scroll(scrollBox());
+    });
+    expect(fades().end).not.toHaveClass(tableStyles.fadeOn);
+    expect(fades().start).toHaveClass(tableStyles.fadeOn);
+  });
+
+  it('draws no cue when the table fits', () => {
+    scrollingBy(300, 300);
+    render(<DataTable label="t" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} />);
+    expect(fades().end).not.toHaveClass(tableStyles.fadeOn);
+    expect(fades().start).not.toHaveClass(tableStyles.fadeOn);
+  });
+
+  it('keeps the cues out of the way: decorative, and never taking a click', () => {
+    scrollingBy(600, 300);
+    render(<DataTable label="t" columns={COLUMNS} rows={ROWS} getKey={(r) => r.symbol} />);
+    for (const cue of Object.values(fades())) {
+      expect(cue).toHaveAttribute('aria-hidden', 'true');
+      expect(getComputedStyle(cue).pointerEvents).toBe('none');
+    }
+  });
+
+  const STICKY: Column<Row>[] = COLUMNS.map((c) => (c.id === 'symbol' ? { ...c, sticky: true } : c));
+
+  it('marks a sticky column in the header and every row, and shows its rule once scrolled', () => {
+    scrollingBy(600, 300);
+    render(<DataTable label="t" columns={STICKY} rows={ROWS} getKey={(r) => r.symbol} />);
+    expect(screen.getByRole('columnheader', { name: 'Symbol' })).toHaveClass(tableStyles.sticky);
+    for (const row of screen.getAllByRole('row').slice(1)) {
+      expect(within(row).getAllByRole('cell')[0]).toHaveClass(tableStyles.sticky);
+      expect(within(row).getAllByRole('cell')[1]).not.toHaveClass(tableStyles.sticky);
+    }
+    expect(frame()).not.toHaveAttribute('data-scrolled');
+    act(() => {
+      scrollBox().scrollLeft = 40;
+      fireEvent.scroll(scrollBox());
+    });
+    expect(frame()).toHaveAttribute('data-scrolled');
+  });
+
+  it('leaves the left cue to the sticky column\'s rule', () => {
+    scrollingBy(600, 300);
+    render(<DataTable label="t" columns={STICKY} rows={ROWS} getKey={(r) => r.symbol} />);
+    act(() => {
+      scrollBox().scrollLeft = 40;
+      fireEvent.scroll(scrollBox());
+    });
+    expect(fades().start).not.toHaveClass(tableStyles.fadeOn);
+  });
+
+  it('gives every sortable header the same arrows, plain or with an explanation', () => {
+    render(
+      <DataTable
+        label="t"
+        columns={[
+          { id: 'name', header: 'Name', cell: (r: Row) => r.name, sortValue: (r: Row) => r.name },
+          { id: 'price', header: 'Close', term: 'close', cell: (r: Row) => String(r.price), sortValue: (r: Row) => r.price },
+          { id: 'symbol', header: 'Symbol', cell: (r: Row) => r.symbol },
+        ]}
+        rows={ROWS}
+        getKey={(r) => r.symbol}
+        onSortChange={() => undefined}
+      />,
+    );
+    const [name, close, symbol] = screen.getAllByRole('columnheader');
+    expect(name.querySelector('svg.lucide-arrow-up-down')).not.toBeNull();
+    expect(close.querySelector('svg.lucide-arrow-up-down')).not.toBeNull();
+    // A column that cannot sort says nothing of the kind.
+    expect(symbol.querySelector('svg')).toBeNull();
+  });
+
+  it('names a plain sort button by its sort label when it has one', () => {
+    render(
+      <DataTable
+        label="t"
+        columns={[{ id: 'spark', header: '30 sessions', sortLabel: '30-session change', cell: () => '', sortValue: () => 1 }]}
+        rows={ROWS}
+        getKey={(r) => r.symbol}
+        onSortChange={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Sort by 30-session change' })).toHaveTextContent('30 sessions');
+  });
+
+  it('gives each sort button a target of at least 24px', () => {
+    render(
+      <DataTable
+        label="t"
+        columns={[
+          { id: 'name', header: 'Name', cell: (r: Row) => r.name, sortValue: (r: Row) => r.name },
+          { id: 'price', header: 'Close', term: 'close', cell: (r: Row) => String(r.price), sortValue: (r: Row) => r.price },
+        ]}
+        rows={ROWS}
+        getKey={(r) => r.symbol}
+        onSortChange={() => undefined}
+      />,
+    );
+    const plain = getComputedStyle(screen.getByRole('button', { name: 'Name' }));
+    expect(parseFloat(plain.minHeight)).toBeGreaterThanOrEqual(24);
+    const arrow = getComputedStyle(screen.getByRole('button', { name: 'Sort by Close' }));
+    expect(parseFloat(arrow.width)).toBeGreaterThanOrEqual(24);
+    expect(parseFloat(arrow.height)).toBeGreaterThanOrEqual(24);
   });
 });
 

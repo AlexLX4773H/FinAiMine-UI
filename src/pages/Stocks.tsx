@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useBand } from '../app/layout/bands';
 import { DataTable, type SortState } from '../components/DataTable';
@@ -92,10 +92,16 @@ export default function Stocks() {
   const screener = useScreenerState();
   const { state } = screener;
 
-  const ids = useMemo(() => {
-    const chosen = visibleColumnIds(prefs.screenerColumns);
-    return band === 'mobile' ? phoneColumnIds(chosen) : chosen;
-  }, [prefs.screenerColumns, band]);
+  const phone = band === 'mobile';
+  const chosen = useMemo(() => visibleColumnIds(prefs.screenerColumns), [prefs.screenerColumns]);
+  // What the table shows. The chooser shows what was chosen: on a phone this differs by a few columns.
+  const ids = useMemo(() => (phone ? phoneColumnIds(chosen) : chosen), [phone, chosen]);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const clearFilters = () => {
+    screener.clearFilters();
+    // The button that was pressed goes with the empty state; the search box is where the next step starts.
+    searchRef.current?.focus();
+  };
 
   const ctx = useMemo<FilterContext>(() => ({ inWatchlist: (symbol) => watchlist.has('stock', symbol) }), [watchlist]);
   const rows = useMemo(() => (data ? data.stocks.filter((row) => matches(row, state, ctx)) : []), [data, state, ctx]);
@@ -105,7 +111,7 @@ export default function Stocks() {
   };
 
   const results: ReactNode = (
-    <Results data={data} rows={rows} ids={ids} state={state} onSort={onSort} onClear={screener.clearFilters} />
+    <Results data={data} rows={rows} ids={ids} state={state} onSort={onSort} onClear={clearFilters} />
   );
   const retry = () => void query.refetch();
 
@@ -120,7 +126,9 @@ export default function Stocks() {
         setDraft={screener.setDraft}
         toggleFilter={screener.toggleFilter}
         active={state.f}
-        shown={ids}
+        chosen={chosen}
+        phone={phone}
+        inputRef={searchRef}
       />
       {isError && !data ? (
         <div className={styles.failure}>

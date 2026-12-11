@@ -1,7 +1,72 @@
-/* The wrapper is the scroll container, so the sticky header sticks to it. Give it a bounded height to scroll in. */
+/* The frame holds the scroll box and the edge cues over it. Give it a bounded height for the box to scroll in. */
+.frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+}
+
+/* The scroll container, so the sticky header sticks to it. */
 .scroll {
+  flex: 0 1 auto;
+  min-height: 0;
   max-height: 100%;
   overflow: auto;
+}
+
+/* A soft edge where more of the table lies beyond it. It stops short of the scrollbars and never takes a click. */
+.fade {
+  position: absolute;
+  top: 0;
+  bottom: var(--bar-h, 0px);
+  width: var(--space-6);
+  background: linear-gradient(to var(--fade-to), var(--surface), transparent);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 3;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.fadeStart {
+  --fade-to: right;
+  left: 0;
+}
+
+.fadeEnd {
+  --fade-to: left;
+  right: var(--bar-w, 0px);
+}
+
+.fadeOn {
+  opacity: 1;
+}
+
+/* A column that stays at the left edge. Opaque, so what scrolls under it does not show through. */
+.table th.sticky,
+.table td.sticky {
+  position: sticky;
+  left: 0;
+  border-right: 1px solid transparent;
+}
+
+.table th.sticky {
+  z-index: 2;
+}
+
+.table td.sticky {
+  z-index: 1;
+  background: var(--surface);
+}
+
+/* The rule shows once the table is scrolled, and something is under the column. */
+.frame[data-scrolled] .sticky {
+  border-right-color: var(--border);
+}
+
+.activatable:hover td.sticky {
+  background: var(--surface-2);
 }
 
 .table {
@@ -76,6 +141,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  /* A target of at least 24px, as WCAG 2.5.8 asks. */
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
@@ -130,7 +197,8 @@
 .termHeader {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  /* The arrow's own box has room round its icon, so the two sit apart without a gap. */
+  gap: 0;
 }
 
 .sortArrow {
@@ -138,7 +206,7 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
+  width: 24px;
   height: 24px;
   padding: 0;
   border: 0;

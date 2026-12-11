@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import tableStyles from '../../components/DataTable.module.css';
 import skeletonStyles from '../../components/Skeleton.module.css';
 import type { StockRow, StocksResponse } from '../../data/contract';
 import { createSampleSource } from '../../data/sample/generate';
@@ -216,9 +217,29 @@ describe('Stocks page', () => {
     expect(screen.getByText(long)).toHaveAttribute('title', long);
   });
 
-  it('draws the 30-session line decoratively', async () => {
+  it('draws the 30-session line, with the Nifty line under it, decoratively', async () => {
     await mount();
-    expect(bodyRows()[0].querySelector('svg[aria-hidden="true"][data-series], svg[aria-hidden="true"]')).not.toBeNull();
+    const cells = within(bodyRows()[0]).getAllByRole('cell');
+    const line = cells[cells.length - 1].querySelector('svg');
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    expect(line?.querySelector('path[data-series="stock"]')).not.toBeNull();
+    expect(line?.querySelector('path[data-series="nifty"]')).not.toBeNull();
+    // The star's icon is not it.
+    expect(cells[0].querySelector('path[data-series]')).toBeNull();
+  });
+
+  it('keeps the symbol at the left edge when the table scrolls', async () => {
+    await mount();
+    expect(header('Symbol')).toHaveClass(tableStyles.sticky);
+    expect(within(bodyRows()[0]).getAllByRole('cell')[1]).toHaveClass(tableStyles.sticky);
+  });
+
+  it('gives every sortable header the sort arrows, and names the sparkline column by what it sorts', async () => {
+    await mount();
+    for (const th of within(table()).getAllByRole('columnheader').slice(1)) {
+      expect(th.querySelector('svg.lucide-arrow-up-down, svg.lucide-arrow-up')).not.toBeNull();
+    }
+    expect(within(header('30 sessions')).getByRole('button', { name: 'Sort by 30-session change' })).toBeInTheDocument();
   });
 });
 
@@ -277,6 +298,16 @@ describe('Stocks page: filters', () => {
     expect(screen.getByText('1 of 4 stocks')).toBeInTheDocument();
   });
 
+  it('keeps letters still waiting for their pause when a chip is pressed', async () => {
+    const { user } = await mount();
+    await user.type(screen.getByRole('searchbox'), 'ad');
+    // No wait: the 200 ms pause has not passed.
+    await user.click(chip('Delivery spike'));
+    expect(url()).toBe('/stocks?q=ad&f=spike');
+    expect(screen.getByRole('searchbox')).toHaveValue('ad');
+    expect(symbols()).toEqual(['ADANIENT']);
+  });
+
   it('turns a chip off again', async () => {
     const { user } = await mount('/stocks?f=spike,rsi70');
     await user.click(chip('RSI > 70'));
@@ -317,6 +348,28 @@ describe('Stocks page: filters', () => {
     // The sort is not a filter: it stays.
     expect(url()).toBe('/stocks?s=close:desc');
     expect(screen.queryByText(/No stock matches/)).not.toBeInTheDocument();
+  });
+
+  it('puts focus in the search box after Clear filters, since the button it was on is gone', async () => {
+    const { user } = await mount('/stocks?f=rsi70,rsi30');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+  });
+
+  it('clears the search from a button that is there in every browser, and keeps focus in the box', async () => {
+    const { user } = await mount('/stocks?q=infy');
+    expect(symbols()).toEqual(['INFY']);
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    await waitFor(() => expect(url()).toBe('/stocks'));
+    expect(symbols()).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
+  });
+
+  it('offers no clear button while the box is empty', async () => {
+    await mount();
+    expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
   });
 
   it('names a search that matched nothing along with the filters', async () => {
@@ -365,7 +418,7 @@ describe('Stocks page: sorting', () => {
 });
 
 describe('Stocks page: rows', () => {
-  it('opens the stock on a click and on Enter', async () => {
+  it('opens the stock on a click', async () => {
     const { user } = await mount();
     await user.click(within(bodyRows()[3]).getByText('TCS'));
     expect(url()).toBe('/stocks/TCS');
@@ -500,6 +553,37 @@ describe('Stocks page: columns', () => {
     await user.click(screen.getByRole('menuitemcheckbox', { name: 'Model estimate' }));
     await closeMenu(user);
     expect(symbols()).toEqual(['TCS', 'ADANIENT', 'RELIANCE', 'INFY']);
+  });
+
+  it('on a phone shows what was chosen, and does not offer toggles the phone layout would ignore', async () => {
+    setWidth(500);
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByText(/On a phone the name is hidden/)).toBeInTheDocument();
+    const item = (name: string) => within(menu).getByRole('menuitemcheckbox', { name });
+    // The saved choice includes the name; the phone hides it, so it reads as ticked but cannot be changed.
+    expect(item('Name')).toHaveAttribute('aria-checked', 'true');
+    expect(item('Name')).toHaveAttribute('aria-disabled', 'true');
+    expect(item('Close')).toHaveAttribute('aria-checked', 'true');
+    expect(item('Close')).toHaveAttribute('aria-disabled', 'true');
+    expect(item('1D')).toHaveAttribute('aria-disabled', 'true');
+    // The rest are ordinary choices, ticked as saved (1W is not).
+    expect(item('1M')).toHaveAttribute('aria-checked', 'true');
+    expect(item('1M')).not.toHaveAttribute('aria-disabled');
+    expect(item('1W')).toHaveAttribute('aria-checked', 'false');
+    await user.click(item('1W'));
+    expect(controller!.snapshot('prefs').value.screenerColumns).toContain('ret_1w_pct');
+    await user.click(item('Name'));
+    expect(controller!.snapshot('prefs').value.screenerColumns).toContain('name');
+  });
+
+  it('shows the saved choice, with no note, on a desktop', async () => {
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).queryByText(/On a phone/)).not.toBeInTheDocument();
+    for (const item of within(menu).getAllByRole('menuitemcheckbox')) expect(item).not.toHaveAttribute('aria-disabled');
   });
 
   it('starts from the design default set, so a user with nothing saved sees it', async () => {

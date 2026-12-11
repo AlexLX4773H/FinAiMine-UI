@@ -5,7 +5,7 @@
   gap: var(--space-3);
   height: 100%;
   min-height: 0;
-  padding: var(--space-5) var(--space-5) var(--space-4);
+  padding: var(--space-4) var(--space-3);
 }
 
 .header {
@@ -48,8 +48,17 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   overflow: hidden;
-  /* The densest page: the table's cells are padded 8px a side, not 12. */
-  --cell-px: var(--space-2);
+  /* The densest page: the default columns have to fit beside the sidebar and the dock, so cells are padded 4px a side
+     (the one place this is set), and the table's own edges 8px. */
+  --cell-px: var(--space-1);
+}
+
+.panel :is(th, td):first-child {
+  padding-left: var(--space-2);
+}
+
+.panel :is(th, td):last-child {
+  padding-right: var(--space-2);
 }
 
 .panel > :first-child {

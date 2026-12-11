@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Explain } from '../features/glossary/Explain';
 import type { TermId } from '../features/glossary/terms';
 import styles from './DataTable.module.css';
@@ -32,8 +32,13 @@ export interface Column<Row> {
    * column the sort is a second, separate button (an arrow beside the label) and never wraps the label.
    */
   term?: TermId;
-  /** What the arrow button sorts by, read as "Sort by {sortLabel}". Defaults to the header when that is plain text. */
+  /**
+   * What the sort button sorts by, read as "Sort by {sortLabel}". On a column with a term it defaults to the header
+   * when that is plain text. On a plain column the button is named by its header unless this is given.
+   */
   sortLabel?: string;
+  /** Keeps the column at the left edge while the table scrolls sideways, with a rule beside it once something is under it. */
+  sticky?: boolean;
   /** The full text for a cut cell's tooltip. Defaults to the cell's text when the cell is a plain string. */
   title?: (row: Row) => string | undefined;
 }
@@ -105,22 +110,51 @@ function ariaSort(sort: SortState | null | undefined, id: string): 'ascending' |
   return sort.dir === 'asc' ? 'ascending' : 'descending';
 }
 
-/** Whether the element has more to scroll to than it shows, either way. Kept current as it or its content resizes. */
-function useOverflow(ref: RefObject<HTMLElement | null>): boolean {
-  const [overflows, setOverflows] = useState(false);
+interface ScrollState {
+  /** It has more to scroll to than it shows, either way. */
+  overflows: boolean;
+  /** Scrolled away from its left edge. */
+  atStart: boolean;
+  /** More lies to the right. */
+  more: boolean;
+  /** What the scrollbars take: they sit inside the box, and an edge cue must stop short of them. */
+  barWidth: number;
+  barHeight: number;
+}
+
+const NOT_SCROLLED: ScrollState = { overflows: false, atStart: false, more: false, barWidth: 0, barHeight: 0 };
+
+/** How the element is scrolled, kept current as it scrolls and as it or its content resizes. */
+function useScrollState(ref: RefObject<HTMLElement | null>): ScrollState {
+  const [state, setState] = useState(NOT_SCROLLED);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
-    const measure = () => setOverflows(el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight);
+    const measure = () => {
+      const sidewaysOverflow = el.scrollWidth > el.clientWidth;
+      const next: ScrollState = {
+        overflows: sidewaysOverflow || el.scrollHeight > el.clientHeight,
+        atStart: el.scrollLeft > 0,
+        // A pixel of slack: fractional widths must not leave the cue on at the very end.
+        more: sidewaysOverflow && Math.ceil(el.scrollLeft + el.clientWidth) < el.scrollWidth - 1,
+        barWidth: Math.max(0, el.offsetWidth - el.clientWidth - el.clientLeft * 2),
+        barHeight: Math.max(0, el.offsetHeight - el.clientHeight - el.clientTop * 2),
+      };
+      setState((prev) => (Object.keys(next).every((k) => prev[k as keyof ScrollState] === next[k as keyof ScrollState]) ? prev : next));
+    };
     measure();
-    if (typeof ResizeObserver === 'undefined') return undefined;
+    el.addEventListener('scroll', measure, { passive: true });
+    if (typeof ResizeObserver === 'undefined') return () => el.removeEventListener('scroll', measure);
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     // The table is what grows; the wrapper's own size may not change.
     if (el.firstElementChild) observer.observe(el.firstElementChild);
-    return () => observer.disconnect();
+    return () => {
+      el.removeEventListener('scroll', measure);
+      observer.disconnect();
+    };
   }, [ref]);
-  return overflows;
+  return state;
 }
 
 function cx(...names: Array<string | false | undefined>): string {
@@ -204,11 +238,17 @@ export function DataTable<Row>({
   };
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const overflows = useOverflow(scrollRef);
+  const { overflows, atStart, more, barWidth, barHeight } = useScrollState(scrollRef);
   // A region that scrolls must be reachable from the keyboard. Focusable rows already are, and a region
   // with no name cannot be announced, so only a named, scrolling table of plain rows becomes a tab stop.
   const focusableRegion = overflows && !onRowActivate && label !== undefined;
+  const hasSticky = columns.some((c) => c.sticky);
   return (
+    <div
+      className={styles.frame}
+      data-scrolled={atStart || undefined}
+      style={{ '--bar-w': `${barWidth}px`, '--bar-h': `${barHeight}px` } as CSSProperties}
+    >
     <div
       ref={scrollRef}
       className={styles.scroll}
@@ -229,7 +269,7 @@ export function DataTable<Row>({
                 <th
                   key={column.id}
                   scope="col"
-                  className={cx(right && styles.right, active && styles.sorted)}
+                  className={cx(right && styles.right, active && styles.sorted, column.sticky && styles.sticky)}
                   style={{ width: column.width }}
                   aria-sort={sortable && (interactive || sort !== undefined) ? ariaSort(sort, column.id) : undefined}
                 >
@@ -243,11 +283,16 @@ export function DataTable<Row>({
                       onSort={() => requestSort(column)}
                     />
                   ) : interactive ? (
-                    <button type="button" className={styles.sortButton} onClick={() => requestSort(column)}>
+                    <button
+                      type="button"
+                      className={styles.sortButton}
+                      aria-label={column.sortLabel ? `Sort by ${column.sortLabel}` : undefined}
+                      onClick={() => requestSort(column)}
+                    >
                       {column.header}
-                      {/* The slot is always there, so choosing a sort does not shift the header. */}
+                      {/* The same arrows as a header with an explanation: unsorted shows both, so every sortable header says so. */}
                       <span className={styles.sortSlot} aria-hidden="true">
-                        {active && (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+                        {active ? sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} /> : <ArrowUpDown size={12} />}
                       </span>
                     </button>
                   ) : (
@@ -263,7 +308,7 @@ export function DataTable<Row>({
             ? Array.from({ length: loadingRows }, (_, i) => (
                 <tr key={i}>
                   {columns.map((column) => (
-                    <td key={column.id} className={cx(column.align === 'right' && styles.right)}>
+                    <td key={column.id} className={cx(column.align === 'right' && styles.right, column.sticky && styles.sticky)}>
                       <span className={cx(column.align === 'right' && styles.skeletonRight)}>
                         <Skeleton width={column.align === 'right' ? 56 : '70%'} height={14} />
                       </span>
@@ -288,7 +333,7 @@ export function DataTable<Row>({
                     return (
                       <td
                         key={column.id}
-                        className={cx(right && styles.right, column.width !== undefined && styles.capped)}
+                        className={cx(right && styles.right, column.width !== undefined && styles.capped, column.sticky && styles.sticky)}
                         style={{ maxWidth: column.width }}
                       >
                         <InTableCellProvider value>
@@ -307,6 +352,10 @@ export function DataTable<Row>({
               ))}
         </tbody>
       </table>
+    </div>
+      {/* Cues that more of the table lies off an edge. With a sticky column its rule says the same on the left. */}
+      <span className={cx(styles.fade, styles.fadeStart, atStart && !hasSticky && styles.fadeOn)} aria-hidden="true" />
+      <span className={cx(styles.fade, styles.fadeEnd, more && styles.fadeOn)} aria-hidden="true" />
     </div>
   );
 }

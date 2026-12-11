@@ -8,6 +8,8 @@ interface SparklineProps {
   market?: boolean;
   width: number;
   height: number;
+  /** Narrowest width that still draws the Nifty line. Defaults to `NIFTY_MIN_WIDTH`; a table with little room may take less. */
+  niftyMinWidth?: number;
 }
 
 /** Below this width the Nifty line is left out: two lines in a small box read as one smudge. */
@@ -88,9 +90,9 @@ function toPath(
  * A 30-session line: the stock in gold, the Nifty 50 in silver, both rebased to their first value so they start together.
  * Decorative: the figure beside it carries the meaning.
  */
-export function Sparkline({ values, niftyValues, market = false, width, height }: SparklineProps) {
+export function Sparkline({ values, niftyValues, market = false, width, height, niftyMinWidth = NIFTY_MIN_WIDTH }: SparklineProps) {
   const stock = rebase(values);
-  const showNifty = niftyValues !== undefined && width >= NIFTY_MIN_WIDTH;
+  const showNifty = niftyValues !== undefined && width >= niftyMinWidth;
   const nifty = showNifty ? rebase(niftyValues) : null;
   const drawn = nifty ? [stock, nifty] : [stock];
   // With nothing to plot for the security there is nothing to compare either.

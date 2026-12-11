@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { parseScreenerQuery, toScreenerQuery, type FilterId, type ScreenerSort, type ScreenerState } from './filters';
@@ -33,7 +33,9 @@ export function useScreenerState(): ScreenerControls {
 
   // The latest values for the debounced write, which must not re-run just because the URL moved.
   const latest = useRef({ state, pathname, navigate });
-  latest.current = { state, pathname, navigate };
+  useLayoutEffect(() => {
+    latest.current = { state, pathname, navigate };
+  });
 
   useEffect(() => {
     if (state.q === written.current) return;

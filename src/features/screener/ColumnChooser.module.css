@@ -29,3 +29,8 @@
   max-height: var(--radix-dropdown-menu-content-available-height);
   overflow-y: auto;
 }
+
+/* The note about the phone layout wraps inside the menu's width. */
+.note {
+  max-width: 240px;
+}
