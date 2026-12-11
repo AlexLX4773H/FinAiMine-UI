@@ -1,0 +1,45 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition:
+    color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--gold);
+}
+
+.pill[data-state='stale'],
+.pill[data-state='unknown'] {
+  color: var(--gold-deep);
+  border-color: var(--gold-deep);
+}
+
+.pill[data-state='stale'] .dot,
+.pill[data-state='unknown'] .dot {
+  background: var(--gold-deep);
+}
+
+.pill[data-state='loading'] {
+  color: var(--silver-dim);
+}
+
+.pill[data-state='loading'] .dot {
+  background: var(--silver);
+}

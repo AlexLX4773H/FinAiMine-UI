@@ -1,0 +1,45 @@
+import { Search } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useShortcut } from '../../lib/keys';
+import { usePalette } from '../palette/PaletteContext';
+import { useBand } from './bands';
+import { FreshnessPill } from './FreshnessPill';
+import styles from './TopBar.module.css';
+import { UserMenu } from './UserMenu';
+import { Wordmark } from './Wordmark';
+
+const SEARCH_ICON_SIZE = 16;
+const SEARCH_ICON_STROKE = 1.5;
+
+/** The 48px bar: wordmark, search, data freshness and the user menu. On mobile the search and the user shrink to icons. */
+export function TopBar() {
+  const mobile = useBand() === 'mobile';
+  const { open } = usePalette();
+
+  useShortcut('mod+k', open, { allowInFields: true });
+  useShortcut('/', open);
+
+  return (
+    <header className={styles.topbar}>
+      <Link to="/" className={styles.wordmarkLink}>
+        <Wordmark />
+      </Link>
+      {mobile ? (
+        <button type="button" className={styles.searchIcon} aria-label="Search" aria-keyshortcuts="Control+K" onClick={open}>
+          <Search size={18} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
+        </button>
+      ) : (
+        <button type="button" className={styles.search} aria-keyshortcuts="Control+K" onClick={open}>
+          <Search size={SEARCH_ICON_SIZE} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
+          <span className={styles.searchText}>Search stocks &amp; funds&hellip;</span>
+          <kbd className={styles.hint} aria-hidden>
+            Ctrl K
+          </kbd>
+        </button>
+      )}
+      <div className={styles.spacer} />
+      <FreshnessPill short={mobile} />
+      <UserMenu initial={mobile} />
+    </header>
+  );
+}

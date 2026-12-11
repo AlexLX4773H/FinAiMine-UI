@@ -12,6 +12,7 @@ import {
   sessionDate,
   shares,
   shortDate,
+  weekdayDate,
 } from './format';
 
 const MINUS = '\u2212';
@@ -321,5 +322,16 @@ describe('newsTime', () => {
     expect(newsTime(null)).toBe('\u2014');
     expect(newsTime(undefined)).toBe('\u2014');
     expect(newsTime('garbage')).toBe('\u2014');
+  });
+});
+
+describe('weekdayDate', () => {
+  it('formats weekday, day and month', () => {
+    expect(weekdayDate('2026-12-09')).toBe('Wed 9 Dec');
+    expect(weekdayDate('2026-12-05')).toBe('Sat 5 Dec');
+  });
+  it('gives an em dash for missing or unparseable input', () => {
+    expect(weekdayDate(null)).toBe('\u2014');
+    expect(weekdayDate('nope')).toBe('\u2014');
   });
 });

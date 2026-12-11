@@ -1,26 +1,20 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { act, render, screen } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { PaletteProvider } from '../palette/PaletteContext';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import type { PrefsStore } from '../../lib/prefs/store';
 import { PrefsContext } from '../../lib/prefs/usePref';
+import { createTestClient, renderApp, setWidth } from '../../test/harness';
 import { AppShell } from './AppShell';
 import { useDockSlot } from './DockContext';
 
-/** jsdom has no matchMedia: answer min-width queries for the given window width. */
-function setWidth(width: number) {
-  window.matchMedia = vi.fn((query: string) => {
-    const min = Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? 0);
-    return {
-      matches: width >= min,
-      media: query,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    } as unknown as MediaQueryList;
-  });
-}
+// The top bar asks for the user and the data date; neither answers here, so nothing in the shell changes mid-test.
+const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
+vi.mock('../../data/source', () => ({ dataSource: source }));
 
 const emptyStore: PrefsStore = {
   get: async () => ({ value: null, version: 0 }),
@@ -38,27 +32,25 @@ async function mountShell(width: number, path = '/', seed?: (c: PrefsController)
   setWidth(width);
   controller = createPrefsController(emptyStore);
   seed?.(controller);
-  await act(async () => {
-    render(
-      <PrefsContext.Provider value={controller}>
-        <Tooltip.Provider delayDuration={0}>
-          <MemoryRouter initialEntries={[path]}>
-            <Routes>
-              <Route element={<AppShell />}>
-                <Route index element={<h1>Markets page</h1>} />
-                <Route path="stocks/:symbol" element={<DetailsPage />} />
-                <Route path="watchlist" element={<h1>Watchlist page</h1>} />
-              </Route>
-            </Routes>
-          </MemoryRouter>
-        </Tooltip.Provider>
-      </PrefsContext.Provider>,
-    );
-  });
+  await renderApp(
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route index element={<h1>Markets page</h1>} />
+        <Route path="stocks/:symbol" element={<DetailsPage />} />
+        <Route path="watchlist" element={<h1>Watchlist page</h1>} />
+      </Route>
+    </Routes>,
+    { path, controller },
+  );
   return controller;
 }
 
 const prefs = (c: PrefsController) => c.snapshot('prefs').value;
+
+beforeEach(() => {
+  source.me.mockReset().mockReturnValue(new Promise(() => undefined));
+  source.overview.mockReset().mockReturnValue(new Promise(() => undefined));
+});
 
 afterEach(() => {
   controller?.dispose();
@@ -291,15 +283,19 @@ describe('AppShell', () => {
   it('does not animate the columns until the saved layout has loaded', async () => {
     setWidth(1300);
     const { unmount } = render(
-      <Tooltip.Provider>
-        <MemoryRouter>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route index element={<h1>Markets page</h1>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </Tooltip.Provider>,
+      <QueryClientProvider client={createTestClient()}>
+        <Tooltip.Provider>
+          <PaletteProvider>
+            <MemoryRouter>
+              <Routes>
+                <Route element={<AppShell />}>
+                  <Route index element={<h1>Markets page</h1>} />
+                </Route>
+              </Routes>
+            </MemoryRouter>
+          </PaletteProvider>
+        </Tooltip.Provider>
+      </QueryClientProvider>,
     );
     // No prefs context: they are still loading.
     expect(screen.getByRole('main').parentElement).toHaveAttribute('data-animate', 'false');

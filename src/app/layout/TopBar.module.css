@@ -1,0 +1,105 @@
+/* Top bar: 48px, with the signature silver hairline fading out at both ends. */
+.topbar {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--topbar-h);
+  /* 22px puts the diamond's centre (12px wide) at x = 28, the centre of the nav icons below. */
+  padding: 0 var(--space-4) 0 22px;
+  background: var(--bg);
+}
+
+.topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--silver), transparent);
+  opacity: 0.55;
+}
+
+.wordmarkLink {
+  display: inline-flex;
+  flex: none;
+  text-decoration: none;
+  border-radius: var(--radius-input);
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 360px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+
+.search:hover {
+  color: var(--platinum);
+  background: var(--surface-2);
+}
+
+.searchText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  font: inherit;
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 500;
+}
+
+.searchIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-btn);
+  color: var(--silver);
+  cursor: pointer;
+}
+
+.searchIcon:hover {
+  color: var(--platinum);
+  background: var(--surface-2);
+}
+
+.spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 959px) {
+  .topbar {
+    gap: var(--space-2);
+  }
+}

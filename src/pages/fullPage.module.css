@@ -1,0 +1,71 @@
+/* The two pages that stand alone, with no shell: sign-in and "can't reach FinAiMine". */
+.page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--space-4);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 400px;
+  padding: var(--space-7);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  text-align: center;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--t-lg);
+  line-height: var(--t-lg-lh);
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.message {
+  margin: 0;
+  color: var(--silver);
+  text-wrap: balance;
+}
+
+.note {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+/* The page's one primary action. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 var(--space-5);
+  background: var(--gold);
+  border: 0;
+  border-radius: var(--radius-btn);
+  color: var(--bg);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease);
+}
+
+.button:hover {
+  background: var(--gold-bright);
+}
+
+.button[aria-disabled='true'] {
+  background: var(--gold-deep);
+  cursor: default;
+}

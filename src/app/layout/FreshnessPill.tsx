@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react';
+import { useOverview } from '../../data/queries';
+import { isIsoDate, isStale, istDate } from '../../lib/freshness';
+import { shortDate, sessionDate, weekdayDate } from '../../lib/format';
+import styles from './FreshnessPill.module.css';
+import { Tip } from './Tip';
+
+export type Freshness = 'fresh' | 'stale' | 'loading' | 'unknown';
+
+const CHECK_EVERY_MS = 60_000;
+
+/** The current moment, replaced only when the date in India changes, so a tab left open past midnight there is re-judged. */
+function useToday(): Date {
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => {
+      const now = new Date();
+      setToday((prev) => (istDate(prev) === istDate(now) ? prev : now));
+    }, CHECK_EVERY_MS);
+    return () => clearInterval(id);
+  }, []);
+  return today;
+}
+
+interface Shown {
+  text: string;
+  /** What a screen reader and a tooltip get; also the visible text on wide windows. */
+  full: string;
+  tip: string;
+}
+
+function describe(state: Freshness, asOf: string | null, short: boolean): Shown {
+  switch (state) {
+    case 'fresh': {
+      const full = `NSE close \u00b7 ${weekdayDate(asOf)}`;
+      return {
+        text: short ? shortDate(asOf) : full,
+        full,
+        tip: `The latest trading session FinAiMine has data for is ${sessionDate(asOf)}.`,
+      };
+    }
+    case 'stale': {
+      const full = `Data from ${weekdayDate(asOf)} \u00b7 update hasn't run`;
+      return {
+        text: short ? shortDate(asOf) : full,
+        full,
+        tip:
+          `The latest session in the data is ${sessionDate(asOf)}, and a trading day has passed since. ` +
+          "The daily update hasn't added it yet. FinAiMine doesn't know NSE holidays, so on a holiday this can show a day early.",
+      };
+    }
+    case 'loading':
+      return {
+        text: short ? 'Checking\u2026' : 'Checking data date\u2026',
+        full: 'Checking data date\u2026',
+        tip: 'Looking up the date of the latest session in the data.',
+      };
+    case 'unknown':
+      return {
+        text: short ? 'Date unknown' : 'Data date unknown',
+        full: 'Data date unknown',
+        tip: "FinAiMine couldn't read the date of the latest session, so it can't say how fresh the data is.",
+      };
+    default: {
+      const unreachable: never = state;
+      return unreachable;
+    }
+  }
+}
+
+/** How old the data is. Always shown: it is how the app stays honest about what it is looking at. */
+export function FreshnessPill({ short }: { short: boolean }) {
+  const overview = useOverview();
+  const today = useToday();
+  const asOf = overview.data?.as_of ?? null;
+
+  let state: Freshness;
+  if (asOf !== null && isIsoDate(asOf)) state = isStale(asOf, today) ? 'stale' : 'fresh';
+  else if (overview.isPending) state = 'loading';
+  else state = 'unknown';
+
+  const shown = describe(state, asOf, short);
+  return (
+    <Tip label={shown.tip} side="bottom">
+      <div
+        role="status"
+        tabIndex={0}
+        className={styles.pill}
+        data-state={state}
+        aria-label={short ? shown.full : undefined}
+      >
+        <span className={styles.dot} aria-hidden />
+        {shown.text}
+      </div>
+    </Tip>
+  );
+}

@@ -1,57 +1,21 @@
 .shell {
   --topbar-h: 48px;
+  --ribbon-h: 0px;
   display: grid;
-  grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
   height: 100dvh;
 }
 
-/* Top bar: 48px, with the signature silver hairline fading out at both ends. */
-.topbar {
-  position: sticky;
-  top: 0;
+/* The sample-data ribbon (24px) is part of the head, so the dock drawer starts below it. */
+.shell[data-ribbon='true'] {
+  --ribbon-h: 24px;
+}
+
+/* The top bar, and the sample-data ribbon under it when there is one. */
+.head {
+  position: relative;
   z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  /* 22px puts the diamond's centre (12px wide) at x = 28, the centre of the nav icons below. */
-  padding: 0 var(--space-4) 0 22px;
-  background: var(--bg);
-}
-
-.topbar::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--silver), transparent);
-  opacity: 0.55;
-}
-
-.wordmark {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--gold);
-  font-size: var(--t-base);
-  line-height: var(--t-base-lh);
-  font-weight: 700; /* the only bold in the product */
-  letter-spacing: 0.14em;
-  text-decoration: none;
-  border-radius: var(--radius-input);
-}
-
-.diamond {
-  width: 12px;
-  height: 12px;
-  flex: none;
-}
-
-.topbarRest {
-  flex: 1;
-  min-width: 0;
 }
 
 /* The sidebar and dock columns animate between their widths; the page takes the rest. */

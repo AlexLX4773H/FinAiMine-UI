@@ -8,12 +8,19 @@ import NotFound from '../pages/NotFound';
 import Stock from '../pages/Stock';
 import Stocks from '../pages/Stocks';
 import Watchlist from '../pages/Watchlist';
+import { AuthGate } from './auth/AuthGate';
 import { AppShell } from './layout/AppShell';
 
 export function AppRoutes() {
   return (
     <Routes>
-      <Route element={<AppShell />}>
+      <Route
+        element={
+          <AuthGate>
+            <AppShell />
+          </AuthGate>
+        }
+      >
         <Route index element={<Markets />} />
         <Route path="stocks" element={<Stocks />} />
         <Route path="stocks/:symbol" element={<Stock />} />

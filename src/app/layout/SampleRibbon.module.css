@@ -1,0 +1,15 @@
+/* --gold-deep with --bg text is 5.8:1; platinum on it would not pass. */
+.ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 var(--space-4);
+  background: var(--gold-deep);
+  color: var(--bg);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}

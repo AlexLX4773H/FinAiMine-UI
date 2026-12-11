@@ -204,6 +204,13 @@ export function shortDate(input: string | null | undefined): string {
   return `${c.day} ${MONTHS[c.month - 1]}`;
 }
 
+/** `Wed 9 Dec`: a session date without the year, for the top bar. */
+export function weekdayDate(input: string | null | undefined): string {
+  const c = toCalendarDate(input);
+  if (!c) return MISSING;
+  return `${weekdayOf(c)} ${c.day} ${MONTHS[c.month - 1]}`;
+}
+
 /** Always IST, 24-hour. Needs a strict ISO timestamp with "Z" or an explicit offset. */
 export function newsTime(input: string | null | undefined): string {
   const c = toIstCivil(input);
