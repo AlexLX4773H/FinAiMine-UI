@@ -21,10 +21,12 @@ const CLOSE_INDICATOR = 'FINAI_CLOSE';
 const CLOSE_ID = 'finai_close_line';
 
 /** A bar that has no number to draw is held at the last real close (so the price scale stays sane) and flagged `gap`. */
-interface Row extends KLineData {
+export interface Row extends KLineData {
   gap: boolean;
   /** The close as the warehouse has it: `null` where it has none. Line and area read this, never the held value. */
   closeValue: number | null;
+  /** When the close in `close` was made: this bar's own timestamp, or the last drawable bar's for a gap. */
+  closeTimestamp: number;
   delivery_pct: number | null;
 }
 
@@ -115,22 +117,33 @@ function groupIndian(value: string | number): string {
   return `${sign === '' ? '' : '−'}${indian.format(Number(whole))}${fraction}${rest}`;
 }
 
-function buildRows(bars: readonly Bar[]): Row[] {
-  const firstClose = bars.find((b) => b.open !== null && b.high !== null && b.low !== null && b.close !== null)?.close;
-  if (firstClose === undefined || firstClose === null) return [];
-  let held = firstClose;
+/**
+ * The chart's rows for these bars. A bar that cannot be drawn (any of O/H/L/C missing) is held at the last real close,
+ * or the first one if it leads, and flagged `gap`. With no drawable bar at all there is nothing to show.
+ */
+export function buildRows(bars: readonly Bar[]): Row[] {
+  const drawable = (b: Bar) => b.open !== null && b.high !== null && b.low !== null && b.close !== null;
+  const first = bars.find(drawable);
+  if (first === undefined) return [];
+  let held = first.close as number;
+  let heldAt = toTimestamp(first.date);
   return bars.map((b) => {
-    const drawable = b.open !== null && b.high !== null && b.low !== null && b.close !== null;
-    if (drawable) held = b.close as number;
+    const ok = drawable(b);
+    const timestamp = toTimestamp(b.date);
+    if (ok) {
+      held = b.close as number;
+      heldAt = timestamp;
+    }
     return {
-      timestamp: toTimestamp(b.date),
-      open: drawable ? (b.open as number) : held,
-      high: drawable ? (b.high as number) : held,
-      low: drawable ? (b.low as number) : held,
+      timestamp,
+      open: ok ? (b.open as number) : held,
+      high: ok ? (b.high as number) : held,
+      low: ok ? (b.low as number) : held,
       close: held,
       volume: b.volume ?? 0,
-      gap: !drawable,
+      gap: !ok,
       closeValue: b.close,
+      closeTimestamp: heldAt,
       delivery_pct: b.delivery_pct,
     };
   });
@@ -211,6 +224,9 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     timezone: 'UTC',
     styles: chartStyles(),
     layout: { barSpaceLimit: { min: MIN_BAR_SPACE, max: 50 } },
+    // The library's hotkeys listen on the whole document, so they would scroll and zoom from anywhere on the page.
+    // The workspace handles the keys itself, and only when the chart has focus.
+    hotkey: { enabled: false },
     thousandsSeparator: { sign: ',', format: groupIndian },
     formatter: {
       formatDate: ({ timestamp, type, template }) => {
@@ -221,9 +237,9 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
         return shortDate(iso);
       },
       formatBigNumber: (value) => shares(Number(value)),
-      // Line 0 under the price on the axis chip: the session the last close belongs to. A gap bar has no close to date.
-      formatExtendText: ({ type, data }) =>
-        type === 'last_price' && (data as Row).gap !== true ? shortDate(toIso(data.timestamp)) : '',
+      // The line under the price on the axis chip: the session that close was made. For a last bar with no close the
+      // chip shows the held close, so it carries that close's date, never the empty session's.
+      formatExtendText: ({ type, data }) => (type === 'last_price' ? shortDate(toIso((data as Row).closeTimestamp)) : ''),
     },
   });
   if (chart === null) throw new Error('The chart could not be created in this element');
@@ -242,6 +258,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   chart.overrideIndicator({ name: CLOSE_INDICATOR, id: CLOSE_ID, styles: { lines: [{ color: colors.gold, size: 2 }] } });
 
   const emitCrosshair = (index: number | null) => {
+    if (index === null && crossIndex === null) return;
     crossIndex = index;
     const bar = index === null ? undefined : bars[index];
     const point: CrosshairPoint | null = bar
@@ -272,6 +289,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   chart.subscribeAction('onCrosshairChange', onCrosshairChange);
 
   const onPointerLeave = () => emitCrosshair(null);
+  // The library clears its own crosshair on a mouseleave; ours reports it and forgets where it was.
+  const clearCrosshair = () => {
+    dom?.dispatchEvent(new MouseEvent('mouseleave'));
+    emitCrosshair(null);
+  };
   dom?.addEventListener('mouseleave', onPointerLeave);
 
   const reportRange = () => {
@@ -340,7 +362,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       bars = next.slice();
       rows = buildRows(next);
       if (rows.length === 0) bars = [];
-      crossIndex = null;
+      // The bars under an old crosshair are gone.
+      clearCrosshair();
       chart.resetData();
       fit();
       scheduleRange();
@@ -481,6 +504,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       rangeListeners.add(cb);
       return () => rangeListeners.delete(cb);
     },
+
+    clearCrosshair,
 
     moveCrosshair(delta) {
       if (rows.length === 0) return;

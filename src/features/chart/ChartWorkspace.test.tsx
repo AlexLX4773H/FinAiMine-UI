@@ -78,6 +78,7 @@ function makeFake(): Fake {
       range.push(cb);
       return () => range.splice(range.indexOf(cb), 1);
     }),
+    clearCrosshair: vi.fn(),
     moveCrosshair: vi.fn(),
     zoom: vi.fn(),
     scrollToEnd: vi.fn(),
@@ -90,7 +91,7 @@ function makeFake(): Fake {
 }
 
 let fakes: Fake[];
-const factory = vi.fn(() => {
+const factory = vi.fn((_element: HTMLElement) => {
   const fake = makeFake();
   fakes.push(fake);
   return fake.engine;
@@ -182,6 +183,21 @@ describe('ChartWorkspace engine lifecycle', () => {
   });
 });
 
+describe('ChartWorkspace engine stability', () => {
+  it('does not rebuild the chart when it is given a new factory function on a re-render', () => {
+    const ui = (make: (el: HTMLElement) => ChartEngine) => (
+      <Harness>
+        <ChartWorkspace symbol="RELIANCE" bars={HISTORY} createEngine={make} />
+      </Harness>
+    );
+    const { rerender } = render(ui((el) => factory(el)));
+    rerender(ui((el) => factory(el)));
+    rerender(ui((el) => factory(el)));
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(fakes[0].engine.destroy).not.toHaveBeenCalled();
+  });
+});
+
 describe('ChartWorkspace data', () => {
   it('gives the engine the default 6M of daily bars, counted from the last bar', () => {
     mount();
@@ -268,6 +284,23 @@ describe('ChartWorkspace keyboard', () => {
     expect(lastArg<number>(fakes[0].engine.moveCrosshair)).toBeGreaterThan(1000);
   });
 
+  it('leaves Shift with an arrow to the browser, but still zooms with a shifted plus', async () => {
+    mount();
+    await focusChart();
+    await userEvent.keyboard('{Shift>}{ArrowRight}{ArrowLeft}{Home}{End}{/Shift}');
+    expect(fakes[0].engine.moveCrosshair).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Shift>}+{/Shift}');
+    expect(fakes[0].engine.zoom).toHaveBeenCalledWith(1);
+  });
+
+  it('takes the crosshair away when focus leaves the chart, not when it moves within it', async () => {
+    mount();
+    const chart = await focusChart();
+    await userEvent.tab(); // on to the next control, outside the chart
+    expect(chart).not.toHaveFocus();
+    expect(fakes[0].engine.clearCrosshair).toHaveBeenCalledOnce();
+  });
+
   it('leaves keys with a modifier to the browser', async () => {
     mount();
     await focusChart();
@@ -310,6 +343,91 @@ describe('ChartWorkspace keyboard', () => {
     await focusChart();
     await userEvent.keyboard('{ArrowLeft}');
     expect(screen.getByRole('status')).toHaveTextContent('Tue 8 Dec 2026, no close');
+  });
+});
+
+describe('ChartWorkspace description', () => {
+  function describedBy(): string {
+    const chart = screen.getByRole('group', { name: 'RELIANCE price chart' });
+    return (chart.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' | ');
+  }
+
+  it('says what the chart shows, and keeps it up to date', async () => {
+    const history = sessions('2025-06-02', 400);
+    const last = history[history.length - 1];
+    mount({ bars: history });
+    const first = describedBy();
+    expect(first).toMatch(/6M daily, \d+ bars, last close ₹[\d,.]+ on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}/);
+    expect(first).toContain('Left and right arrows');
+    expect(first).toContain(`₹${(last.close as number).toFixed(2)}`);
+
+    await userEvent.click(screen.getByRole('radio', { name: '1M' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Weekly' }));
+    expect(describedBy()).toMatch(/1M weekly, [3-6] bars, last close/);
+  });
+
+  it('uses the last close there is, and says so when there is none', () => {
+    const history = sessions('2025-06-02', 400);
+    const lastWithClose = history[history.length - 2];
+    history[history.length - 1] = bar(history[history.length - 1].date, null);
+    mount({ bars: history });
+    expect(describedBy()).toContain(`₹${(lastWithClose.close as number).toFixed(2)}`);
+  });
+
+  it('says so when no bar in view has a close', () => {
+    const empty = sessions('2025-06-02', 5).map((b) => ({ ...b, close: null }));
+    mount({ bars: empty });
+    expect(describedBy()).toContain('no closes in view');
+  });
+});
+
+describe('ChartWorkspace fullscreen', () => {
+  beforeEach(() => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+  });
+
+  afterEach(() => {
+    // @ts-expect-error removing what the test defined
+    delete document.fullscreenEnabled;
+    // @ts-expect-error removing what the test defined
+    delete document.fullscreenElement;
+    // @ts-expect-error removing what the test defined
+    delete HTMLElement.prototype.requestFullscreen;
+  });
+
+  it('keeps the button honest when the browser refuses', async () => {
+    HTMLElement.prototype.requestFullscreen = vi.fn(() => Promise.reject(new Error('denied')));
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Fullscreen' }));
+    expect(HTMLElement.prototype.requestFullscreen).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Fullscreen' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('survives a browser that throws, or has no fullscreen call at all', async () => {
+    HTMLElement.prototype.requestFullscreen = vi.fn(() => {
+      throw new TypeError('not allowed');
+    });
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Fullscreen' }));
+    expect(screen.getByRole('button', { name: 'Fullscreen' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('shows the button as pressed once the browser reports fullscreen, and draws the menu inside the element', async () => {
+    mount();
+    const root = screen.getByRole('group', { name: 'RELIANCE price chart' }).parentElement as HTMLElement;
+    HTMLElement.prototype.requestFullscreen = vi.fn(function (this: HTMLElement) {
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: this });
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Fullscreen' }));
+    expect(screen.getByRole('button', { name: 'Fullscreen' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: /Chart type/ }));
+    expect(root.contains(screen.getByRole('menu'))).toBe(true);
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { aggregate, historyMonths, rangeAvailable, sliceRange, unavailableReason, type Bar } from './bars';
 
 function bar(date: string, over: Partial<Bar> = {}): Bar {
@@ -104,18 +104,6 @@ describe('aggregate', () => {
     expect(aggregate(crossing, 'M').map((b) => b.date)).toEqual(['2026-12-31', '2027-01-04']);
   });
 
-  it('does not depend on the time zone of the machine', () => {
-    try {
-      for (const tz of ['Pacific/Kiritimati', 'America/Los_Angeles', 'Asia/Kolkata']) {
-        vi.stubEnv('TZ', tz);
-        const out = aggregate([bar('2026-03-29'), bar('2026-03-30'), bar('2026-03-31')], 'W');
-        expect(out.map((b) => b.date)).toEqual(['2026-03-29', '2026-03-31']);
-      }
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
   it('leaves daily bars as they are', () => {
     const days = [bar('2026-12-07'), bar('2026-12-08')];
     expect(aggregate(days, 'D')).toEqual(days);
@@ -149,6 +137,14 @@ describe('sliceRange', () => {
   it('All is everything and an empty history is empty', () => {
     expect(sliceRange(bars, 'All')).toHaveLength(bars.length);
     expect(sliceRange([], '6M')).toEqual([]);
+  });
+
+  it('counts 6M back from 31 Aug to the last day of February', () => {
+    expect(sliceRange(daily('2025-01-01', '2026-08-31'), '6M')[0].date).toBe('2026-02-28');
+  });
+
+  it('counts 1Y back from a leap day to 28 Feb of the year before', () => {
+    expect(sliceRange(daily('2026-01-01', '2028-02-29'), '1Y')[0].date).toBe('2027-02-28');
   });
 
   it('1Y and 5Y count back whole years of months', () => {

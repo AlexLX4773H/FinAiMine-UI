@@ -94,13 +94,13 @@ Serialise: `{ name, points, extendData, styles, lock, visible, mode }` from `get
 **Percentage axis.** `chart.overrideYAxis({ name: 'percentage', paneId: 'candle_pane' })`; `{ name: 'normal', ... }` restores it. Price-pane indicator values are positioned in price units, so a compare line must be drawn rebased to the first visible bar's close (Task 17).
 
 **Events.**
-- Crosshair: `chart.subscribeAction('onCrosshairChange', cb)`; `cb` receives `{ x, y, paneId }` (no data index; `chart.convertFromPixel([{ x }], { paneId })` gives `dataIndex`). It fires only while the pointer is over a pane; **there is no "left the chart" call**, so listen to `mouseleave` on `chart.getDom()`. `executeAction('onCrosshairChange', ...)` only runs listeners and does not move the crosshair.
+- Crosshair: `chart.subscribeAction('onCrosshairChange', cb)`; `cb` receives `{ x, y, paneId }` (no data index; `chart.convertFromPixel([{ x }], { paneId })` gives `dataIndex`). It fires only while the pointer is over a pane; **there is no "left the chart" call**, so listen to `mouseleave` on `chart.getDom()`. Dispatching a `mouseleave` there also clears the library's own crosshair, which is how the adapter's `clearCrosshair()` works. `executeAction('onCrosshairChange', ...)` only runs listeners and does not move the crosshair.
 - Visible range: `subscribeAction('onVisibleRangeChange', cb)` gives `{ from, to, realFrom, realTo }` (data indexes), fired on every scroll tick, so the adapter debounces. `chart.getVisibleRange()` reads it directly. `to` is exclusive.
 - Unsubscribe: `unsubscribeAction(type, cb)`.
 
 **Programmatic crosshair (keyboard).** The public `Chart` has no `setCrosshair`. The event handler listens on the chart container, which is `chart.getDom()`, with coordinates relative to it. Dispatching `new MouseEvent('mouseenter', { clientX, clientY })` then `new MouseEvent('mousemove', { clientX, clientY })` on `chart.getDom()` moves the crosshair and fires `onCrosshairChange` (verified). The x pixel for a bar is `chart.convertToPixel({ dataIndex }, { paneId: 'candle_pane' }).x`.
 
-**Zoom and scroll.** `zoomAtCoordinate(scale, coordinate?, animationMs?)` (scale 1.2 changed `bar` space 10 to 12), `zoomAtDataIndex`, `scrollByDistance(px, ms?)`, `scrollToRealTime(ms?)`, `scrollToDataIndex(i, ms?)`, `setBarSpace(px)` (limits 1 to 50), `setOffsetRightDistance(px)`, `getBarSpace()`. Built-in hotkeys only use `Shift+Arrow` (scroll) and `Shift+=` (zoom), so plain arrows, `+` and `-` are ours.
+**Zoom and scroll.** `zoomAtCoordinate(scale, coordinate?, animationMs?)` (scale 1.2 changed `bar` space 10 to 12), `zoomAtDataIndex`, `scrollByDistance(px, ms?)`, `scrollToRealTime(ms?)`, `scrollToDataIndex(i, ms?)`, `setBarSpace(px)` (limits 1 to 50), `setOffsetRightDistance(px)`, `getBarSpace()`. The library's own hotkeys (`Shift+ArrowLeft/Right` scroll, `Shift+=` / `Shift+NumpadAdd` zoom) are registered on **`document`**, so they work anywhere on the page and call `preventDefault`. The adapter turns them off with `init(..., { hotkey: { enabled: false } })` (`Options.hotkey`); the workspace handles arrows, `+`/`-`, Home and End itself, and only while the chart has focus. Shift with an arrow is left to the browser.
 `chart.getDom()` is the chart container; the library sets its `tabIndex` to 1, so the adapter resets it to -1 and the React wrapper owns the single tab stop.
 
 ## Nulls (the documented workaround)
@@ -111,7 +111,7 @@ Serialise: `{ name, points, extendData, styles, lock, visible, mode }` from `get
 2. The `candle.bar` callback returns `transparent` colours for `gap` bars, so candles show a blank slot.
 3. Line and area types are drawn by our own price-pane indicator `FINAI_CLOSE`, whose `calc` returns `null` for gap bars. Indicator lines only connect two adjacent valid values (read from source, and seen on screen: two missing sessions leave a break in the line and in the area fill), so a null is a real break. The built-in `area` type is not used.
 4. The crosshair readout is built from our own `Bar` data, never from the flat-filled values.
-5. If the last bar is a gap, the chip's date line is left blank (the price line still shows the held close; the library has no per-bar switch for it).
+5. If the last bar is a gap, the chip still shows the held close, and its date line carries that close's date (`Row.closeTimestamp`), never the empty session's.
 
 Consequence for Task 15: built-in indicators (`MA`, `RSI`, ...) read `close` from the flat-filled bar, so across a gap they use the carried value. Custom indicators should check `gap`.
 

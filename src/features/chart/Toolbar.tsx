@@ -31,12 +31,13 @@ interface IconButtonProps {
   /** Off, but still focusable so the reason can be read: a plain `disabled` button never shows its tooltip. */
   unavailable?: boolean;
   onClick?: () => void;
+  container: HTMLElement | null | undefined;
   children: ReactNode;
 }
 
-function IconButton({ label, tip, pressed, unavailable = false, onClick, children }: IconButtonProps) {
+function IconButton({ label, tip, pressed, unavailable = false, onClick, container, children }: IconButtonProps) {
   return (
-    <Tip label={tip} side="bottom">
+    <Tip label={tip} side="bottom" container={container}>
       <button
         type="button"
         className={styles.icon}
@@ -63,6 +64,11 @@ interface ToolbarProps {
   fullscreen: boolean;
   canFullscreen: boolean;
   onFullscreen: () => void;
+  /**
+   * Where menus and tooltips are drawn. They default to the page, which a fullscreen element hides,
+   * so the workspace passes its own root.
+   */
+  portalContainer?: HTMLElement | null;
 }
 
 /** The chart's controls: how far back, which bars, what to draw. Indicators, formulas and layouts join it in later tasks. */
@@ -77,24 +83,25 @@ export function Toolbar({
   fullscreen,
   canFullscreen,
   onFullscreen,
+  portalContainer,
 }: ToolbarProps) {
   const reason = unavailableReason(bars);
   const rangeOptions: SegmentedOption<RangeKey>[] = RANGES.map((value) => {
     const off = !rangeAvailable(bars, value);
-    return { value, label: value, disabled: off, hint: off ? reason : undefined };
+    return { value, label: value, unavailable: off ? reason : undefined };
   });
   const typeLabel = TYPES.find((t) => t.value === type)?.label ?? '';
 
   return (
     <div className={styles.toolbar}>
-      <Segmented label="Range" value={range} onValueChange={onRange} options={rangeOptions} />
+      <Segmented label="Range" value={range} onValueChange={onRange} options={rangeOptions} tipContainer={portalContainer} />
       <Segmented label="Interval" value={interval} onValueChange={onInterval} options={INTERVALS} />
       <DropdownMenu.Root>
         <DropdownMenu.Trigger className={styles.trigger} aria-label={`Chart type: ${typeLabel}`}>
           {typeLabel}
           <ChevronDown size={14} strokeWidth={1.5} aria-hidden />
         </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
+        <DropdownMenu.Portal container={portalContainer}>
           <DropdownMenu.Content className={menu.menu} align="start" sideOffset={4} collisionPadding={8}>
             <DropdownMenu.RadioGroup value={type} onValueChange={(next) => onType(next as ChartType)}>
               {TYPES.map((t) => (
@@ -110,10 +117,10 @@ export function Toolbar({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       <div className={styles.end}>
-        <IconButton label="Undo" tip={LATER} unavailable>
+        <IconButton label="Undo" tip={LATER} unavailable container={portalContainer}>
           <Undo2 size={16} strokeWidth={1.5} aria-hidden />
         </IconButton>
-        <IconButton label="Redo" tip={LATER} unavailable>
+        <IconButton label="Redo" tip={LATER} unavailable container={portalContainer}>
           <Redo2 size={16} strokeWidth={1.5} aria-hidden />
         </IconButton>
         <IconButton
@@ -122,6 +129,7 @@ export function Toolbar({
           pressed={fullscreen}
           unavailable={!canFullscreen}
           onClick={onFullscreen}
+          container={portalContainer}
         >
           {fullscreen ? <Minimize2 size={16} strokeWidth={1.5} aria-hidden /> : <Maximize2 size={16} strokeWidth={1.5} aria-hidden />}
         </IconButton>

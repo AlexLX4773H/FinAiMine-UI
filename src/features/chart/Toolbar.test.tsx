@@ -56,15 +56,25 @@ describe('Toolbar', () => {
     expect(props.onRange).toHaveBeenCalledWith('1M');
   });
 
-  it('disables a range the history does not cover and says why', async () => {
+  it('turns off a range the history does not cover, keeps it reachable, and says why', async () => {
     const props = setup();
     const ranges = screen.getByRole('radiogroup', { name: 'Range' });
     const threeYears = within(ranges).getByRole('radio', { name: '3Y' });
-    expect(threeYears).toBeDisabled();
-    expect(threeYears).toHaveAttribute('title', 'Only 14 months of history');
-    expect(within(ranges).getByRole('radio', { name: '1Y' })).toBeEnabled();
+    expect(threeYears).toHaveAttribute('aria-disabled', 'true');
+    expect(threeYears).not.toBeDisabled();
+    expect(within(ranges).getByRole('radio', { name: '1Y' })).not.toHaveAttribute('aria-disabled');
+    threeYears.focus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Only 14 months of history');
+    await userEvent.keyboard('{Enter}');
     await userEvent.click(threeYears);
     expect(props.onRange).not.toHaveBeenCalled();
+  });
+
+  it('gives each unavailable range the same reason', async () => {
+    setup();
+    const ranges = screen.getByRole('radiogroup', { name: 'Range' });
+    within(ranges).getByRole('radio', { name: '5Y' }).focus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Only 14 months of history');
   });
 
   it('switches the interval', async () => {
@@ -109,6 +119,18 @@ describe('Toolbar', () => {
   it('shows fullscreen as pressed while it is on', () => {
     setup({ fullscreen: true });
     expect(screen.getByRole('button', { name: 'Fullscreen' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('draws its menu and tooltips inside the element it is given, so they show in fullscreen', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    setup({ portalContainer: host });
+    await userEvent.click(screen.getByRole('button', { name: /Chart type/ }));
+    expect(within(host).getByRole('menu')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    expect(await within(host).findByRole('tooltip')).toHaveTextContent('Coming in a later release');
+    host.remove();
   });
 
   it('turns fullscreen off where the browser cannot do it', () => {

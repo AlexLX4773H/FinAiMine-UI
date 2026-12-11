@@ -61,6 +61,8 @@ export interface ChartEngine {
   /** Called once the visible range settles after a zoom or a pan, and after new bars load. */
   onVisibleRange(cb: (r: VisibleRange) => void): () => void;
 
+  /** Removes the crosshair and reports `null`, e.g. when focus leaves the chart or the bars change. */
+  clearCrosshair(): void;
   /** Moves the crosshair by whole bars: a positive step goes later in time. */
   moveCrosshair(delta: number): void;
   /** A positive step zooms in. */

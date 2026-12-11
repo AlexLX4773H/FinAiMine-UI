@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
-import { inr, num, sessionDate, shares, shortDate } from '../../lib/format';
+import { inr, num, sessionDate, shares, shortDate, weekdayDate } from '../../lib/format';
 import { DEFAULTS, type ChartLayout, type ChartType, type Interval, type RangeKey } from '../../lib/prefs/schema';
 import { aggregate, rangeAvailable, sliceRange, type Bar } from './bars';
 import styles from './ChartWorkspace.module.css';
@@ -75,6 +75,16 @@ function announcement(point: CrosshairPoint): string {
   return close == null ? `${sessionDate(point.date)}, no close` : `${sessionDate(point.date)}, close ${inr(close)}`;
 }
 
+const INTERVAL_WORD: Record<Interval, string> = { D: 'daily', W: 'weekly', M: 'monthly' };
+
+/** What the canvas shows, in words: the range, the bar size, how many bars, and the last close with its session. */
+function summary(range: RangeKey, interval: Interval, shown: Bar[]): string {
+  const withClose = [...shown].reverse().find((b) => b.close !== null);
+  const last =
+    withClose === undefined ? 'no closes in view' : `last close ${inr(withClose.close)} on ${weekdayDate(withClose.date)}`;
+  return `${range} ${INTERVAL_WORD[interval]}, ${shown.length} ${shown.length === 1 ? 'bar' : 'bars'}, ${last}`;
+}
+
 /** The price chart and its toolbar. It owns one engine for as long as it is on screen. */
 export function ChartWorkspace({
   symbol,
@@ -83,6 +93,9 @@ export function ChartWorkspace({
   onVisibleRange,
   createEngine = createKlineEngine,
 }: ChartWorkspaceProps) {
+  // Held in a ref: an inline function would otherwise be a new engine on every render.
+  const createEngineRef = useRef(createEngine);
+  createEngineRef.current = createEngine;
   const start = { ...DEFAULTS.layouts.default, ...initial };
   const [wantedRange, setRange] = useState<RangeKey>(start.range);
   const [interval, setInterval] = useState<Interval>(start.interval);
@@ -92,13 +105,20 @@ export function ChartWorkspace({
   const [announce, setAnnounce] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
 
-  const rootRef = useRef<HTMLDivElement>(null);
+  // The root is state as well as a ref: menus and tooltips are drawn inside it, which a fullscreen root needs.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const setRootElement = useCallback((el: HTMLDivElement | null) => {
+    rootRef.current = el;
+    setRoot(el);
+  }, []);
   const chartRef = useRef<HTMLDivElement>(null);
   const keyboardMove = useRef(false);
   const visibleRangeRef = useRef(onVisibleRange);
   visibleRangeRef.current = onVisibleRange;
   const indicatorsRef = useRef(start.indicators);
   const helpId = useId();
+  const summaryId = useId();
 
   // A range the history cannot cover shows the longest one it can.
   const range: RangeKey = rangeAvailable(bars, wantedRange) ? wantedRange : 'All';
@@ -108,7 +128,7 @@ export function ChartWorkspace({
   useEffect(() => {
     const element = chartRef.current;
     if (!element) return undefined;
-    const made = createEngine(element);
+    const made = createEngineRef.current(element);
     const watcher = new ResizeObserver(() => made.resize());
     watcher.observe(element);
     const stopCrosshair = made.onCrosshair((p) => {
@@ -125,7 +145,7 @@ export function ChartWorkspace({
       made.destroy();
       setEngine(null);
     };
-  }, [createEngine]);
+  }, []);
 
   useEffect(() => engine?.setType(type), [engine, type]);
   useEffect(() => engine?.setBars(shown), [engine, shown]);
@@ -137,12 +157,25 @@ export function ChartWorkspace({
   }, []);
 
   const toggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void rootRef.current?.requestFullscreen();
+    // A refused request (the browser, a policy, a missing user gesture) leaves the button showing what is true.
+    const resync = () => setFullscreen(document.fullscreenElement === rootRef.current);
+    try {
+      const request = document.fullscreenElement ? document.exitFullscreen() : rootRef.current?.requestFullscreen();
+      void request?.catch(resync);
+    } catch {
+      resync();
+    }
   }, []);
+
+  // Leaving the chart takes the crosshair with it, so no old figure waits under a pointer that is gone.
+  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) engine?.clearCrosshair();
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!engine || event.ctrlKey || event.metaKey || event.altKey) return;
+    // Shift with an arrow or Home/End is not ours: the browser keeps it (a selection, for one). `+` needs Shift on many keyboards.
+    if (event.shiftKey && (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End')) return;
     const move = (delta: number) => {
       keyboardMove.current = true;
       try {
@@ -179,7 +212,7 @@ export function ChartWorkspace({
   };
 
   return (
-    <div className={styles.root} ref={rootRef}>
+    <div className={styles.root} ref={setRootElement}>
       <Toolbar
         bars={bars}
         range={range}
@@ -191,19 +224,24 @@ export function ChartWorkspace({
         fullscreen={fullscreen}
         canFullscreen={Boolean(document.fullscreenEnabled)}
         onFullscreen={toggleFullscreen}
+        portalContainer={root}
       />
       <div
         className={styles.stage}
         role="group"
         aria-label={`${symbol} price chart`}
-        aria-describedby={helpId}
+        aria-describedby={`${helpId} ${summaryId}`}
         tabIndex={0}
         onKeyDown={onKeyDown}
+        onBlur={onBlur}
       >
         <Legend symbol={symbol} interval={interval} point={point ?? lastPoint(shown)} />
         <div className={styles.canvas} ref={chartRef} />
         <VisuallyHidden>
           <span id={helpId}>Left and right arrows move along the bars. Plus and minus zoom. Home and End jump to the ends.</span>
+        </VisuallyHidden>
+        <VisuallyHidden>
+          <span id={summaryId}>{summary(range, interval, shown)}</span>
         </VisuallyHidden>
         <VisuallyHidden>
           <span role="status">{announce}</span>
