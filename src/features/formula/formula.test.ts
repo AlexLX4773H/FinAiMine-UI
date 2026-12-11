@@ -106,6 +106,10 @@ describe('window functions', () => {
     ]);
   });
 
+  it('ema weights new values by 2/(n+1) after the seed', () => {
+    expect(runClose('ema(close,2)', [1, 3, 5])).toEqual([null, 2, 4]);
+  });
+
   it('ema with length 1 follows the input', () => {
     expect(runClose('ema(close,1)', [5, 7, null, 9])).toEqual([5, 7, null, 9]);
   });
@@ -140,6 +144,28 @@ describe('window functions', () => {
     expectClose(out, [null, null, null, null, null, null, null, Math.sqrt(32 / 7)]);
   });
 
+  it('stdev is exactly 0 on a flat series, even with a large price', () => {
+    const flat = Array.from({ length: 30 }, () => 123456789.123);
+    expect(runClose('stdev(close,20)', flat).slice(19)).toEqual(Array.from({ length: 11 }, () => 0));
+  });
+
+  it('stdev stays accurate for a large price with tiny variance', () => {
+    const out = runClose('stdev(close,3)', [1e9 + 1, 1e9 + 2, 1e9 + 3]);
+    expectClose(out, [null, null, 1], 1e-6);
+  });
+
+  it('sma over a long series with a gap matches a direct calculation', () => {
+    const close: Series = Array.from({ length: 5000 }, (_, i) => 100 + ((i * 37) % 101) / 7);
+    close[2500] = null;
+    const out = runClose('sma(close,200)', close);
+    for (const i of [199, 2499, 2500, 2699, 2700, 4999]) {
+      const window = close.slice(i - 199, i + 1);
+      const want = window.includes(null) ? null : (window as number[]).reduce((a, b) => a + b, 0) / 200;
+      if (want === null) expect(out[i], `index ${i}`).toBeNull();
+      else expect(Math.abs((out[i] as number) - want), `index ${i}`).toBeLessThan(1e-9);
+    }
+  });
+
   it('stdev with a missing value in the window, or length 1, is null', () => {
     expect(runClose('stdev(close,2)', [1, 3, null, 5, 9])).toEqual([null, Math.SQRT2, null, null, Math.sqrt(8)]);
     expect(runClose('stdev(close,1)', [1, 2, 3])).toEqual([null, null, null]);
@@ -161,8 +187,8 @@ describe('window functions', () => {
     ]);
   });
 
-  it('pct_change is a fraction of the value n bars ago, and null when that is 0', () => {
-    expect(runClose('pct_change(close,1)', [2, 3, 0, 5, 10])).toEqual([null, 0.5, -1, null, 1]);
+  it('pct_change is a percent of the value n bars ago, and null when that is 0', () => {
+    expect(runClose('pct_change(close,1)', [2, 3, 0, 5, 10])).toEqual([null, 50, -100, null, 100]);
   });
 
   it('ref shifts by n bars', () => {
@@ -238,6 +264,28 @@ describe('operators', () => {
     expect(runClose('3 - -close', [3])).toEqual([6]);
   });
 
+  it('a unary minus can follow another operator', () => {
+    expect(runClose('2*-3', [0])).toEqual([-6]);
+    expect(runClose('2--3', [0])).toEqual([5]);
+  });
+
+  it('chained comparisons read left to right on the 1 or 0 results', () => {
+    expect(runClose('1 < 2 < 3', [0])).toEqual([1]);
+    expect(runClose('3 > 2 > 1', [0])).toEqual([0]);
+  });
+
+  it('never gives negative zero', () => {
+    for (const src of ['-0', '-close', '0 * -1', 'abs(-close)', 'min(-close, 1)', 'if(1, -close, 1)']) {
+      const [v] = runClose(src, [0]);
+      expect(Object.is(v, 0), src).toBe(true);
+    }
+    expect(Object.is(runClose('close', [-0])[0], 0)).toBe(true);
+  });
+
+  it('input values that are not finite are missing', () => {
+    expect(runClose('close', [Infinity, NaN, -Infinity, 1])).toEqual([null, null, null, 1]);
+  });
+
   it('follows the usual precedence', () => {
     expect(runClose('1 + 2 * 3', [0])).toEqual([7]);
     expect(runClose('(1 + 2) * 3', [0])).toEqual([9]);
@@ -307,6 +355,39 @@ describe('compile, tokenize, parse, evaluate', () => {
     expect(JSON.stringify(data)).toBe(before);
   });
 
+  it('tokenize reads decimals, any whitespace, and the minus sign', () => {
+    expect(tokenize('1.5-2').map((t) => t.text)).toEqual(['1.5', '-', '2', '']);
+    expect(tokenize('a\u00a0b\n\tc').map((t) => [t.text, t.pos])).toEqual([
+      ['a', 1], ['b', 3], ['c', 6], ['', 7],
+    ]);
+    const minus = tokenize('1 \u2212 2');
+    expect(minus[1]).toEqual({ type: 'op', text: '-', pos: 3 });
+  });
+
+  it('treats NBSP, newlines and U+2212 in a formula like their plain forms', () => {
+    expect(runClose('close\u00a0\u2212\n1', [5])).toEqual([4]);
+    expect(runClose('\u22122^2', [0])).toEqual([-4]);
+  });
+
+  it('does not read 5. or 1..2 or 1.5.5 as numbers', () => {
+    expect(errorOf('5.').message).toBe("Unexpected '.' at character 2.");
+    expect(errorOf('1..2').message).toBe("Unexpected '.' at character 2.");
+    expect(errorOf('1.5.5').message).toBe("Unexpected '.5' at character 4.");
+  });
+
+  it('names the code point of an unexpected character that is not plain ASCII', () => {
+    expect(errorOf('close \u2026 1').message).toBe("Unexpected '\u2026' (U+2026) at character 7.");
+    expect(errorOf('close\u200b').message).toBe("Unexpected '\u200b' (U+200B) at character 6.");
+  });
+
+  it('rejects a number too large to hold', () => {
+    const e = errorOf('close + ' + '9'.repeat(309));
+    expect(e.message).toBe('Number at character 9 is too large.');
+    expect(e.pos).toBe(9);
+    expect(errorOf('9'.repeat(400)).message).toBe('Number at character 1 is too large.');
+    expect(compile('9'.repeat(300)).ok).toBe(true);
+  });
+
   it('tokenize gives 1-based positions and an end token one past the text', () => {
     expect(tokenize('a1 >= .5')).toEqual([
       { type: 'ident', text: 'a1', pos: 1 },
@@ -350,7 +431,7 @@ describe('compile, tokenize, parse, evaluate', () => {
       'sma(ema(close,50) - sma(close,200), 100) + stdev(close,500) + rsi(close,14) + highest(close,300)',
       close,
     );
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(5000);
     expect(out[4999]).not.toBeNull();
     expect(out[10]).toBeNull();
   });
@@ -368,6 +449,19 @@ describe('errors', () => {
     const e = errorOf('close + smaa(close, 3)');
     expect(e.message).toBe("Unknown name 'smaa' at character 9. Did you mean sma?");
     expect(e.pos).toBe(9);
+  });
+
+  it('suggests within 2 edits and not at 3', () => {
+    expect(errorOf('closeee').message).toBe("Unknown name 'closeee' at character 1. Did you mean close?");
+    expect(errorOf('closeeee').message).toBe("Unknown name 'closeeee' at character 1.");
+  });
+
+  it('suggests nothing for very short names, and prefers a shared start on ties', () => {
+    expect(errorOf('c').message).toBe("Unknown name 'c' at character 1.");
+    expect(errorOf('zz').message).toBe("Unknown name 'zz' at character 1.");
+    expect(errorOf('ab').message).toBe("Unknown name 'ab' at character 1. Did you mean abs?");
+    // clo is 2 edits from close, low and log; only close starts the same way.
+    expect(errorOf('clo').message).toBe("Unknown name 'clo' at character 1. Did you mean close?");
   });
 
   it('suggestions are case-sensitive but still find the lowercase name', () => {

@@ -15,9 +15,20 @@ export interface Token {
 const TWO_CHAR_OPS = ['>=', '<=', '==', '!='];
 const ONE_CHAR_OPS = '+-*/^(),><';
 
+/** U+2212, the minus the interface displays. */
+const MINUS_SIGN = '\u2212';
+
 const isDigit = (c: string) => c >= '0' && c <= '9';
 const isIdentStart = (c: string) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '_';
 const isIdentPart = (c: string) => isIdentStart(c) || isDigit(c);
+
+/** Quotes a character; anything but printable ASCII also gets its code point, so invisible ones can be told apart. */
+function describeChar(codePoint: number): string {
+  const ch = String.fromCodePoint(codePoint);
+  if (codePoint >= 0x21 && codePoint <= 0x7e) return `'${ch}'`;
+  const hex = codePoint.toString(16).toUpperCase().padStart(4, '0');
+  return `'${ch}' (U+${hex})`;
+}
 
 /**
  * Splits a formula into tokens. Numbers are plain decimals (`20`, `0.5`,
@@ -31,7 +42,7 @@ export function tokenize(src: string): Token[] {
   while (i < src.length) {
     const c = src[i];
 
-    if (c === ' ' || c === '\t' || c === '\n' || c === '\r') {
+    if (/\s/.test(c)) {
       i++;
       continue;
     }
@@ -50,7 +61,11 @@ export function tokenize(src: string): Token[] {
         throw new FormulaError(`Unexpected '${next}' at character ${j + 1}.`, j + 1);
       }
       const text = src.slice(i, j);
-      tokens.push({ type: 'number', text, value: Number(text), pos });
+      const value = Number(text);
+      if (!Number.isFinite(value)) {
+        throw new FormulaError(`Number at character ${pos} is too large.`, pos);
+      }
+      tokens.push({ type: 'number', text, value, pos });
       i = j;
       continue;
     }
@@ -70,14 +85,19 @@ export function tokenize(src: string): Token[] {
       continue;
     }
 
+    if (c === MINUS_SIGN) {
+      tokens.push({ type: 'op', text: '-', pos });
+      i++;
+      continue;
+    }
+
     if (ONE_CHAR_OPS.includes(c)) {
       tokens.push({ type: 'op', text: c, pos });
       i++;
       continue;
     }
 
-    const shown = String.fromCodePoint(src.codePointAt(i) ?? 0);
-    throw new FormulaError(`Unexpected '${shown}' at character ${pos}.`, pos);
+    throw new FormulaError(`Unexpected ${describeChar(src.codePointAt(i) ?? 0)} at character ${pos}.`, pos);
   }
 
   tokens.push({ type: 'eof', text: '', pos: src.length + 1 });

@@ -3,8 +3,8 @@ import type { BinaryOp, Node } from './parse';
 
 type Series = (number | null)[];
 
-/** A number, or null when it is missing or not a finite number. */
-const finite = (x: number): number | null => (Number.isFinite(x) ? x : null);
+/** A number, or null when it is not finite. Negative zero becomes 0. */
+const finite = (x: number): number | null => (Number.isFinite(x) ? (x === 0 ? 0 : x) : null);
 
 function binaryValue(op: BinaryOp, a: number, b: number): number | null {
   switch (op) {
@@ -77,10 +77,25 @@ const sum = (x: Series, n: number) => windowed(x, n, (end) => finite(sumOf(x, en
 function stdev(x: Series, n: number): Series {
   if (n < 2) return x.map(() => null);
   return windowed(x, n, (end) => {
-    const mean = sumOf(x, end, n) / n;
+    const first = x[end - n + 1] as number;
+    let flat = true;
+    let total = 0;
+    for (let k = end - n + 1; k <= end; k++) {
+      const v = x[k] as number;
+      if (v !== first) flat = false;
+      total += v;
+    }
+    if (flat) return 0;
+    // Corrected two-pass: the second sum removes the rounding left in the mean.
+    const mean = total / n;
     let ss = 0;
-    for (let k = end - n + 1; k <= end; k++) ss += ((x[k] as number) - mean) ** 2;
-    return finite(Math.sqrt(ss / (n - 1)));
+    let drift = 0;
+    for (let k = end - n + 1; k <= end; k++) {
+      const d = (x[k] as number) - mean;
+      ss += d * d;
+      drift += d;
+    }
+    return finite(Math.sqrt(Math.max(0, (ss - (drift * drift) / n) / (n - 1))));
   });
 }
 
@@ -209,7 +224,7 @@ function call(name: string, args: Node[], data: SeriesData, length: number): Ser
     case 'change':
       return shifted(arg(0), n(1), (now, then) => finite(now - then));
     case 'pct_change':
-      return shifted(arg(0), n(1), (now, then) => (then === 0 ? null : finite((now - then) / then)));
+      return shifted(arg(0), n(1), (now, then) => (then === 0 ? null : finite(((now - then) / then) * 100)));
     case 'ref':
       return lagged(arg(0), n(1));
     case 'atr':
@@ -244,11 +259,11 @@ function evaluateNode(node: Node, data: SeriesData, length: number): Series {
       const source = data[node.name];
       return Array.from({ length }, (_, i) => {
         const v = source[i];
-        return typeof v === 'number' && Number.isFinite(v) ? v : null;
+        return typeof v === 'number' ? finite(v) : null;
       });
     }
     case 'neg':
-      return map1(evaluateNode(node.arg, data, length), (a) => -a);
+      return map1(evaluateNode(node.arg, data, length), (a) => finite(-a));
     case 'binary': {
       const left = evaluateNode(node.left, data, length);
       const right = evaluateNode(node.right, data, length);
@@ -269,5 +284,6 @@ function evaluateNode(node: Node, data: SeriesData, length: number): Series {
  * by zero and results that are not finite numbers come out as null.
  */
 export function evaluate(node: Node, data: SeriesData): Series {
-  return evaluateNode(node, data, data.close.length);
+  // Every value leaves through finite(), whichever function produced it.
+  return evaluateNode(node, data, data.close.length).map((v) => (v === null ? null : finite(v)));
 }

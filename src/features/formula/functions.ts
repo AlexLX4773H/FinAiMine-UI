@@ -38,7 +38,7 @@ export const FUNCTIONS: readonly FunctionSpec[] = [
   { name: 'lowest', arity: 2, signature: 'lowest(series, length)', description: 'Lowest value over the last n bars.', lengthArg: 1 },
   { name: 'sum', arity: 2, signature: 'sum(series, length)', description: 'Sum over the last n bars.', lengthArg: 1 },
   { name: 'change', arity: 2, signature: 'change(series, length)', description: 'Value now minus the value n bars ago.', lengthArg: 1 },
-  { name: 'pct_change', arity: 2, signature: 'pct_change(series, length)', description: 'Change over n bars as a fraction of the value n bars ago (0.05 is 5%).', lengthArg: 1 },
+  { name: 'pct_change', arity: 2, signature: 'pct_change(series, length)', description: 'Percent change over n bars (5 is 5%).', lengthArg: 1 },
   { name: 'ref', arity: 2, signature: 'ref(series, length)', description: 'The value n bars ago.', lengthArg: 1 },
   { name: 'atr', arity: 1, signature: 'atr(length)', description: 'Average true range: the simple average of the true range over n bars.', lengthArg: 0 },
   { name: 'abs', arity: 1, signature: 'abs(x)', description: 'Absolute value.', lengthArg: null },

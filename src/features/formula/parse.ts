@@ -1,6 +1,7 @@
 import {
   FormulaError,
   LENGTH_MESSAGE,
+  MAX_LENGTH_ARG,
   MAX_NESTING_DEPTH,
   TOO_DEEP_MESSAGE,
 } from './errors';
@@ -60,15 +61,32 @@ export function levenshtein(a: string, b: string): number {
   return prev[b.length];
 }
 
-/** The closest known name within 2 edits. Ties go to the first in series-then-function order. */
+/** Letters the two strings share at the start. */
+function commonPrefix(a: string, b: string): number {
+  let k = 0;
+  while (k < a.length && k < b.length && a[k] === b[k]) k++;
+  return k;
+}
+
+/**
+ * The closest known name within 2 edits, and fewer edits than the name has
+ * letters (so a one-letter name suggests nothing). Among equally close names
+ * the one sharing the longest start with the input wins, then the first in
+ * series-then-function order.
+ */
 export function suggestName(name: string): string | null {
+  const limit = Math.min(2, name.length - 1);
   let best: string | null = null;
-  let bestDistance = 3;
+  let bestDistance = limit + 1;
+  let bestPrefix = -1;
   for (const candidate of NAME_ORDER) {
     const d = levenshtein(name, candidate);
-    if (d < bestDistance) {
+    if (d > limit) continue;
+    const prefix = commonPrefix(name, candidate);
+    if (d < bestDistance || (d === bestDistance && prefix > bestPrefix)) {
       best = candidate;
       bestDistance = d;
+      bestPrefix = prefix;
     }
   }
   return best;
@@ -189,7 +207,7 @@ class Parser {
     if (fn.lengthArg !== null) {
       const arg = args[fn.lengthArg];
       const ok =
-        arg.kind === 'num' && Number.isInteger(arg.value) && arg.value >= 1 && arg.value <= 500;
+        arg.kind === 'num' && Number.isInteger(arg.value) && arg.value >= 1 && arg.value <= MAX_LENGTH_ARG;
       if (!ok) throw new FormulaError(LENGTH_MESSAGE, arg.pos);
     }
 

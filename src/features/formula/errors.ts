@@ -16,6 +16,9 @@ export class FormulaError extends Error {
 export const MAX_FORMULA_LENGTH = 500;
 export const MAX_NESTING_DEPTH = 64;
 
-export const LENGTH_MESSAGE = 'Length must be a whole number from 1 to 500.';
-export const TOO_LONG_MESSAGE = 'Formulas are limited to 500 characters.';
+/** The largest n a window function accepts. */
+export const MAX_LENGTH_ARG = 500;
+
+export const LENGTH_MESSAGE = `Length must be a whole number from 1 to ${MAX_LENGTH_ARG}.`;
+export const TOO_LONG_MESSAGE = `Formulas are limited to ${MAX_FORMULA_LENGTH} characters.`;
 export const TOO_DEEP_MESSAGE = 'Formula is nested too deeply.';
