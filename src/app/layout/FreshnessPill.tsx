@@ -1,7 +1,9 @@
+import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useState } from 'react';
 import { useOverview } from '../../data/queries';
+import { env } from '../../env';
 import { isIsoDate, isStale, istDate } from '../../lib/freshness';
-import { shortDate, sessionDate, weekdayDate } from '../../lib/format';
+import { sessionDate, shortDate, weekdayDate } from '../../lib/format';
 import styles from './FreshnessPill.module.css';
 import { Tip } from './Tip';
 
@@ -42,7 +44,8 @@ function describe(state: Freshness, asOf: string | null, short: boolean): Shown 
     case 'stale': {
       const full = `Data from ${weekdayDate(asOf)} \u00b7 update hasn't run`;
       return {
-        text: short ? shortDate(asOf) : full,
+        // The "!" keeps the warning readable without colour in the short form.
+        text: short ? `! ${shortDate(asOf)}` : full,
         full,
         tip:
           `The latest session in the data is ${sessionDate(asOf)}, and a trading day has passed since. ` +
@@ -57,7 +60,7 @@ function describe(state: Freshness, asOf: string | null, short: boolean): Shown 
       };
     case 'unknown':
       return {
-        text: short ? 'Date unknown' : 'Data date unknown',
+        text: short ? 'Date ?' : 'Data date unknown',
         full: 'Data date unknown',
         tip: "FinAiMine couldn't read the date of the latest session, so it can't say how fresh the data is.",
       };
@@ -75,22 +78,40 @@ export function FreshnessPill({ short }: { short: boolean }) {
   const asOf = overview.data?.as_of ?? null;
 
   let state: Freshness;
-  if (asOf !== null && isIsoDate(asOf)) state = isStale(asOf, today) ? 'stale' : 'fresh';
+  // Sample data is fixed in time and says so in its ribbon, so it is never reported as late.
+  if (asOf !== null && isIsoDate(asOf)) state = env.dataMode !== 'sample' && isStale(asOf, today) ? 'stale' : 'fresh';
   else if (overview.isPending) state = 'loading';
   else state = 'unknown';
 
   const shown = describe(state, asOf, short);
+  const content = (
+    <>
+      <span className={styles.dot} aria-hidden />
+      {shown.text}
+    </>
+  );
+
+  // Touch has no hover, so on mobile the pill is a button that opens the explanation.
+  if (short) {
+    return (
+      <Popover.Root>
+        <Popover.Trigger className={styles.pill} data-freshness={state} aria-label={shown.full}>
+          {content}
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className={styles.popover} side="bottom" align="end" sideOffset={8}>
+            <p className={styles.popoverTitle}>{shown.full}</p>
+            <p className={styles.popoverText}>{shown.tip}</p>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    );
+  }
+
   return (
     <Tip label={shown.tip} side="bottom">
-      <div
-        role="status"
-        tabIndex={0}
-        className={styles.pill}
-        data-state={state}
-        aria-label={short ? shown.full : undefined}
-      >
-        <span className={styles.dot} aria-hidden />
-        {shown.text}
+      <div role="status" tabIndex={0} className={styles.pill} data-freshness={state}>
+        {content}
       </div>
     </Tip>
   );

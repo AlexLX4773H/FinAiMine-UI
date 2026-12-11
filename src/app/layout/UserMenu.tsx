@@ -9,6 +9,22 @@ import styles from './UserMenu.module.css';
 
 const ACCOUNT_URL = `${env.workspaceUrl}/account`;
 
+/** Longest sign-out waits for pending saves: a stuck save must never keep someone signed in. */
+const SAVE_WAIT_MS = 2500;
+
+/** Resolves when the saves have landed, failed, or SAVE_WAIT_MS has passed, whichever is first. Never rejects. */
+async function waitForSaves(flush: () => Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, SAVE_WAIT_MS);
+  });
+  try {
+    await Promise.race([Promise.resolve().then(flush).catch(() => undefined), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** A fresh object each time: saved state is never shared between keys. */
 const autoBands = () => ({ wide: 'auto', desktop: 'auto', compact: 'auto', mobile: 'auto' }) as const;
 
@@ -23,15 +39,12 @@ export function UserMenu({ initial }: { initial: boolean }) {
 
   if (!me) return null;
 
-  // Sign-out is the workspace's own (CSRF-protected) page, so leave for it, but only once pending saves have landed.
+  // Sign-out is the workspace's own (CSRF-protected) page, so leave for it, once pending saves have landed or had their say.
   const signOut = async () => {
     if (leaving.current) return;
     leaving.current = true;
-    try {
-      await flush();
-    } finally {
-      window.location.assign(ACCOUNT_URL);
-    }
+    await waitForSaves(flush);
+    window.location.assign(ACCOUNT_URL);
   };
 
   const name = initial ? (Array.from(me.username)[0] ?? '').toUpperCase() : me.username;

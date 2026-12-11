@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthError, UnavailableError } from '../../data/errors';
 import { env } from '../../env';
 import { createTestClient, renderApp } from '../../test/harness';
@@ -24,6 +24,8 @@ async function mount(client = createTestClient()) {
 beforeEach(() => {
   source.me.mockReset();
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('AuthGate', () => {
   it('shows the app once the user is known', async () => {
@@ -52,13 +54,22 @@ describe('AuthGate', () => {
     expect(screen.queryByText(/password/i)).toBeNull();
   });
 
-  it('sign-in links to the workspace login with next', async () => {
+  it('sign-in goes to the workspace login with next, read when it is clicked', async () => {
+    const user = userEvent.setup();
+    const assign = vi.fn();
+    const location = { href: 'http://localhost:5173/stocks', assign };
+    vi.stubGlobal('location', location);
     source.me.mockRejectedValue(new AuthError());
     await mount();
     const link = screen.getByRole('link', { name: 'Sign in' });
-    expect(link).toHaveAttribute(
-      'href',
-      `${env.workspaceUrl}/login?next=${encodeURIComponent(window.location.href)}`,
+    expect(link).toHaveAttribute('href', `${env.workspaceUrl}/login`);
+
+    // The address moves on after the page drew.
+    location.href = 'http://localhost:5173/funds/119551?range=1Y#top';
+    await user.click(link);
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(
+      `${env.workspaceUrl}/login?next=${encodeURIComponent('http://localhost:5173/funds/119551?range=1Y#top')}`,
     );
   });
 

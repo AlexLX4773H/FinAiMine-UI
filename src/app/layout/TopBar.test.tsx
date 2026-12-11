@@ -1,8 +1,7 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UnavailableError } from '../../data/errors';
-import { env } from '../../env';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import type { PrefsStore } from '../../lib/prefs/store';
 import { renderApp, setWidth } from '../../test/harness';
@@ -10,6 +9,9 @@ import { TopBar } from './TopBar';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
+
+const env = vi.hoisted(() => ({ workspaceUrl: 'http://localhost:8090', dataMode: 'api' as 'api' | 'sample' }));
+vi.mock('../../env', () => ({ env }));
 
 const emptyStore: PrefsStore = {
   get: async () => ({ value: null, version: 0 }),
@@ -28,6 +30,7 @@ async function mount(width = 1500, options: { palette?: { open: () => void }; co
 }
 
 beforeEach(() => {
+  env.dataMode = 'api';
   source.me.mockReset().mockResolvedValue(ME);
   source.overview.mockReset().mockResolvedValue({ as_of: '2026-12-09' });
   // Thu 10 Dec 2026, evening in India: one session after the data, nothing missed.
@@ -47,7 +50,7 @@ describe('TopBar search', () => {
     const user = userEvent.setup();
     await mount(1500, { palette: { open } });
     const button = screen.getByRole('button', { name: /^Search stocks & funds/ });
-    expect(button).toHaveAttribute('aria-keyshortcuts', 'Control+K');
+    expect(button).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K');
     expect(button).toHaveTextContent('Ctrl K');
     await user.click(button);
     expect(open).toHaveBeenCalledTimes(1);
@@ -86,7 +89,21 @@ describe('TopBar freshness pill', () => {
   it('normal: the NSE close date', async () => {
     await mount();
     expect(screen.getByRole('status')).toHaveTextContent('NSE close \u00b7 Wed 9 Dec');
-    expect(screen.getByRole('status')).toHaveAttribute('data-state', 'fresh');
+    expect(screen.getByRole('status')).toHaveAttribute('data-freshness', 'fresh');
+  });
+
+  it('is never stale in sample mode, however late the clock', async () => {
+    env.dataMode = 'sample';
+    vi.setSystemTime(new Date('2027-03-01T12:00:00Z'));
+    await mount();
+    expect(screen.getByRole('status')).toHaveTextContent('NSE close \u00b7 Wed 9 Dec');
+    expect(screen.getByRole('status')).toHaveAttribute('data-freshness', 'fresh');
+  });
+
+  it('is still stale against the real API on the same late date', async () => {
+    vi.setSystemTime(new Date('2027-03-01T12:00:00Z'));
+    await mount();
+    expect(screen.getByRole('status')).toHaveAttribute('data-freshness', 'stale');
   });
 
   it('stale: names the data date and says the update has not run, with a tooltip about holidays', async () => {
@@ -95,7 +112,7 @@ describe('TopBar freshness pill', () => {
     await mount();
     const pill = screen.getByRole('status');
     expect(pill).toHaveTextContent("Data from Wed 9 Dec \u00b7 update hasn't run");
-    expect(pill).toHaveAttribute('data-state', 'stale');
+    expect(pill).toHaveAttribute('data-freshness', 'stale');
 
     await user.hover(pill);
     const tip = await screen.findByRole('tooltip');
@@ -107,21 +124,21 @@ describe('TopBar freshness pill', () => {
     // 19:00 UTC on Thu 10 Dec is already Fri 11 Dec in India.
     vi.setSystemTime(new Date('2026-12-10T19:00:00Z'));
     await mount();
-    expect(screen.getByRole('status')).toHaveAttribute('data-state', 'stale');
+    expect(screen.getByRole('status')).toHaveAttribute('data-freshness', 'stale');
   });
 
   it('loading: a quiet placeholder', async () => {
     source.overview.mockReturnValue(new Promise(() => undefined));
     await mount();
     expect(screen.getByRole('status')).toHaveTextContent('Checking data date\u2026');
-    expect(screen.getByRole('status')).toHaveAttribute('data-state', 'loading');
+    expect(screen.getByRole('status')).toHaveAttribute('data-freshness', 'loading');
   });
 
   it('error: the date is unknown, never hidden', async () => {
     source.overview.mockRejectedValue(new UnavailableError());
     await mount();
     expect(screen.getByRole('status')).toHaveTextContent('Data date unknown');
-    expect(screen.getByRole('status')).toHaveAttribute('data-state', 'unknown');
+    expect(screen.getByRole('status')).toHaveAttribute('data-freshness', 'unknown');
   });
 
   it('a null as_of is also unknown', async () => {
@@ -141,13 +158,13 @@ describe('TopBar freshness pill', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     vi.setSystemTime(new Date('2026-12-10T18:00:00Z')); // Thu 23:30 IST
     await mount();
-    expect(screen.getByRole('status')).toHaveAttribute('data-state', 'fresh');
+    expect(screen.getByRole('status')).toHaveAttribute('data-freshness', 'fresh');
 
     await act(async () => {
       vi.setSystemTime(new Date('2026-12-10T18:45:00Z')); // Fri 00:15 IST
       await vi.advanceTimersByTimeAsync(60_000);
     });
-    expect(screen.getByRole('status')).toHaveAttribute('data-state', 'stale');
+    expect(screen.getByRole('status')).toHaveAttribute('data-freshness', 'stale');
   });
 });
 
@@ -166,6 +183,20 @@ describe('TopBar user menu', () => {
       expect(within(menu).getByRole('menuitem', { name })).toBeInTheDocument();
     }
     expect(within(menu).getByRole('menuitemcheckbox', { name: 'Show explanations' })).toBeInTheDocument();
+  });
+
+  it('opens from the keyboard, and Esc closes it with focus back on the trigger', async () => {
+    const user = userEvent.setup();
+    await mount();
+    const trigger = screen.getByRole('button', { name: /alex/ });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Open Data workspace' })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveFocus();
   });
 
   it('Open Data workspace and Account open the workspace in a new tab', async () => {
@@ -251,6 +282,40 @@ describe('TopBar user menu', () => {
       real.dispose();
     });
 
+    it('leaves after 2.5 seconds even if a save never finishes', async () => {
+      const user = userEvent.setup({ delay: null });
+      const real = createPrefsController(emptyStore);
+      const stuck: PrefsController = { ...real, flushAll: () => new Promise<void>(() => undefined) };
+      await mount(1500, { controller: stuck });
+      const menu = await open(user);
+
+      // Fake timers stall user-event's own waits, so the click is sent directly.
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2499);
+      });
+      expect(assign).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith(`${env.workspaceUrl}/account`);
+      real.dispose();
+    });
+
+    it('leaves when a save fails, with nothing left unhandled', async () => {
+      const user = userEvent.setup();
+      const real = createPrefsController(emptyStore);
+      const failing: PrefsController = { ...real, flushAll: () => Promise.reject(new Error('save failed')) };
+      await mount(1500, { controller: failing });
+      const menu = await open(user);
+      await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
+      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(`${env.workspaceUrl}/account`));
+      // An unhandled rejection would fail this run.
+      real.dispose();
+    });
+
     it('still leaves when there is no saved state to wait for', async () => {
       const user = userEvent.setup();
       await mount(1500, { controller: undefined });
@@ -262,6 +327,9 @@ describe('TopBar user menu', () => {
 });
 
 describe('TopBar on mobile', () => {
+  const FRESH = 'NSE close \u00b7 Wed 9 Dec';
+  const STALE = "Data from Wed 9 Dec \u00b7 update hasn't run";
+
   it('has the wordmark, an icon-only search, the short date and the user initial', async () => {
     const open = vi.fn();
     const user = userEvent.setup();
@@ -269,12 +337,12 @@ describe('TopBar on mobile', () => {
     expect(screen.getByRole('link', { name: 'FINAIMINE' })).toBeInTheDocument();
 
     const search = screen.getByRole('button', { name: 'Search' });
-    expect(search).toHaveAttribute('aria-keyshortcuts', 'Control+K');
+    expect(search).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K');
     expect(screen.queryByText('Ctrl K')).toBeNull();
     await user.click(search);
     expect(open).toHaveBeenCalledTimes(1);
 
-    expect(screen.getByRole('status')).toHaveTextContent(/^9 Dec$/);
+    expect(screen.getByRole('button', { name: FRESH })).toHaveTextContent(/^9 Dec$/);
 
     const menuButton = screen.getByRole('button', { name: 'User menu, alex' });
     expect(menuButton).toHaveTextContent(/^A$/);
@@ -282,18 +350,36 @@ describe('TopBar on mobile', () => {
     expect(screen.getByRole('menu')).toHaveTextContent('alex \u00b7 admin');
   });
 
-  it('keeps a stale date visible and explained, in short form', async () => {
+  it('marks a stale date in the text, not only in colour, and explains it on tap', async () => {
+    const user = userEvent.setup();
     vi.setSystemTime(new Date('2026-12-11T12:00:00Z'));
     await mount(390);
-    const pill = screen.getByRole('status');
-    expect(pill).toHaveAttribute('data-state', 'stale');
-    expect(pill).toHaveTextContent(/^9 Dec$/);
-    expect(pill).toHaveAccessibleName("Data from Wed 9 Dec \u00b7 update hasn't run");
+    const pill = screen.getByRole('button', { name: STALE });
+    expect(pill).toHaveAttribute('data-freshness', 'stale');
+    expect(pill).toHaveTextContent(/^! 9 Dec$/);
+    expect(pill).not.toHaveTextContent(/^9 Dec$/); // the fresh short text, which differs
+
+    await user.click(pill);
+    const popover = screen.getByRole('dialog');
+    expect(popover).toHaveTextContent(STALE);
+    expect(popover).toHaveTextContent(/NSE holidays/);
+    expect(popover).toHaveTextContent(/a day early/);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(pill).toHaveFocus();
   });
 
-  it('says the date is unknown in a few words', async () => {
+  it('a fresh date explains itself on tap too', async () => {
+    const user = userEvent.setup();
+    await mount(390);
+    await user.click(screen.getByRole('button', { name: FRESH }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('The latest trading session FinAiMine has data for is Wed 9 Dec 2026.');
+  });
+
+  it('says the date is unknown with a "?"', async () => {
     source.overview.mockResolvedValue({ as_of: null });
     await mount(390);
-    expect(screen.getByRole('status')).toHaveTextContent('Date unknown');
+    expect(screen.getByRole('button', { name: 'Data date unknown' })).toHaveTextContent(/^Date \?$/);
   });
 });

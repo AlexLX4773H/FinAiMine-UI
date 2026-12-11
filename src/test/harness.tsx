@@ -37,12 +37,17 @@ export function createTestClient(): QueryClient {
 /** Everything the shell's parts need around them: data, saved prefs, tooltips, the palette and a router. */
 export function Harness({ children, path = '/', client, controller = null, palette }: HarnessOptions & { children: ReactNode }) {
   const queries = client ?? createTestClient();
-  const inner = <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>;
+  // Inside the router, as in the app: the palette will navigate.
+  const withPalette = palette ? (
+    <PaletteContext.Provider value={palette}>{children}</PaletteContext.Provider>
+  ) : (
+    <PaletteProvider>{children}</PaletteProvider>
+  );
   return (
     <QueryClientProvider client={queries}>
       <PrefsContext.Provider value={controller}>
         <Tooltip.Provider delayDuration={0}>
-          {palette ? <PaletteContext.Provider value={palette}>{inner}</PaletteContext.Provider> : <PaletteProvider>{inner}</PaletteProvider>}
+          <MemoryRouter initialEntries={[path]}>{withPalette}</MemoryRouter>
         </Tooltip.Provider>
       </PrefsContext.Provider>
     </QueryClientProvider>

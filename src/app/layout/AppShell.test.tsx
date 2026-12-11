@@ -2,13 +2,13 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PaletteProvider } from '../palette/PaletteContext';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import type { PrefsStore } from '../../lib/prefs/store';
 import { PrefsContext } from '../../lib/prefs/usePref';
 import { createTestClient, renderApp, setWidth } from '../../test/harness';
+import { PaletteProvider } from '../palette/PaletteContext';
 import { AppShell } from './AppShell';
 import { useDockSlot } from './DockContext';
 
@@ -285,15 +285,15 @@ describe('AppShell', () => {
     const { unmount } = render(
       <QueryClientProvider client={createTestClient()}>
         <Tooltip.Provider>
-          <PaletteProvider>
-            <MemoryRouter>
+          <MemoryRouter>
+            <PaletteProvider>
               <Routes>
                 <Route element={<AppShell />}>
                   <Route index element={<h1>Markets page</h1>} />
                 </Route>
               </Routes>
-            </MemoryRouter>
-          </PaletteProvider>
+            </PaletteProvider>
+          </MemoryRouter>
         </Tooltip.Provider>
       </QueryClientProvider>,
     );

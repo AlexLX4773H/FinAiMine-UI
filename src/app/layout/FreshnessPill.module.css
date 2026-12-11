@@ -12,6 +12,7 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  background: none;
   transition:
     color var(--dur) var(--ease),
     border-color var(--dur) var(--ease);
@@ -25,21 +26,52 @@
   background: var(--gold);
 }
 
-.pill[data-state='stale'],
-.pill[data-state='unknown'] {
+.pill[data-freshness='stale'],
+.pill[data-freshness='unknown'] {
   color: var(--gold-deep);
   border-color: var(--gold-deep);
 }
 
-.pill[data-state='stale'] .dot,
-.pill[data-state='unknown'] .dot {
-  background: var(--gold-deep);
+/* A ring, not a dot: late or unknown differs from fine by shape as well as by colour. */
+.pill[data-freshness='stale'] .dot,
+.pill[data-freshness='unknown'] .dot {
+  background: none;
+  border: 2px solid var(--gold-deep);
 }
 
-.pill[data-state='loading'] {
+.pill[data-freshness='loading'] {
   color: var(--silver-dim);
 }
 
-.pill[data-state='loading'] .dot {
+.pill[data-freshness='loading'] .dot {
   background: var(--silver);
+}
+
+/* Mobile: the pill is a button, and its explanation opens in a popover. */
+button.pill {
+  height: 40px;
+  cursor: pointer;
+}
+
+.popover {
+  z-index: 50;
+  max-width: min(280px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  color: var(--platinum);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.popoverTitle,
+.popoverText {
+  margin: 0;
+}
+
+.popoverTitle {
+  margin-bottom: var(--space-1);
+  font-weight: 600;
 }
