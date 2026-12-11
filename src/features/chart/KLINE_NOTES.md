@@ -1,0 +1,129 @@
+# KLineChart notes (verified against the installed package)
+
+Installed: `klinecharts` **10.1.1** (`node_modules/klinecharts/package.json`; `version()` returns `"10.1.1"`).
+Types: `node_modules/klinecharts/dist/index.d.ts`. Every call below was run in a real browser against that build, except where marked "read from source".
+
+## Gate result: PASS
+
+| Gate feature | Result | Evidence |
+|---|---|---|
+| Indicator in the price pane | yes | `createIndicator({ name: 'MA', calcParams: [20], paneId: 'candle_pane' }, true)` returned an id; `getIndicators()` lists it with `paneId: 'candle_pane'` |
+| Indicator in its own pane | yes | `createIndicator({ name: 'RSI', calcParams: [14] })` with no `paneId` creates `indicator_pane_<id>` |
+| Custom indicator via `registerIndicator` | yes | `registerIndicator({ name, figures, calc })`; `calc(dataList)` gets every bar, **including extra fields** (`delivery_pct` read back as `{ v: 55 }`) |
+| Fibonacci overlay | yes | built-in `fibonacciLine` (`totalStep` 3, 2 points) |
+| Parallel-channel overlay | yes | built-in `parallelStraightLine` (`totalStep` 4, 3 points); `priceChannelLine` is a variant |
+| Overlay serialise and restore | yes | `getOverlays()` gives `{ name, points, extendData, styles, lock, visible, mode }`; `removeOverlay()` then `createOverlay({ name, points, ... })` recreates it with `currentStep: -1` (complete) |
+| Percentage y-axis | yes | built-in y-axis template `percentage`: `overrideYAxis({ name: 'percentage', paneId: 'candle_pane' })`; back with `name: 'normal'`. Base is the **close of the first visible bar** (read from source) |
+
+## Corrections to spec §9.1 and §9.2
+
+- Built-in indicators (`getSupportedIndicators()`): `AVP AO BIAS BOLL BRAR BBI CCI CR DMA DMI EMV EMA MTM MA MACD OBV PVT PSY ROC RSI SMA KDJ SAR TRIX VOL VR WR`.
+- **`SMA` is not a simple moving average.** It is a smoothed average (`calcParams` `[n, weight]`). The spec's "SMA (20)" is the built-in **`MA`** with `calcParams: [20]`.
+- Spec name to built-in name: Bollinger `BOLL` [20, 2]; EMA `EMA` [20]; Parabolic SAR `SAR` [2, 2, 20]; RSI `RSI` [14]; MACD `MACD` [12, 26, 9]; Stochastic/KDJ `KDJ` [9, 3, 3]; CCI `CCI` [20]; ROC `ROC` [12]; Volume `VOL`; OBV `OBV` [30].
+- Passing fewer `calcParams` than the default regenerates the figures (`RSI [14]` gives one line `rsi1`; `MA [20]` gives `ma1`). `SAR` draws circles, `VOL` is a bar figure with `series: 'volume'`.
+- **ATR is not built in.** Custom (`registerIndicator`), as the spec allows.
+- Built-in overlays (`getSupportedOverlays()`): `fibonacciLine horizontalRayLine horizontalSegment horizontalStraightLine parallelStraightLine priceChannelLine priceLine rayLine segment straightLine verticalRayLine verticalSegment verticalStraightLine simpleAnnotation simpleTag brush`.
+
+| §9.2 tool | `DrawingTool` | Overlay | Points |
+|---|---|---|---|
+| Trend line | `trend` | `segment` | 2 |
+| Ray | `ray` | `rayLine` | 2 |
+| Extended line | `extended` | `straightLine` | 2 |
+| Horizontal line | `hline` | `horizontalStraightLine` | 1 |
+| Horizontal ray | `hray` | `horizontalRayLine` | 1 |
+| Vertical line | `vline` | `verticalStraightLine` | 1 |
+| Parallel channel | `channel` | `parallelStraightLine` | 3 |
+| Fibonacci retracement | `fib` | `fibonacciLine` | 2 |
+| Rectangle | `rect` | **custom** (`registerOverlay`) | 2 |
+| Text note | `text` | **custom** (`registerOverlay`) | 1 |
+| Price range measure | `measure` | **custom** (`registerOverlay`) | 2 |
+
+Rectangle, text note and measure are "custom", not gate failures. Task 16 registers them. `createOverlay({ name })` with an unknown name returns `null` and logs a warning in development, so the adapter's `startDrawing` is a no-op for those three until Task 16.
+
+## Exact calls
+
+**Init and data (v10 has no `applyNewData`).**
+```ts
+import { init, dispose, registerIndicator, registerOverlay } from 'klinecharts';
+const chart = init(container, { timezone: 'UTC', styles });   // Nullable<Chart>
+chart.setSymbol({ ticker, pricePrecision: 2, volumePrecision: 0 });
+chart.setPeriod({ type: 'day' | 'week' | 'month', span: 1 });
+chart.setDataLoader({ getBars: ({ callback }) => callback(rows, false) });  // runs synchronously, type "init"
+chart.resetData();            // re-runs getBars; so does setSymbol, setPeriod and setDataLoader
+dispose(container);           // or dispose(chart)
+```
+Rows are `KLineData`: `{ timestamp, open, high, low, close, volume?, [key]: unknown }`. Extra keys survive in `chart.getDataList()` and reach `calc`. Dates are `yyyy-mm-dd` strings, so use `Date.UTC(y, m - 1, d)` for `timestamp` with `timezone: 'UTC'`; the axis then never shifts a day.
+The "Welcome to klinecharts" console line is logged only when `process.env.NODE_ENV === 'development'` (the esm file reads `process` directly, so a Vite build must define it: Vite does).
+
+**Styles.** `chart.setStyles(DeepPartial<Styles>)`, `chart.getStyles()`. Relevant paths: `candle.type` (`candle_solid | candle_stroke | candle_up_stroke | candle_down_stroke | ohlc | area`), `candle.bar`, `candle.priceMark.{show,high,low,last}`, `candle.tooltip.showRule`, `indicator.tooltip.showRule`, `grid`, `xAxis`/`yAxis` (`axisLine`, `tickLine`, `tickText`), `crosshair`, `overlay`, `separator`. Canvas cannot resolve `var(--x)`, so colours are read from tokens with `getComputedStyle` (see `theme.ts`).
+
+**Hollow up, filled down.** `candle.type: 'candle_up_stroke'` draws up bars (`close > open`) as outlines and the rest solid. Colours come from `candle.bar`: an object with `upColor/downColor/noChangeColor`, `upBorderColor/...`, `upWickColor/...`, or a callback `(neighbors) => { color, borderColor, wickColor }`. The callback also receives our extra fields (`current.gap`).
+
+**Indicators.**
+```ts
+chart.createIndicator({ name: 'MA', id, calcParams: [20], paneId: 'candle_pane' }, true); // price pane
+chart.createIndicator({ name: 'RSI', id, calcParams: [14] });                              // new pane
+chart.overrideIndicator({ id, calcParams: [30], visible: true, styles });                  // update
+chart.removeIndicator({ id });                                                             // remove
+chart.getIndicators({ id? paneId? name? });                                                // Indicator[]
+chart.setPaneOptions({ id: paneId, height });                                              // pane height
+```
+`calc` is async: `indicator.result` is filled a tick after `createIndicator`/`resetData`.
+
+**Custom indicator.**
+```ts
+registerIndicator({
+  name: 'FINAI_X', shortName: 'X', series: 'normal' | 'price', precision: 1,
+  figures: [{ key: 'v', title: 'X: ', type: 'bar' | 'line' | 'circle' }],
+  calc: (list) => list.map((k) => ({ v: k.delivery_pct ?? null })),   // extra bar fields are available
+});
+```
+Optional `draw({ ctx, bounding, xAxis, yAxis, chart, indicator })` for custom canvas drawing.
+
+**Overlays (drawings).**
+```ts
+chart.createOverlay({ name: 'fibonacciLine', id?, points?: [{ timestamp, value }], lock, visible, mode, extendData, styles,
+                      onDrawEnd, onPressedMoveEnd, onRemoved, onSelected, onDeselected });  // id | null
+chart.getOverlays({ id? name? paneId? groupId? });      // Overlay[]
+chart.overrideOverlay({ id, lock, visible, mode });      // mode: 'normal' | 'weak_magnet' | 'strong_magnet'
+chart.removeOverlay({ id? });                            // no filter removes all
+```
+Calling `createOverlay({ name })` with no `points` starts interactive drawing; with all `points` it creates the finished drawing.
+Serialise: `{ name, points, extendData, styles, lock, visible, mode }` from `getOverlays()`; functions on the overlay are not stored. Restore: `createOverlay(saved)`.
+
+**Percentage axis.** `chart.overrideYAxis({ name: 'percentage', paneId: 'candle_pane' })`; `{ name: 'normal', ... }` restores it. Price-pane indicator values are positioned in price units, so a compare line must be drawn rebased to the first visible bar's close (Task 17).
+
+**Events.**
+- Crosshair: `chart.subscribeAction('onCrosshairChange', cb)`; `cb` receives `{ x, y, paneId }` (no data index; `chart.convertFromPixel([{ x }], { paneId })` gives `dataIndex`). It fires only while the pointer is over a pane; **there is no "left the chart" call**, so listen to `mouseleave` on `chart.getDom()`. `executeAction('onCrosshairChange', ...)` only runs listeners and does not move the crosshair.
+- Visible range: `subscribeAction('onVisibleRangeChange', cb)` gives `{ from, to, realFrom, realTo }` (data indexes), fired on every scroll tick, so the adapter debounces. `chart.getVisibleRange()` reads it directly. `to` is exclusive.
+- Unsubscribe: `unsubscribeAction(type, cb)`.
+
+**Programmatic crosshair (keyboard).** The public `Chart` has no `setCrosshair`. The event handler listens on the chart container, which is `chart.getDom()`, with coordinates relative to it. Dispatching `new MouseEvent('mouseenter', { clientX, clientY })` then `new MouseEvent('mousemove', { clientX, clientY })` on `chart.getDom()` moves the crosshair and fires `onCrosshairChange` (verified). The x pixel for a bar is `chart.convertToPixel({ dataIndex }, { paneId: 'candle_pane' }).x`.
+
+**Zoom and scroll.** `zoomAtCoordinate(scale, coordinate?, animationMs?)` (scale 1.2 changed `bar` space 10 to 12), `zoomAtDataIndex`, `scrollByDistance(px, ms?)`, `scrollToRealTime(ms?)`, `scrollToDataIndex(i, ms?)`, `setBarSpace(px)` (limits 1 to 50), `setOffsetRightDistance(px)`, `getBarSpace()`. Built-in hotkeys only use `Shift+Arrow` (scroll) and `Shift+=` (zoom), so plain arrows, `+` and `-` are ours.
+`chart.getDom()` is the chart container; the library sets its `tabIndex` to 1, so the adapter resets it to -1 and the React wrapper owns the single tab stop.
+
+## Nulls (the documented workaround)
+
+`KLineData` wants numbers. A `null` close cannot be passed, and `NaN` would poison the y-range (`Math.min/max`). Line/area (`candle.type: 'area'`) skips non-numbers but **joins the neighbours**, which is interpolation. So:
+
+1. A bar with a null close (or any null O/H/L) is loaded **flat-filled** with the previous valid close (the next valid close if it leads) and flagged `gap: true`, so the y-range stays sane.
+2. The `candle.bar` callback returns `transparent` colours for `gap` bars, so candles show a blank slot.
+3. Line and area types are drawn by our own price-pane indicator `FINAI_CLOSE`, whose `calc` returns `null` for gap bars. Indicator lines only connect two adjacent valid values (read from source, and seen on screen: two missing sessions leave a break in the line and in the area fill), so a null is a real break. The built-in `area` type is not used.
+4. The crosshair readout is built from our own `Bar` data, never from the flat-filled values.
+5. If the last bar is a gap, the chip's date line is left blank (the price line still shows the held close; the library has no per-bar switch for it).
+
+Consequence for Task 15: built-in indicators (`MA`, `RSI`, ...) read `close` from the flat-filled bar, so across a gap they use the carried value. Custom indicators should check `gap`.
+
+## Last-price label
+
+The label is the library's axis chip (`candle.priceMark.last.text`), whose width follows the y-axis. It can show one text line plus stacked `extendTexts` lines, filled by `setFormatter({ formatExtendText })`. So the chip reads the price on top and `9 Dec` below. A single-line `₹1,285.13 · 9 Dec` does not fit in the axis. `theme.ts` exports `lastPriceLabel(price, date)` for the same text elsewhere (live region, legend).
+
+## Other things the screen showed
+
+- Library defaults that are not on our palette and had to be restyled: overlay text labels (the Fibonacci levels) are blue boxes (`styles.overlay.text`), indicator lines are black unless `indicator.lines` or the indicator's own `styles.lines` carries a colour, and indicator `precision` is 4 (RSI axis read `64.0000`), so the adapter passes `precision: 2`.
+- An indicator's own `styles.lines` array replaces the chart-level one, so a per-indicator style must carry a colour for every line.
+- Candle outlines are crisp only on whole-pixel bar spaces, so the adapter floors the fitted `setBarSpace`. Limits: 1 to 50 by default; the adapter lowers the minimum to 0.4 so five years of daily bars can fit.
+- Hidden candles (line and area types) still count toward the y-range, so the scale is a little looser than the line.
+- Built-in tooltips (`candle.tooltip.showRule`, `indicator.tooltip.showRule`) are turned off: they print the flat-filled values of a gap bar. The workspace's HTML legend replaces them.
+- Compare lines (`setCompare`) only switch the axis for now. Rebasing each series to the first visible bar needs the visible range, so it is a `draw` callback in the compare task.

@@ -1,0 +1,72 @@
+/* One row where there is room; it wraps below that. The icon buttons stay together at the far end. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-3);
+  background: none;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-btn);
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.trigger:hover,
+.trigger[data-state='open'] {
+  background: var(--surface-2);
+}
+
+.end {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-btn);
+  color: var(--silver);
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+
+.icon:hover:not([aria-disabled='true']) {
+  color: var(--platinum);
+  background: var(--surface-2);
+}
+
+/* Fullscreen on is a selection, so it takes gold. */
+.icon[aria-pressed='true'] {
+  color: var(--gold-bright);
+  border-color: var(--gold);
+  background: var(--surface-2);
+}
+
+.icon[aria-disabled='true'] {
+  color: var(--silver-dim);
+  cursor: not-allowed;
+}

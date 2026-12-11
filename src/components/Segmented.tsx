@@ -5,6 +5,10 @@ export interface SegmentedOption<V extends string> {
   value: V;
   label: string;
   disabled?: boolean;
+  /** Spoken name when the visible label is too short to say what it is (e.g. "W" for "Weekly"). */
+  name?: string;
+  /** A hover hint, and a description for assistive technology: why an option is off, say. */
+  hint?: string;
 }
 
 interface SegmentedProps<V extends string> {
@@ -30,7 +34,14 @@ export function Segmented<V extends string>({ label, value, onValueChange, optio
       }}
     >
       {options.map((o) => (
-        <ToggleGroup.Item key={o.value} className={styles.item} value={o.value} disabled={o.disabled}>
+        <ToggleGroup.Item
+          key={o.value}
+          className={styles.item}
+          value={o.value}
+          disabled={o.disabled}
+          aria-label={o.name}
+          title={o.hint}
+        >
           {o.label}
         </ToggleGroup.Item>
       ))}

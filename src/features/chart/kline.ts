@@ -1,0 +1,524 @@
+// The KLineChart adapter: the only module that imports the library. See KLINE_NOTES.md for why each call is what it is.
+import {
+  dispose,
+  init,
+  registerIndicator,
+  type Chart,
+  type Crosshair,
+  type KLineData,
+  type Overlay,
+  type OverlayCreate,
+} from 'klinecharts';
+import type { ChartType, IndicatorConfig } from '../../lib/prefs/schema';
+import { sessionDate, shares, shortDate } from '../../lib/format';
+import type { Bar } from './bars';
+import type { ChartEngine, CompareSeries, CrosshairPoint, DrawingTool, VisibleRange } from './engine';
+import { candleColors, chartColors, chartStyles, hiddenCandle, type ChartColors } from './theme';
+
+const PRICE_PANE = 'candle_pane';
+const TICKER = 'FINAI';
+const CLOSE_INDICATOR = 'FINAI_CLOSE';
+const CLOSE_ID = 'finai_close_line';
+
+/** A bar that has no number to draw is held at the last real close (so the price scale stays sane) and flagged `gap`. */
+interface Row extends KLineData {
+  gap: boolean;
+  /** The close as the warehouse has it: `null` where it has none. Line and area read this, never the held value. */
+  closeValue: number | null;
+  delivery_pct: number | null;
+}
+
+/** How long, in milliseconds, the visible range must stay put before it is reported. */
+const SETTLE_MS = 150;
+const MIN_BAR_SPACE = 0.4;
+const MAX_FIT_BAR_SPACE = 48;
+const RIGHT_OFFSET_PX = 8;
+const ZOOM_BASE = 1.1;
+const AREA_ALPHA = 0.14;
+const INDICATOR_PRECISION = 2;
+
+/** The built-in indicators, by the names the saved layout uses. The FinAiMine and formula ones belong to the indicator task. */
+export const BUILT_IN_INDICATORS: Readonly<Record<string, string>> = {
+  sma: 'MA',
+  ema: 'EMA',
+  bollinger: 'BOLL',
+  sar: 'SAR',
+  rsi: 'RSI',
+  macd: 'MACD',
+  kdj: 'KDJ',
+  cci: 'CCI',
+  roc: 'ROC',
+  volume: 'VOL',
+  obv: 'OBV',
+};
+
+/** `null` is a tool the library has no overlay for: registered by the drawing task. */
+const OVERLAY_FOR_TOOL: Readonly<Record<DrawingTool, string | null>> = {
+  trend: 'segment',
+  ray: 'rayLine',
+  extended: 'straightLine',
+  hline: 'horizontalStraightLine',
+  hray: 'horizontalRayLine',
+  vline: 'verticalStraightLine',
+  channel: 'parallelStraightLine',
+  fib: 'fibonacciLine',
+  rect: null,
+  text: null,
+  measure: null,
+};
+const DRAWING_NAMES: ReadonlySet<string> = new Set(Object.values(OVERLAY_FOR_TOOL).filter((n): n is string => n !== null));
+
+interface SavedDrawing {
+  name: string;
+  points: { timestamp: number; value: number }[];
+  styles?: unknown;
+  extendData?: unknown;
+}
+
+function isSavedDrawing(value: unknown): value is SavedDrawing {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.name === 'string' &&
+    DRAWING_NAMES.has(v.name) &&
+    Array.isArray(v.points) &&
+    v.points.length > 0 &&
+    v.points.every((p) => {
+      const point = p as Record<string, unknown> | null;
+      return point !== null && typeof point === 'object' && Number.isFinite(point.timestamp) && Number.isFinite(point.value);
+    })
+  );
+}
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** `yyyy-mm-dd` to a UTC midnight: the chart runs in UTC, so a date can never slide to its neighbour. */
+function toTimestamp(date: string): number {
+  const m = ISO_DATE.exec(date);
+  if (!m) throw new Error(`Not a yyyy-mm-dd date: ${date}`);
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function toIso(timestamp: number): string {
+  return new Date(timestamp).toISOString().slice(0, 10);
+}
+
+const GROUPED = /^([−-]?)(\d+)(\.\d+)?(.*)$/;
+const indian = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+
+/** Indian digit grouping for the axis text the library has already rounded, e.g. `1285.13` to `1,285.13`. */
+function groupIndian(value: string | number): string {
+  const text = String(value);
+  const m = GROUPED.exec(text);
+  if (!m) return text;
+  const [, sign, whole, fraction = '', rest] = m;
+  return `${sign === '' ? '' : '−'}${indian.format(Number(whole))}${fraction}${rest}`;
+}
+
+function buildRows(bars: readonly Bar[]): Row[] {
+  const firstClose = bars.find((b) => b.open !== null && b.high !== null && b.low !== null && b.close !== null)?.close;
+  if (firstClose === undefined || firstClose === null) return [];
+  let held = firstClose;
+  return bars.map((b) => {
+    const drawable = b.open !== null && b.high !== null && b.low !== null && b.close !== null;
+    if (drawable) held = b.close as number;
+    return {
+      timestamp: toTimestamp(b.date),
+      open: drawable ? (b.open as number) : held,
+      high: drawable ? (b.high as number) : held,
+      low: drawable ? (b.low as number) : held,
+      close: held,
+      volume: b.volume ?? 0,
+      gap: !drawable,
+      closeValue: b.close,
+      delivery_pct: b.delivery_pct,
+    };
+  });
+}
+
+/** An indicator's lines: the chosen colour for the first, the series palette for the rest, at the chosen width. */
+function indicatorStyles(cfg: IndicatorConfig, colors: ChartColors) {
+  return {
+    lines: colors.series.map((palette, i) => ({ color: i === 0 && cfg.color ? cfg.color : palette, size: cfg.width })),
+  };
+}
+
+let registered = false;
+
+/** The close as a price-pane line: it breaks where a bar has no close, which the library's own line/area type does not. */
+function registerCloseLine() {
+  if (registered) return;
+  registered = true;
+  registerIndicator<{ close: number | null }, number, { area: boolean; color: string } | null>({
+    name: CLOSE_INDICATOR,
+    shortName: 'Close',
+    series: 'price',
+    precision: 2,
+    figures: [{ key: 'close', title: 'Close: ', type: 'line' }],
+    calc: (list) => list.map((k) => ({ close: (k as Row).closeValue ?? null })),
+    draw: ({ ctx, chart, indicator, bounding, xAxis, yAxis }) => {
+      const options = indicator.extendData;
+      if (!options?.area) return false;
+      const { from, to } = chart.getVisibleRange();
+      ctx.save();
+      ctx.globalAlpha = AREA_ALPHA;
+      ctx.fillStyle = options.color;
+      let run: { x: number; y: number }[] = [];
+      const flush = () => {
+        if (run.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(run[0].x, bounding.height);
+          run.forEach((p) => ctx.lineTo(p.x, p.y));
+          ctx.lineTo(run[run.length - 1].x, bounding.height);
+          ctx.closePath();
+          ctx.fill();
+        }
+        run = [];
+      };
+      for (let i = Math.max(from, 0); i < to; i += 1) {
+        const close = indicator.result[i]?.close;
+        if (close === null || close === undefined) flush();
+        else run.push({ x: xAxis.convertToPixel(i), y: yAxis.convertToPixel(close) });
+      }
+      flush();
+      ctx.restore();
+      return false;
+    },
+  });
+}
+
+export function createKlineEngine(container: HTMLElement): ChartEngine {
+  registerCloseLine();
+  const colors: ChartColors = chartColors();
+
+  let rows: Row[] = [];
+  let bars: Bar[] = [];
+  let destroyed = false;
+  let crossIndex: number | null = null;
+  let crossY: number | null = null;
+  let locked = false;
+  let visible = true;
+  let magnet = false;
+  let selectedDrawing: string | null = null;
+  let restoring = false;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const crosshairListeners = new Set<(p: CrosshairPoint | null) => void>();
+  const drawingListeners = new Set<() => void>();
+  const rangeListeners = new Set<(r: VisibleRange) => void>();
+
+  const chart: Chart | null = init(container, {
+    timezone: 'UTC',
+    styles: chartStyles(),
+    layout: { barSpaceLimit: { min: MIN_BAR_SPACE, max: 50 } },
+    thousandsSeparator: { sign: ',', format: groupIndian },
+    formatter: {
+      formatDate: ({ timestamp, type, template }) => {
+        const iso = toIso(timestamp);
+        if (type !== 'xAxis') return sessionDate(iso);
+        if (template === 'YYYY') return iso.slice(0, 4);
+        if (template === 'YYYY-MM') return `${shortDate(iso).split(' ')[1]} ${iso.slice(0, 4)}`;
+        return shortDate(iso);
+      },
+      formatBigNumber: (value) => shares(Number(value)),
+      // Line 0 under the price on the axis chip: the session the last close belongs to. A gap bar has no close to date.
+      formatExtendText: ({ type, data }) =>
+        type === 'last_price' && (data as Row).gap !== true ? shortDate(toIso(data.timestamp)) : '',
+    },
+  });
+  if (chart === null) throw new Error('The chart could not be created in this element');
+  // The wrapper owns the one tab stop; the library's own container is only a pointer target.
+  const dom = chart.getDom();
+  if (dom) dom.tabIndex = -1;
+
+  chart.setDataLoader({ getBars: ({ callback }) => callback(rows, false) });
+  chart.setSymbol({ ticker: TICKER, pricePrecision: 2, volumePrecision: 0 });
+  chart.setPeriod({ type: 'day', span: 1 });
+  chart.setOffsetRightDistance(RIGHT_OFFSET_PX);
+  chart.createIndicator(
+    { name: CLOSE_INDICATOR, id: CLOSE_ID, paneId: PRICE_PANE, visible: false, extendData: { area: false, color: colors.gold } },
+    true,
+  );
+  chart.overrideIndicator({ name: CLOSE_INDICATOR, id: CLOSE_ID, styles: { lines: [{ color: colors.gold, size: 2 }] } });
+
+  const emitCrosshair = (index: number | null) => {
+    crossIndex = index;
+    const bar = index === null ? undefined : bars[index];
+    const point: CrosshairPoint | null = bar
+      ? {
+          date: bar.date,
+          values: {
+            open: bar.open,
+            high: bar.high,
+            low: bar.low,
+            close: bar.close,
+            volume: bar.volume,
+            delivery_pct: bar.delivery_pct,
+          },
+        }
+      : null;
+    crosshairListeners.forEach((cb) => cb(point));
+  };
+
+  const onCrosshairChange = (data?: unknown) => {
+    const c = data as Crosshair | undefined;
+    if (!c || typeof c.x !== 'number') return;
+    crossY = c.y ?? crossY;
+    const at = chart.convertFromPixel([{ x: c.x }], { paneId: c.paneId ?? PRICE_PANE });
+    const index = (Array.isArray(at) ? at[0] : at)?.dataIndex;
+    if (typeof index !== 'number' || rows.length === 0) return;
+    emitCrosshair(Math.min(Math.max(Math.round(index), 0), rows.length - 1));
+  };
+  chart.subscribeAction('onCrosshairChange', onCrosshairChange);
+
+  const onPointerLeave = () => emitCrosshair(null);
+  dom?.addEventListener('mouseleave', onPointerLeave);
+
+  const reportRange = () => {
+    settleTimer = null;
+    if (destroyed || rows.length === 0) return;
+    const { from, to } = chart.getVisibleRange();
+    const first = rows[Math.min(Math.max(from, 0), rows.length - 1)];
+    const last = rows[Math.min(Math.max(to - 1, 0), rows.length - 1)];
+    const range: VisibleRange = { from: toIso(first.timestamp), to: toIso(last.timestamp) };
+    rangeListeners.forEach((cb) => cb(range));
+  };
+  const scheduleRange = () => {
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = setTimeout(reportRange, SETTLE_MS);
+  };
+  chart.subscribeAction('onVisibleRangeChange', scheduleRange);
+
+  const notifyDrawings = () => {
+    if (!restoring) drawingListeners.forEach((cb) => cb());
+  };
+
+  const overlayOptions = (): Partial<OverlayCreate> => ({
+    lock: locked,
+    visible,
+    mode: magnet ? 'weak_magnet' : 'normal',
+    onDrawEnd: notifyDrawings,
+    onPressedMoveEnd: notifyDrawings,
+    onRemoved: ({ overlay }) => {
+      if (selectedDrawing === overlay.id) selectedDrawing = null;
+      notifyDrawings();
+    },
+    onSelected: ({ overlay }) => {
+      selectedDrawing = overlay.id;
+    },
+    onDeselected: ({ overlay }) => {
+      if (selectedDrawing === overlay.id) selectedDrawing = null;
+    },
+  });
+
+  const drawings = (): Overlay[] => chart.getOverlays().filter((o) => DRAWING_NAMES.has(o.name));
+
+  const fit = () => {
+    const size = chart.getSize(PRICE_PANE, 'main');
+    if (!size || rows.length === 0) return;
+    const space = Math.min(MAX_FIT_BAR_SPACE, Math.max(MIN_BAR_SPACE, (size.width - RIGHT_OFFSET_PX) / (rows.length + 1)));
+    // A whole number of pixels keeps one-pixel candle outlines on the pixel grid, where they stay crisp.
+    chart.setBarSpace(space >= 2 ? Math.floor(space) : space);
+    chart.scrollToRealTime(0);
+  };
+
+  const pointerAt = (index: number) => {
+    const root = chart.getDom();
+    const size = chart.getSize(PRICE_PANE, 'main');
+    const px = chart.convertToPixel({ dataIndex: index }, { paneId: PRICE_PANE }) as { x?: number };
+    if (!root || !size || typeof px.x !== 'number') return;
+    const box = root.getBoundingClientRect();
+    const y = crossY ?? size.height / 2;
+    const init = { clientX: box.left + px.x, clientY: box.top + y, bubbles: false };
+    // The library moves its crosshair only from pointer events on its container, and offers no call for it.
+    root.dispatchEvent(new MouseEvent('mouseenter', init));
+    root.dispatchEvent(new MouseEvent('mousemove', init));
+  };
+
+  return {
+    setBars(next) {
+      bars = next.slice();
+      rows = buildRows(next);
+      if (rows.length === 0) bars = [];
+      crossIndex = null;
+      chart.resetData();
+      fit();
+      scheduleRange();
+    },
+
+    setType(type: ChartType) {
+      switch (type) {
+        case 'candles':
+          chart.setStyles({ candle: { bar: candleColors(colors) } });
+          chart.overrideIndicator({ name: CLOSE_INDICATOR, id: CLOSE_ID, visible: false });
+          break;
+        case 'line':
+        case 'area':
+          chart.setStyles({ candle: { bar: hiddenCandle } });
+          chart.overrideIndicator({
+            name: CLOSE_INDICATOR,
+            id: CLOSE_ID,
+            visible: true,
+            extendData: { area: type === 'area', color: colors.gold },
+          });
+          break;
+        default: {
+          const unreachable: never = type;
+          throw new Error(`Unknown chart type: ${String(unreachable)}`);
+        }
+      }
+    },
+
+    addIndicator(cfg: IndicatorConfig) {
+      const name = BUILT_IN_INDICATORS[cfg.kind];
+      if (!name) return;
+      chart.createIndicator(
+        {
+          name,
+          id: cfg.id,
+          calcParams: cfg.params.length > 0 ? cfg.params : undefined,
+          visible: cfg.visible,
+          precision: INDICATOR_PRECISION,
+          styles: indicatorStyles(cfg, colors),
+          ...(cfg.pane === 'price' ? { paneId: PRICE_PANE } : {}),
+        },
+        cfg.pane === 'price',
+      );
+    },
+
+    updateIndicator(cfg: IndicatorConfig) {
+      const name = BUILT_IN_INDICATORS[cfg.kind];
+      if (!name) return;
+      chart.overrideIndicator({
+        name,
+        id: cfg.id,
+        calcParams: cfg.params.length > 0 ? cfg.params : undefined,
+        visible: cfg.visible,
+        styles: indicatorStyles(cfg, colors),
+      });
+    },
+
+    removeIndicator(id) {
+      chart.removeIndicator({ id });
+    },
+
+    setCompare(series: CompareSeries[]) {
+      // The lines themselves (rebased to the first visible bar) arrive with the compare task; the axis is the library's.
+      chart.overrideYAxis({ name: series.length > 0 ? 'percentage' : 'normal', paneId: PRICE_PANE });
+    },
+
+    startDrawing(tool) {
+      const name = OVERLAY_FOR_TOOL[tool];
+      if (name === null) return;
+      chart.createOverlay({ name, ...overlayOptions() });
+    },
+
+    getDrawings() {
+      return drawings()
+        .filter((o) => o.currentStep === -1)
+        .map(
+          (o): SavedDrawing => ({
+            name: o.name,
+            points: o.points.map((p) => ({ timestamp: p.timestamp as number, value: p.value as number })),
+            styles: o.styles ?? undefined,
+            extendData: o.extendData ?? undefined,
+          }),
+        );
+    },
+
+    setDrawings(saved) {
+      restoring = true;
+      try {
+        chart.removeOverlay();
+        saved.filter(isSavedDrawing).forEach((d) => {
+          chart.createOverlay({
+            name: d.name,
+            points: d.points,
+            ...(d.styles ? { styles: d.styles as OverlayCreate['styles'] } : {}),
+            ...(d.extendData !== undefined ? { extendData: d.extendData } : {}),
+            ...overlayOptions(),
+          });
+        });
+      } finally {
+        restoring = false;
+      }
+    },
+
+    removeSelectedDrawing() {
+      if (selectedDrawing !== null) chart.removeOverlay({ id: selectedDrawing });
+    },
+
+    clearDrawings() {
+      chart.removeOverlay();
+    },
+
+    setDrawingsLocked(b) {
+      locked = b;
+      chart.overrideOverlay({ lock: b });
+    },
+
+    setDrawingsVisible(b) {
+      visible = b;
+      chart.overrideOverlay({ visible: b });
+    },
+
+    setMagnet(b) {
+      magnet = b;
+      chart.overrideOverlay({ mode: b ? 'weak_magnet' : 'normal' });
+    },
+
+    onCrosshair(cb) {
+      crosshairListeners.add(cb);
+      return () => crosshairListeners.delete(cb);
+    },
+
+    onDrawingsChange(cb) {
+      drawingListeners.add(cb);
+      return () => drawingListeners.delete(cb);
+    },
+
+    onVisibleRange(cb) {
+      rangeListeners.add(cb);
+      return () => rangeListeners.delete(cb);
+    },
+
+    moveCrosshair(delta) {
+      if (rows.length === 0) return;
+      const { from, to } = chart.getVisibleRange();
+      const start = crossIndex ?? Math.min(to - 1, rows.length - 1);
+      const next = Math.min(Math.max(start + delta, 0), rows.length - 1);
+      const space = chart.getBarSpace().bar;
+      // Bring a bar that is off screen into view first, so the crosshair lands on something visible.
+      if (next >= to) chart.scrollByDistance(-(next - (to - 1)) * space, 0);
+      else if (next < from) chart.scrollByDistance((from - next) * space, 0);
+      pointerAt(next);
+      // The library reports the move through its own crosshair event; this covers a bar at the very edge it clips.
+      if (crossIndex !== next) emitCrosshair(next);
+    },
+
+    zoom(step) {
+      chart.zoomAtCoordinate(ZOOM_BASE ** step, undefined, 0);
+    },
+
+    scrollToEnd() {
+      chart.scrollToRealTime(0);
+    },
+
+    resize() {
+      chart.resize();
+    },
+
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      if (settleTimer !== null) clearTimeout(settleTimer);
+      dom?.removeEventListener('mouseleave', onPointerLeave);
+      chart.unsubscribeAction('onCrosshairChange', onCrosshairChange);
+      chart.unsubscribeAction('onVisibleRangeChange', scheduleRange);
+      crosshairListeners.clear();
+      drawingListeners.clear();
+      rangeListeners.clear();
+      dispose(container);
+    },
+  };
+}
