@@ -7,6 +7,12 @@ export type Updater<K extends StateKey> = (prev: StateValue<K>) => StateValue<K>
 export interface PrefSnapshot<K extends StateKey> {
   value: StateValue<K>;
   status: PrefStatus;
+  /**
+   * The first read failed, so `value` is the defaults and not what is saved. Unlike `status` "error", which a failed save
+   * also gives (over a value that was read), this is only ever the read: a page that must not write over what it could
+   * not see checks this. It clears when a read works, or when a save lands on the stored value.
+   */
+  readFailed: boolean;
 }
 
 export const DEBOUNCE_MS = 500;
@@ -83,7 +89,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number): P
         version: 0,
         pending: [],
         current: initial,
-        snapshot: { value: initial, status: 'loading' },
+        snapshot: { value: initial, status: 'loading', readFailed: false },
         listeners: new Set(),
         timer: null,
         started: false,
@@ -100,8 +106,9 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number): P
 
   /** Publishes the new state, but only if the value or the status really changed. */
   function emit(entry: Entry, status: PrefStatus): void {
-    if (entry.snapshot.status === status && Object.is(entry.snapshot.value, entry.current)) return;
-    entry.snapshot = { value: entry.current as StateValue<StateKey>, status };
+    const { snapshot } = entry;
+    if (snapshot.status === status && snapshot.readFailed === entry.readFailed && Object.is(snapshot.value, entry.current)) return;
+    entry.snapshot = { value: entry.current as StateValue<StateKey>, status, readFailed: entry.readFailed };
     entry.listeners.forEach((listener) => listener());
   }
 

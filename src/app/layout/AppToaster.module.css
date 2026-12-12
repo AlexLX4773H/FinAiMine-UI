@@ -1,9 +1,19 @@
-.toaster {
+/*
+ * Specificity is counted with attributes as classes: sonner's dark close-button rule has four attributes (0,4,0) and the
+ * later stylesheet wins a tie, so a close-button rule here needs more than four.
+ *
+ * sonner's own stylesheet is injected after this one and sets its colours on `[data-sonner-toaster][data-sonner-theme='dark']`
+ * (two attributes) and on the toast and its close button with attribute selectors too. A bare class would lose to every one
+ * of them, so each rule below repeats the attributes sonner puts on its elements: that is what lets the tokens win.
+ */
+.toaster[data-sonner-toaster][data-sonner-theme] {
   --toast-edge: var(--space-4);
   --toast-bottom: var(--space-4);
-  /* sonner reads these three for the toast's colours. */
+  /* sonner reads these for the toast's colours and its corners. */
   --normal-bg: var(--surface-2);
+  --normal-bg-hover: var(--border);
   --normal-border: var(--border);
+  --normal-border-hover: var(--border-control);
   --normal-text: var(--platinum);
   --border-radius: var(--radius-panel);
   font-family: inherit;
@@ -11,33 +21,40 @@
 
 /* Below 960px the bottom bar (56px, and the device's safe area) is on screen: the toast sits above it. */
 @media (max-width: 959px) {
-  .toaster {
+  .toaster[data-sonner-toaster][data-sonner-theme] {
     --toast-bottom: calc(56px + env(safe-area-inset-bottom) + var(--space-4));
   }
 }
 
-.toast {
+.toaster .toast[data-sonner-toast][data-styled] {
   font-family: inherit;
   font-size: var(--t-base);
   line-height: var(--t-base-lh);
   box-shadow: var(--shadow-overlay);
 }
 
-.close {
+.toaster[data-sonner-toaster] .toast[data-sonner-toast] .close[data-close-button] {
   background: var(--surface-2);
   border-color: var(--border-control);
   color: var(--platinum);
 }
 
-.close:focus-visible {
+.toaster[data-sonner-toaster] .toast[data-sonner-toast] .close[data-close-button]:hover {
+  background: var(--border);
+  border-color: var(--border-control);
+}
+
+.toaster[data-sonner-toaster] .toast[data-sonner-toast] .close[data-close-button]:focus-visible {
   outline: 2px solid var(--gold-bright);
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 /* Nothing animates under reduced motion: the toast is there, then gone. */
 @media (prefers-reduced-motion: reduce) {
-  .toast,
-  .close {
+  .toaster[data-sonner-toaster],
+  .toaster .toast[data-sonner-toast],
+  .toaster[data-sonner-toaster] .toast[data-sonner-toast] .close[data-close-button] {
     transition: none !important;
     animation: none !important;
   }

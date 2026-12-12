@@ -13,9 +13,20 @@ import {
 } from '../../lib/prefs/schema';
 import { catalogEntry, isFormulaKind } from './indicators/catalog';
 
-const TYPES: readonly ChartType[] = ['candles', 'line', 'area'];
-const RANGES: readonly RangeKey[] = ['1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y', 'All'];
-const INTERVALS: readonly Interval[] = ['D', 'W', 'M'];
+// Each list is made from a record that must name every member of the schema's union and nothing else, so a member added
+// to (or taken from) a union fails the compiler here until what is accepted is decided.
+const TYPES = Object.keys({ candles: true, line: true, area: true } satisfies Record<ChartType, true>) as ChartType[];
+const RANGES = Object.keys({
+  '1M': true,
+  '3M': true,
+  '6M': true,
+  YTD: true,
+  '1Y': true,
+  '3Y': true,
+  '5Y': true,
+  All: true,
+} satisfies Record<RangeKey, true>) as RangeKey[];
+const INTERVALS = Object.keys({ D: true, W: true, M: true } satisfies Record<Interval, true>) as Interval[];
 
 const BUILT_IN = DEFAULTS.layouts.default;
 

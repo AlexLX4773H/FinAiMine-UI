@@ -282,6 +282,65 @@ describe('usePref', () => {
     expect(result.current[2]).toBe('ready');
   });
 
+  describe('readFailed', () => {
+    it('is true while the first read has failed, and false again once a read works', async () => {
+      const server = createFakeStateServer();
+      server.seed('watchlist', watch('X'), 4);
+      server.respondWith((r) => (r.method === 'GET' ? new Response('{}', { status: 503 }) : undefined));
+      const { wrapper } = setup(server);
+      const first = renderHook(() => usePref('watchlist'), { wrapper });
+      await settle();
+      expect(first.result.current[2]).toBe('error');
+      expect(first.result.current[3]).toBe(true);
+
+      // Opening the page again reads again.
+      server.respondWith(null);
+      const second = renderHook(() => usePref('watchlist'), { wrapper });
+      await settle();
+      expect(second.result.current[2]).toBe('ready');
+      expect(second.result.current[3]).toBe(false);
+      expect(first.result.current[3]).toBe(false);
+      expect(first.result.current[0]).toEqual(watch('X'));
+    });
+
+    it('is false when a read worked and a later save failed: that error is about the save', async () => {
+      const server = createFakeStateServer();
+      server.seed('watchlist', watch('X'), 1);
+      const { wrapper } = setup(server);
+      const { result } = renderHook(() => usePref('watchlist'), { wrapper });
+      await settle();
+      expect(result.current[3]).toBe(false);
+
+      server.respondWith((r) => (r.method === 'PUT' ? new Response('{}', { status: 503 }) : undefined));
+      act(() => result.current[1](add('A')));
+      await settle(500);
+      expect(result.current[2]).toBe('error');
+      expect(result.current[3]).toBe(false);
+    });
+
+    it('is false once a save lands on the stored value after a read that failed', async () => {
+      const server = createFakeStateServer();
+      server.seed('watchlist', watch('X'), 4);
+      server.respondWith((r) => (r.method === 'GET' ? new Response('{}', { status: 503 }) : undefined));
+      const { wrapper } = setup(server);
+      const { result } = renderHook(() => usePref('watchlist'), { wrapper });
+      await settle();
+      expect(result.current[3]).toBe(true);
+
+      server.respondWith(null);
+      act(() => result.current[1](add('A')));
+      await settle(500);
+      expect(result.current[2]).toBe('ready');
+      expect(result.current[3]).toBe(false);
+    });
+
+    it('is false when there is nothing to read from: no user yet, or loading', () => {
+      const { result } = renderHook(() => usePref('watchlist'));
+      expect(result.current[2]).toBe('loading');
+      expect(result.current[3]).toBe(false);
+    });
+  });
+
   it('keeps an update made while the first read is still in flight', async () => {
     const server = createFakeStateServer();
     server.seed('watchlist', watch('X'), 1);

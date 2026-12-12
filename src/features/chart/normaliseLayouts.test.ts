@@ -56,6 +56,32 @@ describe('normaliseLayout', () => {
   });
 });
 
+describe('normalising twice', () => {
+  const inputs: Record<string, unknown> = {
+    partial: { default: { type: 'area' }, perSymbol: { TCS: { indicators: [RSI] } }, named: [{ name: 'A', layout: { interval: 'W' } }] },
+    junk: {
+      default: 'x',
+      perSymbol: { TCS: { type: 'renko', indicators: [null, 7, { id: 'rsi' }, { id: 'sma', kind: 'sma', params: ['a'], width: 9 }], paneHeights: 'tall', compare: [1, 'tcs'] }, INFY: 3 },
+      named: [{ name: 4, layout: {} }, { name: ' Ok ', layout: { range: 'forever' } }, { name: 'ok', layout: {} }, null],
+    },
+    full: {
+      default: { type: 'line', range: '1Y', interval: 'W', indicators: [RSI], compare: ['nifty50'], paneHeights: { rsi: 120 } },
+      perSymbol: { TCS: { ...BUILT_IN, indicators: [RSI, { id: 'formula', kind: 'formula:S', params: [], color: '#6E9BD1', width: 2, visible: false, pane: 'own', formula: { expr: 'close', style: 'histogram' } }] } },
+      named: [{ name: 'Full', layout: { ...BUILT_IN, paneHeights: { a: 1 } } }],
+    },
+    nothing: undefined,
+    wrongShape: [1, 2],
+  };
+
+  it.each(Object.entries(inputs))('changes nothing more the second time: %s', (_name, input) => {
+    const once = normaliseLayouts(input);
+    expect(normaliseLayouts(once)).toEqual(once);
+    // Each layout in it too, on its own.
+    expect(normaliseLayout(once.default)).toEqual(once.default);
+    Object.values(once.perSymbol).forEach((layout) => expect(normaliseLayout(layout)).toEqual(layout));
+  });
+});
+
 describe('normaliseLayouts', () => {
   it('is the defaults for nothing, and for junk', () => {
     for (const junk of [null, undefined, 'x', 4, []]) {

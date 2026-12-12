@@ -28,7 +28,7 @@ export function seededPrefs(initial?: Partial<ChartLayout>, symbol = 'RELIANCE')
     const value = read(key) as StateValue<K>;
     const known = snapshots.get(key);
     if (known && Object.is(known.value, value)) return known as PrefSnapshot<K>;
-    const next = { value, status: 'ready' as const } as PrefSnapshot<StateKey>;
+    const next = { value, status: 'ready' as const, readFailed: false } as PrefSnapshot<StateKey>;
     snapshots.set(key, next);
     return next as PrefSnapshot<K>;
   };

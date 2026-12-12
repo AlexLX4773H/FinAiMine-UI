@@ -1,7 +1,7 @@
 // Chart layouts (design 9.5): the default, a stock's own, and the named ones. All of them live in the one `layouts` pref;
 // this hook is the chart's way in and out of it. The saving pause (1 s) is the pref's own, so it is not repeated here.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULTS, type ChartLayout, type LayoutsState } from '../../lib/prefs/schema';
+import type { ChartLayout, LayoutsState } from '../../lib/prefs/schema';
 import { usePref } from '../../lib/prefs/usePref';
 import { sameLayout, useUndoableLayout, type UndoableLayout } from './layoutReducer';
 import { normaliseLayouts } from './normaliseLayouts';
@@ -81,13 +81,10 @@ const dropOwn = (symbol: string) => (prev: LayoutsState): LayoutsState => {
  * Drawings belong to the stock and are saved elsewhere (design 9.2); no action here reads or changes them.
  */
 export function useLayouts(symbol: string): Layouts {
-  const [stored, update, status] = usePref('layouts');
+  const [stored, update, , unreadable] = usePref('layouts');
   // Whatever was saved is made whole before anything reads it.
   const layouts = useMemo(() => normaliseLayouts(stored), [stored]);
   const start = layouts.perSymbol[symbol] ?? layouts.default;
-  // A read that failed leaves the defaults and status "error". A save that failed also says "error", but over a value that
-  // was read, and that value is not the defaults object.
-  const unreadable = status === 'error' && stored === DEFAULTS.layouts;
   const history = useUndoableLayout(start);
   const { layout, dispatch, restart } = history;
 

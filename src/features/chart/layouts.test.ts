@@ -430,6 +430,22 @@ describe('when the saved layouts could not be read', () => {
   });
 });
 
+describe('a save that failed', () => {
+  it('over layouts that were read never makes them unreadable, so the next change is still tried', async () => {
+    const { result } = await mount('TCS', { perSymbol: { TCS: WEEKLY }, named: [{ name: 'Mine', layout: MORNING }] });
+    store.failWrites('layouts');
+    act(() => result.current.dispatch({ type: 'setType', value: 'area' }));
+    await settle();
+    expect(store.controller.snapshot('layouts').status).toBe('error');
+    expect(store.controller.snapshot('layouts').readFailed).toBe(false);
+    expect(result.current.unreadable).toBe(false);
+    // Nothing is blocked: the layouts are still on screen and the next change is sent (and lost the same way).
+    expect(result.current.named).toEqual([{ name: 'Mine', layout: MORNING }]);
+    act(() => result.current.dispatch({ type: 'setRange', value: '1M' }));
+    expect(result.current.layout).toMatchObject({ type: 'area', range: '1M' });
+  });
+});
+
 describe('names that are refused', () => {
   it('says so when the name turns out to be taken by a newer value than the one on screen', async () => {
     const { result } = await mount('TCS');
