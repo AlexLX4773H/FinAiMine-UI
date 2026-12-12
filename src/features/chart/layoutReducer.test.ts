@@ -187,3 +187,131 @@ describe('useUndoableLayout', () => {
     expect(result.current.dispatch).toBe(first.dispatch);
   });
 });
+
+describe('useUndoableLayout with drawings', () => {
+  const line = { name: 'segment', points: [{ timestamp: 1, value: 2 }] };
+  const other = { name: 'horizontalStraightLine', points: [{ timestamp: 3, value: 4 }] };
+  const setup = () => renderHook(() => useUndoableLayout(BASE));
+
+  it('starts with no drawings, and holds the ones committed', () => {
+    const { result } = setup();
+    expect(result.current.drawings).toEqual([]);
+    act(() => result.current.commitDrawings([line]));
+    expect(result.current.drawings).toEqual([line]);
+    expect(result.current.canUndo).toBe(true);
+  });
+
+  it('undoes the most recent change of either kind, then the one before it', () => {
+    const { result } = setup();
+    act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
+    act(() => result.current.commitDrawings([line]));
+    act(() => result.current.dispatch({ type: 'setType', value: 'line' }));
+    act(() => result.current.commitDrawings([line, other]));
+    const undoTo = () => [result.current.layout.range, result.current.layout.type, result.current.drawings.length];
+    expect(undoTo()).toEqual(['1Y', 'line', 2]);
+    act(() => result.current.undo());
+    expect(undoTo()).toEqual(['1Y', 'line', 1]);
+    act(() => result.current.undo());
+    expect(undoTo()).toEqual(['1Y', 'candles', 1]);
+    act(() => result.current.undo());
+    expect(undoTo()).toEqual(['1Y', 'candles', 0]);
+    act(() => result.current.undo());
+    expect(undoTo()).toEqual(['6M', 'candles', 0]);
+    expect(result.current.canUndo).toBe(false);
+    // And all the way forward again.
+    for (let i = 0; i < 4; i += 1) act(() => result.current.redo());
+    expect(undoTo()).toEqual(['1Y', 'line', 2]);
+    expect(result.current.drawings).toEqual([line, other]);
+    expect(result.current.canRedo).toBe(false);
+  });
+
+  it('leaves the drawings as they are when a layout change is undone, and the layout when a drawing change is', () => {
+    const { result } = setup();
+    act(() => result.current.commitDrawings([line]));
+    act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
+    act(() => result.current.undo());
+    expect(result.current.layout.range).toBe('6M');
+    expect(result.current.drawings).toEqual([line]);
+    act(() => result.current.dispatch({ type: 'setRange', value: '3M' }));
+    act(() => result.current.undo());
+    act(() => result.current.undo());
+    expect(result.current.drawings).toEqual([]);
+    expect(result.current.layout.range).toBe('6M');
+  });
+
+  it('makes no step of drawings that are what they were', () => {
+    const { result } = setup();
+    act(() => result.current.commitDrawings([]));
+    expect(result.current.canUndo).toBe(false);
+    act(() => result.current.commitDrawings([line]));
+    act(() => result.current.commitDrawings([{ ...line }]));
+    act(() => result.current.undo());
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it('a new drawing after an undo drops the steps that were undone', () => {
+    const { result } = setup();
+    act(() => result.current.commitDrawings([line]));
+    act(() => result.current.undo());
+    expect(result.current.canRedo).toBe(true);
+    act(() => result.current.commitDrawings([other]));
+    expect(result.current.canRedo).toBe(false);
+  });
+
+  it('keeps 50 steps of the two kinds together', () => {
+    const { result } = setup();
+    const ranges = ['1M', '3M'] as const;
+    for (let i = 0; i < 40; i += 1) {
+      act(() => result.current.dispatch({ type: 'setRange', value: ranges[i % 2] }));
+      act(() => result.current.commitDrawings(Array.from({ length: i + 1 }, () => line)));
+    }
+    let undone = 0;
+    while (result.current.canUndo) {
+      act(() => result.current.undo());
+      undone += 1;
+    }
+    expect(undone).toBe(HISTORY_LIMIT);
+  });
+
+  it('loading the saved drawings is where the history starts for them: not a step', () => {
+    const { result } = setup();
+    act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
+    act(() => result.current.loadDrawings([line]));
+    expect(result.current.drawings).toEqual([line]);
+    // Only the range change can be undone, and it leaves the drawings alone.
+    act(() => result.current.undo());
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.drawings).toEqual([line]);
+  });
+
+  it('forgets the steps of another stock\u2019s drawings when it loads this one\u2019s, and keeps the layout steps', () => {
+    const { result } = setup();
+    act(() => result.current.commitDrawings([line]));
+    act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
+    act(() => result.current.commitDrawings([line, other]));
+    act(() => result.current.undo());
+    expect(result.current.canRedo).toBe(true);
+    act(() => result.current.loadDrawings([other]));
+    expect(result.current.canRedo).toBe(false);
+    expect(result.current.drawings).toEqual([other]);
+    act(() => result.current.undo());
+    expect(result.current.layout.range).toBe('6M');
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.drawings).toEqual([other]);
+  });
+
+  it('loading what is already there changes nothing', () => {
+    const { result } = setup();
+    const before = result.current;
+    act(() => result.current.loadDrawings([]));
+    expect(result.current).toBe(before);
+  });
+
+  it('keeps commitDrawings and loadDrawings stable between renders', () => {
+    const { result, rerender } = setup();
+    const first = result.current;
+    rerender();
+    expect(result.current.commitDrawings).toBe(first.commitDrawings);
+    expect(result.current.loadDrawings).toBe(first.loadDrawings);
+  });
+});

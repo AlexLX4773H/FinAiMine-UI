@@ -130,6 +130,20 @@ describe('usePref', () => {
     expect(server.puts()[1].url).toBe(`${API}/api/me/state/layouts`);
   });
 
+  it('waits 1 s for a stock\u2019s drawings, as for a layout', async () => {
+    const server = createFakeStateServer();
+    const { wrapper } = setup(server);
+    const { result } = renderHook(() => usePref('drawings:RELIANCE'), { wrapper });
+    await settle();
+    act(() => result.current[1](() => ({ overlays: [{ name: 'segment' }] })));
+    await settle(999);
+    expect(server.puts()).toHaveLength(0);
+    await settle(1);
+    expect(server.puts()).toHaveLength(1);
+    expect(server.puts()[0].url).toBe(`${API}/api/me/state/drawings%3ARELIANCE`);
+    expect(server.puts()[0].body).toEqual({ value: { overlays: [{ name: 'segment' }] }, version: 0 });
+  });
+
   it('sends a layout that is still waiting when the page is flushed, without waiting for the second', async () => {
     const server = createFakeStateServer();
     server.seed('layouts', DEFAULTS.layouts, 1);

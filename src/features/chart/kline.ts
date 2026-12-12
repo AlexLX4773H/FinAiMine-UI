@@ -1,22 +1,12 @@
 // The KLineChart adapter: the only module that imports the library. See KLINE_NOTES.md for why each call is what it is.
-import {
-  dispose,
-  init,
-  registerIndicator,
-  type Chart,
-  type Crosshair,
-  type KLineData,
-  type Overlay,
-  type OverlayCreate,
-} from 'klinecharts';
-import type { ChartType, IndicatorConfig } from '../../lib/prefs/schema';
+import { dispose, init, registerIndicator, type Chart, type Crosshair, type KLineData, type Period } from 'klinecharts';
+import type { ChartType, IndicatorConfig, Interval } from '../../lib/prefs/schema';
 import { sessionDate, shares, shortDate } from '../../lib/format';
 import type { Bar } from './bars';
 import type {
   ChartEngine,
   CompareSeries,
   CrosshairPoint,
-  DrawingTool,
   IndicatorReadouts,
   IndicatorValue,
   PaneBox,
@@ -24,6 +14,8 @@ import type {
 } from './engine';
 import { catalogEntry, lineColors } from './indicators/catalog';
 import { registerFinAiMineIndicators, type FinaiFields, type FinaiStyle } from './indicators/finaimine';
+import { createDrawings } from './kline.drawings';
+import { registerDrawingOverlays } from './overlays';
 import { candleColors, chartColors, chartStyles, hiddenCandle, withAlpha, BAR_ALPHA, type ChartColors } from './theme';
 
 const PRICE_PANE = 'candle_pane';
@@ -52,43 +44,12 @@ const LAYOUT_SETTLE_MS = 0;
 /** The height the library gives a pane it makes (its own default), which a saved height replaces and an undo gives back. */
 const DEFAULT_PANE_HEIGHT = 100;
 
-/** `null` is a tool the library has no overlay for: registered by the drawing task. */
-const OVERLAY_FOR_TOOL: Readonly<Record<DrawingTool, string | null>> = {
-  trend: 'segment',
-  ray: 'rayLine',
-  extended: 'straightLine',
-  hline: 'horizontalStraightLine',
-  hray: 'horizontalRayLine',
-  vline: 'verticalStraightLine',
-  channel: 'parallelStraightLine',
-  fib: 'fibonacciLine',
-  rect: null,
-  text: null,
-  measure: null,
+/** What one bar is, as the library's period: it extrapolates a time past the last bar, and the measure names its unit, by it. */
+const PERIODS: Readonly<Record<Interval, Period>> = {
+  D: { type: 'day', span: 1 },
+  W: { type: 'week', span: 1 },
+  M: { type: 'month', span: 1 },
 };
-const DRAWING_NAMES: ReadonlySet<string> = new Set(Object.values(OVERLAY_FOR_TOOL).filter((n): n is string => n !== null));
-
-interface SavedDrawing {
-  name: string;
-  points: { timestamp: number; value: number }[];
-  styles?: unknown;
-  extendData?: unknown;
-}
-
-function isSavedDrawing(value: unknown): value is SavedDrawing {
-  if (typeof value !== 'object' || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return (
-    typeof v.name === 'string' &&
-    DRAWING_NAMES.has(v.name) &&
-    Array.isArray(v.points) &&
-    v.points.length > 0 &&
-    v.points.every((p) => {
-      const point = p as Record<string, unknown> | null;
-      return point !== null && typeof point === 'object' && Number.isFinite(point.timestamp) && Number.isFinite(point.value);
-    })
-  );
-}
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -256,6 +217,7 @@ function registerCloseLine() {
 export function createKlineEngine(container: HTMLElement): ChartEngine {
   registerCloseLine();
   registerFinAiMineIndicators();
+  registerDrawingOverlays();
   const colors: ChartColors = chartColors();
 
   let rows: Row[] = [];
@@ -263,11 +225,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   let destroyed = false;
   let crossIndex: number | null = null;
   let crossY: number | null = null;
-  let locked = false;
-  let visible = true;
-  let magnet = false;
-  let selectedDrawing: string | null = null;
-  let restoring = false;
+  let barSize: Interval = 'D';
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
   // The first bar of the chosen range: the chart is fitted to the bars from here, and rebased lines start here.
   let windowFrom: string | null = null;
@@ -276,7 +234,6 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   let niftyVersion = 0;
 
   const crosshairListeners = new Set<(p: CrosshairPoint | null) => void>();
-  const drawingListeners = new Set<() => void>();
   const rangeListeners = new Set<(r: VisibleRange) => void>();
   const readoutListeners = new Set<(r: IndicatorReadouts) => void>();
   const paneListeners = new Set<(panes: PaneBox[]) => void>();
@@ -321,7 +278,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
 
   chart.setDataLoader({ getBars: ({ callback }) => callback(rows, false) });
   chart.setSymbol({ ticker: TICKER, pricePrecision: 2, volumePrecision: 0 });
-  chart.setPeriod({ type: 'day', span: 1 });
+  chart.setPeriod(PERIODS.D);
+  const { dispose: disposeDrawings, ...drawings } = createDrawings(chart, colors);
   chart.setOffsetRightDistance(RIGHT_OFFSET_PX);
   chart.createIndicator(
     { name: CLOSE_INDICATOR, id: CLOSE_ID, paneId: PRICE_PANE, visible: false, extendData: { area: false, color: colors.gold } },
@@ -489,30 +447,6 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   };
   chart.subscribeAction('onVisibleRangeChange', scheduleRange);
 
-  const notifyDrawings = () => {
-    if (!restoring) drawingListeners.forEach((cb) => cb());
-  };
-
-  const overlayOptions = (): Partial<OverlayCreate> => ({
-    lock: locked,
-    visible,
-    mode: magnet ? 'weak_magnet' : 'normal',
-    onDrawEnd: notifyDrawings,
-    onPressedMoveEnd: notifyDrawings,
-    onRemoved: ({ overlay }) => {
-      if (selectedDrawing === overlay.id) selectedDrawing = null;
-      notifyDrawings();
-    },
-    onSelected: ({ overlay }) => {
-      selectedDrawing = overlay.id;
-    },
-    onDeselected: ({ overlay }) => {
-      if (selectedDrawing === overlay.id) selectedDrawing = null;
-    },
-  });
-
-  const drawings = (): Overlay[] => chart.getOverlays().filter((o) => DRAWING_NAMES.has(o.name));
-
   // True while the view is the one `fit` made: nobody has zoomed or panned since. Only then does a resize refit.
   let fitted = true;
   let fitting = false;
@@ -593,6 +527,12 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       fit();
       scheduleRange();
       settleLayout();
+    },
+
+    setBarSize(size) {
+      if (size === barSize) return;
+      barSize = size;
+      chart.setPeriod(PERIODS[size]);
     },
 
     setRange(from) {
@@ -692,74 +632,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       chart.overrideYAxis({ name: series.length > 0 ? 'percentage' : 'normal', paneId: PRICE_PANE });
     },
 
-    startDrawing(tool) {
-      const name = OVERLAY_FOR_TOOL[tool];
-      if (name === null) return;
-      chart.createOverlay({ name, ...overlayOptions() });
-    },
-
-    getDrawings() {
-      return drawings()
-        .filter((o) => o.currentStep === -1)
-        .map(
-          (o): SavedDrawing => ({
-            name: o.name,
-            points: o.points.map((p) => ({ timestamp: p.timestamp as number, value: p.value as number })),
-            styles: o.styles ?? undefined,
-            extendData: o.extendData ?? undefined,
-          }),
-        );
-    },
-
-    setDrawings(saved) {
-      restoring = true;
-      try {
-        chart.removeOverlay();
-        saved.filter(isSavedDrawing).forEach((d) => {
-          chart.createOverlay({
-            name: d.name,
-            points: d.points,
-            ...(d.styles ? { styles: d.styles as OverlayCreate['styles'] } : {}),
-            ...(d.extendData !== undefined ? { extendData: d.extendData } : {}),
-            ...overlayOptions(),
-          });
-        });
-      } finally {
-        restoring = false;
-      }
-    },
-
-    removeSelectedDrawing() {
-      if (selectedDrawing !== null) chart.removeOverlay({ id: selectedDrawing });
-    },
-
-    clearDrawings() {
-      chart.removeOverlay();
-    },
-
-    setDrawingsLocked(b) {
-      locked = b;
-      chart.overrideOverlay({ lock: b });
-    },
-
-    setDrawingsVisible(b) {
-      visible = b;
-      chart.overrideOverlay({ visible: b });
-    },
-
-    setMagnet(b) {
-      magnet = b;
-      chart.overrideOverlay({ mode: b ? 'weak_magnet' : 'normal' });
-    },
+    ...drawings,
 
     onCrosshair(cb) {
       crosshairListeners.add(cb);
       return () => crosshairListeners.delete(cb);
-    },
-
-    onDrawingsChange(cb) {
-      drawingListeners.add(cb);
-      return () => drawingListeners.delete(cb);
     },
 
     onVisibleRange(cb) {
@@ -835,7 +712,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       paneResizeListeners.clear();
       added.clear();
       crosshairListeners.clear();
-      drawingListeners.clear();
+      disposeDrawings();
       rangeListeners.clear();
       dispose(container);
     },

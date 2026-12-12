@@ -1,6 +1,6 @@
 // The one seam between the app and the chart library. Everything outside `kline.ts` talks to this, so the
 // workspace and the toolbar can be tested against a fake and the library could be swapped without touching them.
-import type { ChartType, IndicatorConfig } from '../../lib/prefs/schema';
+import type { ChartType, IndicatorConfig, Interval } from '../../lib/prefs/schema';
 import type { Bar } from './bars';
 
 export type DrawingTool =
@@ -15,6 +15,31 @@ export type DrawingTool =
   | 'rect'
   | 'text'
   | 'measure';
+
+export type DrawingLine = 'solid' | 'dashed';
+
+/** What the style bar changes about a drawing. The colour is a series-palette colour (never gold, silver, up or down). */
+export interface DrawingStyle {
+  color: string;
+  /** In pixels. */
+  width: number;
+  line: DrawingLine;
+}
+
+/** The drawing the user has selected, with the style it is drawn in. */
+export interface DrawingSelection {
+  id: string;
+  tool: DrawingTool;
+  style: DrawingStyle;
+}
+
+/** A text note that wants its words: where it sits (pixels from the chart's top left) and what it says now. */
+export interface NoteEdit {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+}
 
 export interface CompareSeries {
   id: string;
@@ -63,6 +88,11 @@ export interface ChartEngine {
    */
   setBars(bars: Bar[]): void;
   /**
+   * What one bar is: a session, a week or a month. It sets the chart's period, so a drawing past the last bar is placed
+   * by the right step, and it names the unit of a measure. Call it before `setBars` with the bars of that size.
+   */
+  setBarSize(size: Interval): void;
+  /**
    * Fits the chart to the bars from this date on (`yyyy-mm-dd`, the first bar of the chosen range; `null` for all of
    * them) and scrolls to the latest. It never touches the data. A resize re-fits to the same window until the user zooms
    * or pans, and the indicators that read the window's first bar (`vs Nifty`) are rebased to it.
@@ -83,18 +113,38 @@ export interface ChartEngine {
   /** A non-empty list switches the price axis to percent change from the first visible bar. */
   setCompare(series: CompareSeries[]): void;
 
+  /** Starts drawing a tool: the next clicks on the chart place its points. The tool ends when the drawing does. */
   startDrawing(tool: DrawingTool): void;
+  /** Back to the cursor: a drawing that is half placed is dropped. */
+  cancelDrawing(): void;
+  /**
+   * The finished drawings as plain data: a name, its points as a timestamp and a price (never a data index, so they
+   * survive a change of bar size or a longer history), and its style.
+   */
   getDrawings(): unknown[];
+  /** Replaces every drawing. Silent: it is not reported through `onDrawingsChange`. */
   setDrawings(d: unknown[]): void;
   removeSelectedDrawing(): void;
+  /** Removes every drawing, and reports it once. */
   clearDrawings(): void;
+  /** Changes the selected drawing's style and reports it as one change. */
+  styleSelectedDrawing(patch: Partial<DrawingStyle>): void;
+  /** Gives a note its words. Empty words remove the note; `null` leaves it as it was (a new note that has none is dropped). */
+  finishNote(id: string, text: string | null): void;
   setDrawingsLocked(b: boolean): void;
   setDrawingsVisible(b: boolean): void;
   setMagnet(b: boolean): void;
 
   /** `null` when the pointer leaves the chart. Returns the way to stop listening. */
   onCrosshair(cb: (p: CrosshairPoint | null) => void): () => void;
+  /** Called once for each finished change to the drawings: one drawn, one let go after a drag, a style, a removal. */
   onDrawingsChange(cb: () => void): () => void;
+  /** The tool being drawn: `null` once it is placed or cancelled (the cursor). */
+  onDrawingTool(cb: (tool: DrawingTool | null) => void): () => void;
+  /** The selected drawing, or `null` when none is. */
+  onDrawingSelection(cb: (selection: DrawingSelection | null) => void): () => void;
+  /** A note that wants its words: new, or opened with a double click. */
+  onNoteEdit(cb: (edit: NoteEdit) => void): () => void;
   /** Called with the indicators' values after the crosshair moves and after they are calculated. */
   onIndicators(cb: (readouts: IndicatorReadouts) => void): () => void;
   /** Called with where the panes are, after indicators are added or removed, the chart is resized or a pane is dragged. */

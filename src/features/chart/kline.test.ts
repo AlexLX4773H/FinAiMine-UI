@@ -16,6 +16,7 @@ const library = vi.hoisted(() => ({
   /** The bar the pointer is over. */
   dataIndex: 1,
   setBarSpace: vi.fn(),
+  setPeriod: vi.fn(),
   setOffsetRightDistance: vi.fn(),
   /** What the library says is on screen: it runs a little past the left edge. */
   visible: { from: 0, to: 3 },
@@ -46,6 +47,7 @@ vi.mock('klinecharts', () => {
     setPaneOptions: (...args: unknown[]) => library.setPaneOptions(...args),
     getIndicators: (filter?: { id?: string }) => library.indicators.filter((i) => filter?.id === undefined || i.id === filter.id),
     setBarSpace: (space: number) => library.setBarSpace(space),
+    setPeriod: (period: unknown) => library.setPeriod(period),
     // The real library reports a zoom and a scroll as they happen, including the ones the adapter asks for itself.
     zoomAtCoordinate: () => library.actions.get('onZoom')?.({ scale: 1.1 }),
     scrollByDistance: () => library.actions.get('onScroll')?.({ distance: 30 }),
@@ -64,6 +66,7 @@ vi.mock('klinecharts', () => {
     },
     dispose: vi.fn(),
     registerIndicator: vi.fn(),
+    registerOverlay: vi.fn(),
   };
 });
 
@@ -190,6 +193,21 @@ describe('createKlineEngine', () => {
     expect(seen).toEqual(['2026-12-08']);
     engine.setBars([bar('2026-12-07')]);
     expect(seen).toEqual(['2026-12-08', null]);
+  });
+
+  it('tells the library what a bar is, so a time past the last bar is placed by the right step', () => {
+    library.setPeriod.mockClear();
+    const engine = createKlineEngine(document.createElement('div'));
+    expect(library.setPeriod).toHaveBeenLastCalledWith({ type: 'day', span: 1 });
+    library.setPeriod.mockClear();
+    engine.setBarSize('D');
+    expect(library.setPeriod).not.toHaveBeenCalled();
+    engine.setBarSize('W');
+    expect(library.setPeriod).toHaveBeenLastCalledWith({ type: 'week', span: 1 });
+    engine.setBarSize('W');
+    engine.setBarSize('M');
+    expect(library.setPeriod).toHaveBeenLastCalledWith({ type: 'month', span: 1 });
+    expect(library.setPeriod).toHaveBeenCalledTimes(2);
   });
 
   it('reports a cleared crosshair once, not again until it has moved', () => {

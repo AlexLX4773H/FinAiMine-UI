@@ -196,6 +196,24 @@ export function chartStyles(root: Element = document.documentElement): DeepParti
         activeRadius: 4,
       },
       line: { color: colors.platinum, size: 1, style: 'solid', smooth: false, dashedValue: [4, 4] },
+      // A rectangle and a measure are outlined in platinum over a faint fill of it.
+      rect: {
+        style: 'stroke_fill',
+        color: withAlpha(colors.platinum, 0.08),
+        borderColor: colors.platinum,
+        borderSize: 1,
+        borderStyle: 'solid',
+        borderDashedValue: [4, 4],
+        borderRadius: 0,
+      },
+      polygon: {
+        style: 'stroke_fill',
+        color: withAlpha(colors.platinum, 0.08),
+        borderColor: colors.platinum,
+        borderSize: 1,
+        borderStyle: 'solid',
+        borderDashedValue: [4, 4],
+      },
       // The Fibonacci levels and any drawing's label.
       text: { ...box, style: 'fill', backgroundColor: colors.surface2 },
     },

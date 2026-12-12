@@ -11,7 +11,7 @@ const noSubscription = () => () => {};
 
 /**
  * One saved key for the signed-in user. Returns the value (the defaults until loaded or when nothing is saved), an
- * `update` that applies the change at once and saves it after a pause (500 ms, or 1 s for `layouts`), and a status. `update` takes a function
+ * `update` that applies the change at once and saves it after a pause (500 ms, or 1 s for `layouts` and a stock's drawings), and a status. `update` takes a function
  * of the previous value, so a change made against a stale copy can be re-applied on top of a newer one: keep it pure.
  * Never throws; a failed save shows as status "error" and keeps the value.
  */
@@ -33,7 +33,7 @@ export function usePref<K extends StateKey>(key: K): [StateValue<K>, (fn: Update
 }
 
 /**
- * Sends every saved change that is still waiting for its pause (500 ms, or 1 s for `layouts`), and resolves once the requests have finished.
+ * Sends every saved change that is still waiting for its pause (500 ms, or 1 s for `layouts` and a stock's drawings), and resolves once the requests have finished.
  * Await it before leaving the page on purpose, e.g. before sign-out.
  */
 export function usePrefsFlush(): () => Promise<void> {

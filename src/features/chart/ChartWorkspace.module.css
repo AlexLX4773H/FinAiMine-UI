@@ -23,10 +23,18 @@
   overflow: hidden;
 }
 
-/* The chart takes whatever the legend leaves. The indicator legends sit on top of it, each at the top of its pane. */
+/* The drawing column and the chart side by side, under the legend. */
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The chart takes whatever the legend and the column leave. The indicator legends sit on top of it, each at the top of its pane. */
 .plot {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 

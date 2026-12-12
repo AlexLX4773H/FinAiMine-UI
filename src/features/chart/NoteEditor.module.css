@@ -1,0 +1,18 @@
+.input {
+  position: absolute;
+  z-index: 6;
+  width: 200px;
+  height: 32px;
+  padding: 0 var(--space-2);
+  background: var(--surface-2);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-input);
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.input::placeholder {
+  color: var(--silver-dim);
+  opacity: 1;
+}

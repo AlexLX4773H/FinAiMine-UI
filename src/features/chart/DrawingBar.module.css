@@ -1,0 +1,132 @@
+/* A column of icon buttons down the chart's left edge: one tab stop, moved along with the arrows. */
+.bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: 44px;
+  padding: var(--space-2) var(--space-1);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-btn);
+  color: var(--silver);
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.button:hover:not([aria-disabled='true']) {
+  color: var(--platinum);
+  background: var(--surface-2);
+}
+
+/* The tool in use, and a mode that is on, are selections, so they take gold. */
+.button[aria-pressed='true'] {
+  color: var(--gold-bright);
+  border-color: var(--gold);
+  background: var(--surface-2);
+}
+
+.button[aria-disabled='true'] {
+  color: var(--silver-dim);
+  cursor: not-allowed;
+}
+
+.divider {
+  flex: none;
+  align-self: stretch;
+  height: 1px;
+  margin: var(--space-1) var(--space-1);
+  background: var(--border);
+}
+
+.confirm {
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 240px;
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-overlay);
+  animation: confirm-in var(--dur) var(--ease);
+}
+
+@keyframes confirm-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confirm {
+    animation: none;
+  }
+}
+
+.question {
+  margin: 0;
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.secondary,
+.primary {
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-btn);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.secondary {
+  background: none;
+  border: 1px solid var(--border-control);
+  color: var(--platinum);
+}
+
+.secondary:hover {
+  background: var(--surface);
+}
+
+/* Removing is the action the question asks for, so it is the primary one. */
+.primary {
+  background: var(--gold);
+  border: 1px solid var(--gold);
+  color: var(--bg);
+}
+
+.primary:hover {
+  background: var(--gold-bright);
+  border-color: var(--gold-bright);
+}

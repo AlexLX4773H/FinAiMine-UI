@@ -228,9 +228,12 @@ describe('ChartWorkspace keyboard', () => {
   });
 
   it('takes the crosshair away when focus leaves the chart, not when it moves within it', async () => {
-    // With no indicator there is no legend to tab on to inside the chart.
+    // With no indicator the drawing bar is all there is to tab on to inside the chart.
     mount({ initial: { indicators: [] } });
     const chart = await focusChart();
+    await userEvent.tab(); // into the drawing bar, which is part of the chart
+    expect(screen.getByRole('toolbar', { name: 'Drawing tools' }).contains(document.activeElement)).toBe(true);
+    expect(fakes[0].engine.clearCrosshair).not.toHaveBeenCalled();
     await userEvent.tab(); // on to the next control, outside the chart
     expect(chart).not.toHaveFocus();
     expect(fakes[0].engine.clearCrosshair).toHaveBeenCalledOnce();

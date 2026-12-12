@@ -25,8 +25,8 @@ function history(from: string, to: string): Bar[] {
   return out;
 }
 
-function setup(over: Partial<Parameters<typeof Toolbar>[0]> = {}) {
-  const props = {
+function base(over: Partial<Parameters<typeof Toolbar>[0]> = {}) {
+  return {
     bars: history('2025-10-09', '2026-12-09'), // 14 months
     range: '6M' as const,
     onRange: vi.fn(),
@@ -43,6 +43,10 @@ function setup(over: Partial<Parameters<typeof Toolbar>[0]> = {}) {
     onRedo: vi.fn(),
     ...over,
   };
+}
+
+function setup(over: Partial<Parameters<typeof Toolbar>[0]> = {}) {
+  const props = base(over);
   render(
     <Harness>
       <Toolbar {...props} />
@@ -157,5 +161,18 @@ describe('Toolbar', () => {
   it('turns fullscreen off where the browser cannot do it', () => {
     setup({ canFullscreen: false });
     expect(screen.getByRole('button', { name: 'Fullscreen' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('has no overflow menu while the drawing tools are shown, and says in one when they are not', async () => {
+    const view = render(
+      <Harness>
+        <Toolbar {...base()} />
+      </Harness>,
+    );
+    expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
+    view.unmount();
+    setup({ drawingToolsHidden: true });
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getByText('Drawing tools need a larger screen.')).toBeInTheDocument();
   });
 });

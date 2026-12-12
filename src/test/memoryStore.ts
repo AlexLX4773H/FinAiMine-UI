@@ -1,0 +1,50 @@
+// A prefs store in memory that records what was saved, for the tests of what is saved and when.
+import { ConflictError } from '../data/errors';
+import { createPrefsController, type PrefsController } from '../lib/prefs/controller';
+import type { PrefsStore } from '../lib/prefs/store';
+
+export interface MemoryStore {
+  controller: PrefsController;
+  /** Every put, in order. */
+  puts: Array<{ key: string; value: unknown }>;
+  stored: (key: string) => unknown;
+  seed: (key: string, value: unknown) => void;
+  /** Holds the reads of a key until the returned function is called. */
+  hold: (key: string) => () => void;
+  /** Makes the reads of a key fail, as an unreachable server does. */
+  failReads: (key: string) => void;
+}
+
+export function createMemoryStore(): MemoryStore {
+  const state = new Map<string, { value: unknown; version: number }>();
+  const puts: MemoryStore['puts'] = [];
+  const gates = new Map<string, Promise<void>>();
+  const failing = new Set<string>();
+  const store: PrefsStore = {
+    get: async (key) => {
+      await gates.get(key);
+      if (failing.has(key)) throw new Error('unreachable');
+      const found = state.get(key) ?? { value: null, version: 0 };
+      return found as { value: never; version: number };
+    },
+    put: async (key, value, version) => {
+      const found = state.get(key) ?? { value: null, version: 0 };
+      if (found.version !== version) throw new ConflictError(found.value, found.version);
+      puts.push({ key, value });
+      state.set(key, { value, version: version + 1 });
+      return version + 1;
+    },
+  };
+  return {
+    controller: createPrefsController(store),
+    puts,
+    stored: (key) => state.get(key)?.value ?? null,
+    seed: (key, value) => state.set(key, { value, version: 1 }),
+    hold: (key) => {
+      let release!: () => void;
+      gates.set(key, new Promise<void>((resolve) => (release = resolve)));
+      return release;
+    },
+    failReads: (key) => failing.add(key),
+  };
+}

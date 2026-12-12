@@ -1,5 +1,5 @@
 import { ConflictError } from '../../data/errors';
-import { defaultFor, type StateKey, type StateValue } from './schema';
+import { defaultFor, isDrawingsKey, type StateKey, type StateValue } from './schema';
 import type { PrefsStore } from './store';
 
 export type PrefStatus = 'loading' | 'ready' | 'saving' | 'error';
@@ -13,6 +13,14 @@ export const DEBOUNCE_MS = 500;
 
 /** A key that waits longer for its pause: a chart layout changes in bursts (a drag, a run of keystrokes), and the spec saves it after 1 s (section 9.5). */
 export const KEY_DEBOUNCE_MS: Partial<Record<StateKey, number>> = { layouts: 1000 };
+
+/** A stock's drawings wait as long: a drag or a run of styles is a burst too (design 9.2). */
+export const DRAWINGS_DEBOUNCE_MS = 1000;
+
+/** How long a key waits after its last change before it is saved. */
+function debounceFor(key: StateKey): number {
+  return isDrawingsKey(key) ? DRAWINGS_DEBOUNCE_MS : (KEY_DEBOUNCE_MS[key] ?? DEBOUNCE_MS);
+}
 
 type AnyUpdater = (prev: unknown) => unknown;
 
@@ -106,7 +114,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number): P
     entry.timer = setTimeout(() => {
       entry.timer = null;
       request(key, entry, false);
-    }, debounceMs ?? KEY_DEBOUNCE_MS[key] ?? DEBOUNCE_MS);
+    }, debounceMs ?? debounceFor(key));
   }
 
   /** Saves now, or right after the request in flight. */

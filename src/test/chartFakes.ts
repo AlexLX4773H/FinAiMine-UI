@@ -1,7 +1,16 @@
 // A fake chart engine and a few bars, shared by the tests of the workspace around the chart.
 import { vi } from 'vitest';
 import type { Bar } from '../features/chart/bars';
-import type { ChartEngine, CrosshairPoint, IndicatorReadouts, PaneBox, VisibleRange } from '../features/chart/engine';
+import type {
+  ChartEngine,
+  CrosshairPoint,
+  DrawingSelection,
+  DrawingTool,
+  IndicatorReadouts,
+  NoteEdit,
+  PaneBox,
+  VisibleRange,
+} from '../features/chart/engine';
 
 /** The first argument of a mock's most recent call. */
 export function lastArg<T>(fn: unknown): T {
@@ -44,6 +53,13 @@ export interface Fake {
   readouts: Array<(r: IndicatorReadouts) => void>;
   panes: Array<(p: PaneBox[]) => void>;
   resize: Array<(heights: Record<string, number>) => void>;
+  /** The listeners of `onDrawingsChange`; call them as the engine does when a drawing change is finished. */
+  drawingChange: Array<() => void>;
+  tool: Array<(tool: DrawingTool | null) => void>;
+  selection: Array<(selection: DrawingSelection | null) => void>;
+  note: Array<(edit: NoteEdit) => void>;
+  /** What `getDrawings` answers with, and what `setDrawings` sets. */
+  drawings: { value: unknown[] };
   alive: { value: boolean };
 }
 
@@ -53,9 +69,21 @@ export function makeFake(): Fake {
   const readouts: Fake['readouts'] = [];
   const panes: Fake['panes'] = [];
   const resize: Fake['resize'] = [];
+  const drawingChange: Fake['drawingChange'] = [];
+  const tool: Fake['tool'] = [];
+  const selection: Fake['selection'] = [];
+  const note: Fake['note'] = [];
+  const drawings: Fake['drawings'] = { value: [] };
   const alive = { value: true };
+  /** A listener list with the way to leave it. */
+  const listen = <T,>(list: T[]) =>
+    vi.fn((cb: T) => {
+      list.push(cb);
+      return () => list.splice(list.indexOf(cb), 1);
+    });
   const engine: ChartEngine = {
     setBars: vi.fn(),
+    setBarSize: vi.fn(),
     setRange: vi.fn(),
     setNifty: vi.fn(),
     setType: vi.fn(),
@@ -65,10 +93,15 @@ export function makeFake(): Fake {
     setPaneHeight: vi.fn(),
     setCompare: vi.fn(),
     startDrawing: vi.fn(),
-    getDrawings: vi.fn(() => []),
-    setDrawings: vi.fn(),
+    cancelDrawing: vi.fn(),
+    getDrawings: vi.fn(() => drawings.value),
+    setDrawings: vi.fn((d: unknown[]) => {
+      drawings.value = d;
+    }),
     removeSelectedDrawing: vi.fn(),
     clearDrawings: vi.fn(),
+    styleSelectedDrawing: vi.fn(),
+    finishNote: vi.fn(),
     setDrawingsLocked: vi.fn(),
     setDrawingsVisible: vi.fn(),
     setMagnet: vi.fn(),
@@ -76,7 +109,10 @@ export function makeFake(): Fake {
       crosshair.push(cb);
       return () => crosshair.splice(crosshair.indexOf(cb), 1);
     }),
-    onDrawingsChange: vi.fn(() => () => undefined),
+    onDrawingsChange: listen(drawingChange),
+    onDrawingTool: listen(tool),
+    onDrawingSelection: listen(selection),
+    onNoteEdit: listen(note),
     onIndicators: vi.fn((cb) => {
       readouts.push(cb);
       return () => readouts.splice(readouts.indexOf(cb), 1);
@@ -102,5 +138,5 @@ export function makeFake(): Fake {
       alive.value = false;
     }),
   };
-  return { engine, crosshair, range, readouts, panes, resize, alive };
+  return { engine, crosshair, range, readouts, panes, resize, drawingChange, tool, selection, note, drawings, alive };
 }

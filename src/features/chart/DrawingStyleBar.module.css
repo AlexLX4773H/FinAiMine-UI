@@ -1,0 +1,66 @@
+/* Floats at the top of the plot, over the chart: it is an overlay, so it has the overlay shadow. */
+.bar {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  left: var(--space-2);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2) var(--space-3);
+  width: fit-content;
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-overlay);
+}
+
+.colors {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-pill);
+  color: var(--bg);
+  cursor: pointer;
+}
+
+/* The colour in use is the selection, so its ring is gold. */
+.swatch[aria-pressed='true'] {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 3px var(--gold);
+}
+
+.delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-btn);
+  color: var(--silver);
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+
+.delete:hover {
+  color: var(--platinum);
+  background: var(--surface);
+}

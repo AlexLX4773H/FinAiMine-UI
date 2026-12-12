@@ -1,7 +1,8 @@
-// The chart's layout (section 9.5) as a pure reducer, and the undo history around it. One history for the whole layout:
-// a range or a type is a step just as an added indicator is, and the drawing task will put drawings into the same stack.
+// The chart's layout (section 9.5) as a pure reducer, and the undo history around it. One history for the whole chart:
+// a range or a type is a step just as an added indicator is, and so is a finished drawing change (section 9.2).
 import { useCallback, useMemo, useReducer } from 'react';
 import { DEFAULTS, type ChartLayout, type ChartType, type IndicatorConfig, type Interval, type RangeKey } from '../../lib/prefs/schema';
+import { sameDrawings } from './drawings';
 import { catalogEntry, newConfig } from './indicators/catalog';
 
 /** How many steps back the user can go. */
@@ -84,15 +85,47 @@ export function layoutReducer(state: ChartLayout, a: LayoutAction): ChartLayout 
   }
 }
 
+/** One step back in time: what one kind of change had been before it. Layout and drawing steps share one stack. */
+type Step = { kind: 'layout'; layout: ChartLayout } | { kind: 'drawings'; drawings: unknown[] };
+
 interface History {
-  past: ChartLayout[];
+  /** The oldest step first. */
+  past: Step[];
   present: ChartLayout;
-  future: ChartLayout[];
+  /** The drawings as they are now: finished drawings as plain data (`getDrawings`), never the chart's own objects. */
+  drawings: unknown[];
+  /** Steps undone, the next one to redo first. */
+  future: Step[];
   /** The key of the last change, so a run of changes that share one (typing a number) is a single step. */
   mergeKey: string | null;
 }
 
-type HistoryAction = { type: 'do'; action: LayoutAction; mergeKey: string | null } | { type: 'undo' } | { type: 'redo' };
+type HistoryAction =
+  | { type: 'do'; action: LayoutAction; mergeKey: string | null }
+  /** A drawing change that is finished: one drawn, one let go after a drag, a style, a removal. */
+  | { type: 'commitDrawings'; drawings: unknown[] }
+  /** The drawings of the stock being shown, as saved. Not a step: it is where the history starts for them. */
+  | { type: 'loadDrawings'; drawings: unknown[] }
+  | { type: 'undo' }
+  | { type: 'redo' };
+
+function limited(past: Step[]): Step[] {
+  return past.slice(-HISTORY_LIMIT);
+}
+
+/** The step that undoes (or redoes) `step`: the same kind of change, holding what is there now. */
+function swap(h: History, step: Step): { present: ChartLayout; drawings: unknown[]; opposite: Step } {
+  switch (step.kind) {
+    case 'layout':
+      return { present: step.layout, drawings: h.drawings, opposite: { kind: 'layout', layout: h.present } };
+    case 'drawings':
+      return { present: h.present, drawings: step.drawings, opposite: { kind: 'drawings', drawings: h.drawings } };
+    default: {
+      const unreachable: never = step;
+      throw new Error(`Unknown history step: ${JSON.stringify(unreachable)}`);
+    }
+  }
+}
 
 function historyReducer(h: History, a: HistoryAction): History {
   switch (a.type) {
@@ -100,17 +133,30 @@ function historyReducer(h: History, a: HistoryAction): History {
       const next = layoutReducer(h.present, a.action);
       if (next === h.present) return h;
       if (a.mergeKey !== null && a.mergeKey === h.mergeKey && h.past.length > 0) return { ...h, present: next, future: [] };
-      return { past: [...h.past, h.present].slice(-HISTORY_LIMIT), present: next, future: [], mergeKey: a.mergeKey };
+      return { ...h, past: limited([...h.past, { kind: 'layout', layout: h.present }]), present: next, future: [], mergeKey: a.mergeKey };
+    }
+    case 'commitDrawings': {
+      if (sameDrawings(a.drawings, h.drawings)) return h;
+      return { ...h, past: limited([...h.past, { kind: 'drawings', drawings: h.drawings }]), drawings: a.drawings, future: [], mergeKey: null };
+    }
+    case 'loadDrawings': {
+      const isLayout = (step: Step) => step.kind === 'layout';
+      const past = h.past.filter(isLayout);
+      const future = h.future.filter(isLayout);
+      if (sameDrawings(a.drawings, h.drawings) && past.length === h.past.length && future.length === h.future.length) return h;
+      return { ...h, past, future, drawings: a.drawings, mergeKey: null };
     }
     case 'undo': {
-      const previous = h.past[h.past.length - 1];
-      if (!previous) return h;
-      return { past: h.past.slice(0, -1), present: previous, future: [h.present, ...h.future], mergeKey: null };
+      const step = h.past[h.past.length - 1];
+      if (!step) return h;
+      const { present, drawings, opposite } = swap(h, step);
+      return { past: h.past.slice(0, -1), present, drawings, future: [opposite, ...h.future], mergeKey: null };
     }
     case 'redo': {
-      const [next, ...rest] = h.future;
-      if (!next) return h;
-      return { past: [...h.past, h.present].slice(-HISTORY_LIMIT), present: next, future: rest, mergeKey: null };
+      const [step, ...rest] = h.future;
+      if (!step) return h;
+      const { present, drawings, opposite } = swap(h, step);
+      return { past: limited([...h.past, opposite]), present, drawings, future: rest, mergeKey: null };
     }
     default: {
       const unreachable: never = a;
@@ -121,29 +167,47 @@ function historyReducer(h: History, a: HistoryAction): History {
 
 export interface UndoableLayout {
   layout: ChartLayout;
+  /** The finished drawings now. They change by `commitDrawings`, by an undo or a redo, and by `loadDrawings`. */
+  drawings: unknown[];
   /** `mergeKey`: changes in a row with the same key are one step, e.g. each keystroke of a number being typed. */
   dispatch: (action: LayoutAction, mergeKey?: string) => void;
+  /** Records the drawings after a finished change (a step), unless they are what they were. */
+  commitDrawings: (drawings: unknown[]) => void;
+  /** Sets the drawings of the stock now shown, without a step, and forgets the steps of the drawings of any other. */
+  loadDrawings: (drawings: unknown[]) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
 }
 
-/** The layout with its undo history. The history lives in memory only: it is never saved. */
+/**
+ * The layout and the drawings with one undo history, the last {@link HISTORY_LIMIT} changes of either kind: an undo
+ * takes back the most recent change, whichever it was. The history lives in memory only: it is never saved.
+ */
 export function useUndoableLayout(initial: ChartLayout): UndoableLayout {
-  const [history, send] = useReducer(historyReducer, initial, (layout): History => ({ past: [], present: layout, future: [], mergeKey: null }));
+  const [history, send] = useReducer(
+    historyReducer,
+    initial,
+    (layout): History => ({ past: [], present: layout, drawings: [], future: [], mergeKey: null }),
+  );
   const dispatch = useCallback((action: LayoutAction, mergeKey?: string) => send({ type: 'do', action, mergeKey: mergeKey ?? null }), []);
+  const commitDrawings = useCallback((drawings: unknown[]) => send({ type: 'commitDrawings', drawings }), []);
+  const loadDrawings = useCallback((drawings: unknown[]) => send({ type: 'loadDrawings', drawings }), []);
   const undo = useCallback(() => send({ type: 'undo' }), []);
   const redo = useCallback(() => send({ type: 'redo' }), []);
   return useMemo(
     () => ({
       layout: history.present,
+      drawings: history.drawings,
       dispatch,
+      commitDrawings,
+      loadDrawings,
       undo,
       redo,
       canUndo: history.past.length > 0,
       canRedo: history.future.length > 0,
     }),
-    [history, dispatch, undo, redo],
+    [history, dispatch, commitDrawings, loadDrawings, undo, redo],
   );
 }

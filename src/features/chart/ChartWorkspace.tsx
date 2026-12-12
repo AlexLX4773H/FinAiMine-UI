@@ -5,21 +5,40 @@ import type { IndexBar } from '../../data/contract';
 import { inr, num, sessionDate, shares, shortDate, weekdayDate } from '../../lib/format';
 import { isTypingTarget } from '../../lib/keys';
 import { DEFAULTS, type ChartLayout, type IndicatorConfig, type Interval, type RangeKey } from '../../lib/prefs/schema';
+import { useMinWidth } from '../../lib/useMinWidth';
 import { aggregate, niftyAnchorDate, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
 import styles from './ChartWorkspace.module.css';
-import type { ChartEngine, CrosshairPoint, IndicatorReadouts, PaneBox, VisibleRange } from './engine';
+import { DrawingBar } from './DrawingBar';
+import { DrawingStyleBar } from './DrawingStyleBar';
+import { toolForShortcut } from './drawingTools';
+import type {
+  ChartEngine,
+  CrosshairPoint,
+  DrawingSelection,
+  DrawingTool,
+  IndicatorReadouts,
+  NoteEdit,
+  PaneBox,
+  VisibleRange,
+} from './engine';
 import { IndicatorMenu } from './IndicatorMenu';
 import { catalogEntry, colorForNew } from './indicators/catalog';
 import { announceIndicators } from './indicators/readout';
 import { createKlineEngine } from './kline';
 import { useUndoableLayout } from './layoutReducer';
 import { PaneLegend } from './Legend';
+import { NoteEditor } from './NoteEditor';
 import { seriesPalette } from './theme';
 import { Toolbar } from './Toolbar';
+import { useDrawingsPersistence } from './useDrawingsPersistence';
 
 const START_STEP = -Number.MAX_SAFE_INTEGER;
 const END_STEP = Number.MAX_SAFE_INTEGER;
 const NOT_THERE = 'Not in the warehouse for this session';
+/** Below this width the drawing column is hidden (design 9.2): drawings still show, the tools need a larger screen. */
+const DRAWING_TOOLS_MIN_WIDTH = 600;
+const LOADING_DRAWINGS = 'Your saved drawings are loading';
+const UNREADABLE_DRAWINGS = "Your saved drawings couldn't be loaded, so drawing is off rather than risk replacing them";
 
 interface ChartWorkspaceProps {
   symbol: string;
@@ -111,7 +130,10 @@ export function ChartWorkspace({
   const createEngineRef = useRef(createEngine);
   createEngineRef.current = createEngine;
   // The layout is the one thing the user changes, and every change to it can be undone.
-  const { layout, dispatch, undo, redo, canUndo, canRedo } = useUndoableLayout({ ...DEFAULTS.layouts.default, ...initial });
+  const { layout, drawings, dispatch, commitDrawings, loadDrawings, undo, redo, canUndo, canRedo } = useUndoableLayout({
+    ...DEFAULTS.layouts.default,
+    ...initial,
+  });
   const { type, interval, indicators, range: wantedRange } = layout;
   const [engine, setEngine] = useState<ChartEngine | null>(null);
   const [point, setPoint] = useState<CrosshairPoint | null>(null);
@@ -123,6 +145,14 @@ export function ChartWorkspace({
   // The bar the keyboard last moved to. What is said about it is made once its indicators' values have arrived too.
   const [moved, setMoved] = useState<CrosshairPoint | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  // Drawing: the tool being placed (`null` is the cursor), the drawing that is selected, and the note being typed.
+  const [tool, setTool] = useState<DrawingTool | null>(null);
+  const [selection, setSelection] = useState<DrawingSelection | null>(null);
+  const [noteEdit, setNoteEdit] = useState<NoteEdit | null>(null);
+  const [magnet, setMagnet] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const toolsShown = useMinWidth(DRAWING_TOOLS_MIN_WIDTH);
 
   // The root is state as well as a ref: menus and tooltips are drawn inside it, which a fullscreen root needs.
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -132,6 +162,10 @@ export function ChartWorkspace({
     setRoot(el);
   }, []);
   const chartRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  // The drawings as the chart has them, as text: what it reported or was given last, so a drawing the history holds that
+  // the chart already shows (its own change, the saved ones) is never put on the chart again.
+  const shownDrawings = useRef('[]');
   const keyboardMove = useRef(false);
   // Where focus was when `/` opened the indicator menu, so closing it puts focus back there and not on the button.
   const menuReturnFocus = useRef<HTMLElement | null>(null);
@@ -143,6 +177,7 @@ export function ChartWorkspace({
   onLayoutChangeRef.current = onLayoutChange;
   const helpId = useId();
   const summaryId = useId();
+  const persistence = useDrawingsPersistence(engine, symbol);
 
   // A range the history cannot cover shows the longest one it can.
   const range: RangeKey = rangeAvailable(bars, wantedRange) ? wantedRange : 'All';
@@ -177,8 +212,21 @@ export function ChartWorkspace({
       Object.entries(heights).forEach(([id, height]) => appliedHeights.current.set(id, height));
       dispatch({ type: 'setPaneHeights', heights });
     });
+    // A finished drawing change is one step in the history (and is saved by `useDrawingsPersistence`).
+    const stopDrawings = made.onDrawingsChange(() => {
+      const list = made.getDrawings();
+      shownDrawings.current = JSON.stringify(list);
+      commitDrawings(list);
+    });
+    const stopTool = made.onDrawingTool(setTool);
+    const stopSelection = made.onDrawingSelection(setSelection);
+    const stopNote = made.onNoteEdit(setNoteEdit);
     setEngine(made);
     return () => {
+      stopDrawings();
+      stopTool();
+      stopSelection();
+      stopNote();
       stopCrosshair();
       stopRange();
       stopReadouts();
@@ -187,10 +235,18 @@ export function ChartWorkspace({
       watcher.disconnect();
       made.destroy();
       setEngine(null);
+      setTool(null);
+      setSelection(null);
+      setNoteEdit(null);
     };
-  }, [dispatch]);
+  }, [dispatch, commitDrawings]);
 
   useEffect(() => engine?.setType(type), [engine, type]);
+  useEffect(() => engine?.setMagnet(magnet), [engine, magnet]);
+  useEffect(() => engine?.setDrawingsLocked(locked), [engine, locked]);
+  useEffect(() => engine?.setDrawingsVisible(!hidden), [engine, hidden]);
+  // What one bar is comes before the bars of that size.
+  useEffect(() => engine?.setBarSize(interval), [engine, interval]);
 
   // The range is a window onto the bars, so choosing one moves the view and never sends bars. It comes before the bars:
   // new ones fit the view to the window that is set.
@@ -249,6 +305,28 @@ export function ChartWorkspace({
     if (moved) setAnnounce(announcement(moved, announceIndicators(spoken.current.indicators, spoken.current.readouts, spoken.current.bars)));
   }, [moved]);
 
+  // The saved drawings are where the history starts for them: not a step.
+  const savedDrawings = persistence.loaded;
+  useEffect(() => {
+    if (!savedDrawings) return;
+    shownDrawings.current = JSON.stringify(savedDrawings);
+    loadDrawings(savedDrawings);
+  }, [savedDrawings, loadDrawings]);
+
+  // An undo or a redo that changes the drawings puts them on the chart (silently: it is not a new step) and saves them.
+  const seenDrawings = useRef(drawings);
+  const saveDrawings = persistence.save;
+  useEffect(() => {
+    if (drawings === seenDrawings.current) return;
+    seenDrawings.current = drawings;
+    if (!engine || !persistence.ready) return;
+    const text = JSON.stringify(drawings);
+    if (text === shownDrawings.current) return;
+    shownDrawings.current = text;
+    engine.setDrawings(drawings);
+    saveDrawings(drawings);
+  }, [engine, drawings, persistence.ready, saveDrawings]);
+
   // Each change the user makes goes on to be saved. The layout it started from is not a change.
   const savedLayout = useRef(layout);
   useEffect(() => {
@@ -281,6 +359,8 @@ export function ChartWorkspace({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!engine || event.ctrlKey || event.metaKey || event.altKey) return;
+    // The drawing bar, its style bar and a note being typed have keys of their own.
+    if (event.target instanceof Element && (isTypingTarget(event.target) || event.target.closest('[data-drawing-ui]'))) return;
     // Shift with an arrow or Home/End is not ours: the browser keeps it (a selection, for one). `+` needs Shift on many keyboards.
     if (event.shiftKey && (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End')) return;
     const move = (delta: number) => {
@@ -318,10 +398,42 @@ export function ChartWorkspace({
     event.preventDefault();
   };
 
-  // Undo, redo and the indicator search belong to the workspace: they act only while focus is inside it, and never
-  // while someone is typing (a text field keeps its own undo).
+  const drawingsOn = persistence.ready && toolsShown;
+  const startTool = (next: DrawingTool | null) => {
+    if (!engine) return;
+    if (next === null) {
+      engine.cancelDrawing();
+    } else if (drawingsOn) {
+      // A drawing that is locked or hidden could not be placed, so starting one lifts both.
+      if (locked) {
+        engine.setDrawingsLocked(false);
+        setLocked(false);
+      }
+      if (hidden) {
+        engine.setDrawingsVisible(true);
+        setHidden(false);
+      }
+      engine.startDrawing(next);
+    } else {
+      return;
+    }
+    setTool(next);
+  };
+
+  // Undo, redo, the drawing keys and the indicator search belong to the workspace: they act only while focus is inside
+  // it, and never while someone is typing (a text field keeps its own undo, its own Del and its own Esc).
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.altKey || isTypingTarget(event.target instanceof Element ? event.target : null)) return;
+    if (event.defaultPrevented || isTypingTarget(event.target instanceof Element ? event.target : null)) return;
+    // `code`, not `key`: on macOS Alt changes what the key types, never which key it is.
+    const shortcut = toolForShortcut(event);
+    if (shortcut !== null) {
+      if (!event.repeat && drawingsOn) {
+        event.preventDefault();
+        startTool(shortcut);
+      }
+      return;
+    }
+    if (event.altKey) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (mod && key === 'z') {
@@ -336,9 +448,24 @@ export function ChartWorkspace({
       menuReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setMenuOpen(true);
       setSearchFocus((n) => n + 1);
+    } else if (!mod && event.key === 'Escape' && tool !== null) {
+      // Back to the cursor. A menu that was open took the Esc already (it prevents the default).
+      event.preventDefault();
+      startTool(null);
+    } else if (!mod && (event.key === 'Delete' || event.key === 'Backspace') && selection !== null && engine) {
+      event.preventDefault();
+      engine.removeSelectedDrawing();
     }
   };
 
+  const finishNote = (text: string | null) => {
+    if (noteEdit) engine?.finishNote(noteEdit.id, text);
+    setNoteEdit(null);
+    // The input is gone, and focus with it: the chart's keys need it back.
+    stageRef.current?.focus();
+  };
+
+  const palette = useMemo(() => seriesPalette(), []);
   const pricePane = indicators.filter((i) => i.pane === 'price');
   const ownPanes = indicators.filter((i) => i.pane === 'own');
   const topOf = (id: string) => panes.find((p) => p.id === id)?.top ?? 0;
@@ -366,6 +493,7 @@ export function ChartWorkspace({
         canRedo={canRedo}
         onUndo={undo}
         onRedo={redo}
+        drawingToolsHidden={!toolsShown}
         indicators={
           <IndicatorMenu
             indicators={indicators}
@@ -388,18 +516,47 @@ export function ChartWorkspace({
         role="group"
         aria-label={`${symbol} price chart`}
         aria-describedby={`${helpId} ${summaryId}`}
+        ref={stageRef}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onBlur={onBlur}
       >
         <Legend symbol={symbol} interval={interval} point={point ?? lastPoint(shown)} />
-        <div className={styles.plot}>
-          <div className={styles.canvas} ref={chartRef} />
-          <div className={styles.legends}>
-            <PaneLegend indicators={pricePane} top={topOf('price')} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
-            {ownPanes.map((cfg) => (
-              <PaneLegend key={cfg.id} indicators={[cfg]} top={topOf(cfg.id)} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
-            ))}
+        <div className={styles.body}>
+          {toolsShown && (
+            <DrawingBar
+              tool={tool}
+              onTool={startTool}
+              magnet={magnet}
+              onMagnet={setMagnet}
+              locked={locked}
+              onLocked={setLocked}
+              hidden={hidden}
+              onHidden={setHidden}
+              count={drawings.length}
+              onRemoveAll={() => engine?.clearDrawings()}
+              unavailable={persistence.ready ? undefined : persistence.unreadable ? UNREADABLE_DRAWINGS : LOADING_DRAWINGS}
+              portalContainer={root}
+            />
+          )}
+          <div className={styles.plot}>
+            <div className={styles.canvas} ref={chartRef} />
+            {toolsShown && selection && (
+              <DrawingStyleBar
+                selection={selection}
+                palette={palette}
+                onStyle={(patch) => engine?.styleSelectedDrawing(patch)}
+                onDelete={() => engine?.removeSelectedDrawing()}
+                portalContainer={root}
+              />
+            )}
+            {noteEdit && <NoteEditor key={noteEdit.id} edit={noteEdit} onDone={finishNote} />}
+            <div className={styles.legends}>
+              <PaneLegend indicators={pricePane} top={topOf('price')} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
+              {ownPanes.map((cfg) => (
+                <PaneLegend key={cfg.id} indicators={[cfg]} top={topOf(cfg.id)} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
+              ))}
+            </div>
           </div>
         </div>
         <VisuallyHidden>
