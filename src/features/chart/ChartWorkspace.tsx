@@ -5,7 +5,7 @@ import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndexBar } from '../../data/contract';
 import { inr, num, sessionDate, shares, shortDate, weekdayDate } from '../../lib/format';
 import { isTypingTarget } from '../../lib/keys';
-import { DEFAULTS, type ChartLayout, type IndicatorConfig, type Interval, type RangeKey, type SavedFormula } from '../../lib/prefs/schema';
+import { type IndicatorConfig, type Interval, type RangeKey, type SavedFormula } from '../../lib/prefs/schema';
 import { usePref } from '../../lib/prefs/usePref';
 import { useMinWidth } from '../../lib/useMinWidth';
 import { FormulaPanel } from '../formula/FormulaPanel';
@@ -34,7 +34,7 @@ import { IndicatorMenu } from './IndicatorMenu';
 import { catalogEntry, colorForNew, FORMULA_PREVIEW_ID, formulaKind, nextSeriesColor } from './indicators/catalog';
 import { announceIndicators } from './indicators/readout';
 import { createKlineEngine } from './kline';
-import { useUndoableLayout } from './layoutReducer';
+import { LayoutMenu } from './LayoutMenu';
 import { PaneLegend } from './Legend';
 import { NoteEditor } from './NoteEditor';
 import { chartColors, seriesPalette } from './theme';
@@ -42,6 +42,7 @@ import { Toolbar } from './Toolbar';
 import toolbarStyles from './Toolbar.module.css';
 import { useCompareData, useFundNames } from './useCompareData';
 import { useDrawingsPersistence } from './useDrawingsPersistence';
+import { useLayouts } from './useLayouts';
 
 const START_STEP = -Number.MAX_SAFE_INTEGER;
 const END_STEP = Number.MAX_SAFE_INTEGER;
@@ -57,10 +58,6 @@ interface ChartWorkspaceProps {
   bars: Bar[];
   /** The Nifty 50's closes, for the indicators that compare with it. Without them those show no values. */
   nifty?: readonly IndexBar[];
-  /** Where the chart starts: the saved layout. Changes after mount are the user's own. */
-  initial?: Partial<ChartLayout>;
-  /** The layout after each change the user makes (never the layout it started from), for saving. */
-  onLayoutChange?: (layout: ChartLayout) => void;
   /** The first and last visible bar, once a zoom or pan has settled. */
   onVisibleRange?: (range: VisibleRange) => void;
   /** Builds the chart in an element. Replaced by a fake in tests. */
@@ -92,6 +89,11 @@ function Legend({ symbol, interval, point }: { symbol: string; interval: Interva
       <Figure label="V" value={v?.volume == null ? null : shares(v.volume)} />
     </div>
   );
+}
+
+/** Whether the chart would have to make the indicator again for `next` to be what `before` was: another kind, pane or plot. */
+function sameKind(before: IndicatorConfig, next: IndicatorConfig): boolean {
+  return before.kind === next.kind && before.pane === next.pane && before.formula?.style === next.formula?.style;
 }
 
 function lastPoint(bars: Bar[]): CrosshairPoint | null {
@@ -132,19 +134,15 @@ export function ChartWorkspace({
   symbol,
   bars,
   nifty,
-  initial,
-  onLayoutChange,
   onVisibleRange,
   createEngine = createKlineEngine,
 }: ChartWorkspaceProps) {
   // Held in a ref: an inline function would otherwise be a new engine on every render.
   const createEngineRef = useRef(createEngine);
   createEngineRef.current = createEngine;
-  // The layout is the one thing the user changes, and every change to it can be undone.
-  const { layout, drawings, dispatch, commitDrawings, loadDrawings, undo, redo, canUndo, canRedo } = useUndoableLayout({
-    ...DEFAULTS.layouts.default,
-    ...initial,
-  });
+  // The layout is the one thing the user changes: every change can be undone, and each is saved for this stock.
+  const layouts = useLayouts(symbol);
+  const { layout, drawings, dispatch, commitDrawings, loadDrawings, undo, redo, canUndo, canRedo } = layouts;
   const { type, interval, indicators, range: wantedRange } = layout;
   const [engine, setEngine] = useState<ChartEngine | null>(null);
   const [point, setPoint] = useState<CrosshairPoint | null>(null);
@@ -192,8 +190,6 @@ export function ChartWorkspace({
   visibleRangeRef.current = onVisibleRange;
   // The pane heights the chart has been given or has reported, so none is sent back to where it came from.
   const appliedHeights = useRef(new Map<string, number>());
-  const onLayoutChangeRef = useRef(onLayoutChange);
-  onLayoutChangeRef.current = onLayoutChange;
   const helpId = useId();
   const summaryId = useId();
   const formulaId = useId();
@@ -301,7 +297,12 @@ export function ChartWorkspace({
     });
     indicators.forEach((cfg) => {
       const before = byId.get(cfg.id);
-      if (!before) engine.addIndicator(cfg);
+      if (before && !sameKind(before, cfg)) {
+        // A layout that was applied can put another indicator under an id: it is a new one, not a changed one.
+        engine.removeIndicator(cfg.id);
+        appliedHeights.current.delete(cfg.id);
+        engine.addIndicator(cfg);
+      } else if (!before) engine.addIndicator(cfg);
       else if (before !== cfg) engine.updateIndicator(cfg);
       byId.set(cfg.id, cfg);
     });
@@ -402,14 +403,6 @@ export function ChartWorkspace({
     saveDrawings(drawings);
   }, [engine, drawings, persistence.ready, saveDrawings]);
 
-  // Each change the user makes goes on to be saved. The layout it started from is not a change.
-  const savedLayout = useRef(layout);
-  useEffect(() => {
-    if (layout === savedLayout.current) return;
-    savedLayout.current = layout;
-    onLayoutChangeRef.current?.(layout);
-  }, [layout]);
-
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === rootRef.current);
     document.addEventListener('fullscreenchange', onChange);
@@ -500,7 +493,7 @@ export function ChartWorkspace({
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || isTypingTarget(event.target instanceof Element ? event.target : null)) return;
     // The formula editor's own controls (its separator, its buttons) have keys of their own.
-    if (event.target instanceof Element && event.target.closest('[data-formula-ui]')) return;
+    if (event.target instanceof Element && event.target.closest('[data-formula-ui], [data-layout-ui]')) return;
     // `code`, not `key`: on macOS Alt changes what the key types, never which key it is.
     const shortcut = toolForShortcut(event);
     if (shortcut !== null) {
@@ -639,6 +632,7 @@ export function ChartWorkspace({
           </button>
         }
         compare={<ComparePopover symbol={symbol} chips={chips} onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })} container={root} />}
+        layouts={<LayoutMenu layouts={layouts} container={root} onAnnounce={setAnnounce} />}
         portalContainer={root}
       />
       <div

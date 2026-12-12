@@ -6,6 +6,7 @@ import '../../styles/tokens.css';
 import { lastArg, makeFake, sessions, type Fake } from '../../test/chartFakes';
 import { fullDate } from '../../lib/format';
 import { Harness } from '../../test/harness';
+import { seededPrefs, type SeededPrefs } from '../../test/seededPrefs';
 import type { Bar } from './bars';
 import { ChartWorkspace } from './ChartWorkspace';
 import type { ChartEngine } from './engine';
@@ -41,17 +42,22 @@ function config(over: Partial<IndicatorConfig> = {}): IndicatorConfig {
   return { id: 'sma', kind: 'sma', params: [50], color: null, width: 1, visible: true, pane: 'price', ...over };
 }
 
-type Props = Partial<ComponentProps<typeof ChartWorkspace>>;
+type Props = Partial<ComponentProps<typeof ChartWorkspace>> & { initial?: Partial<ChartLayout> };
+
+/** The saved layouts the chart starts from and saves to: what the stock has saved is read through `prefs.own()`. */
+let prefs: SeededPrefs;
 
 function ui(props: Props = {}) {
+  const { initial: _initial, ...rest } = props;
   return (
-    <Harness>
-      <ChartWorkspace symbol="RELIANCE" bars={HISTORY} createEngine={factory} {...props} />
+    <Harness controller={prefs.controller}>
+      <ChartWorkspace symbol="RELIANCE" bars={HISTORY} createEngine={factory} {...rest} />
     </Harness>
   );
 }
 
 function mount(props: Props = {}, strict = false) {
+  prefs = seededPrefs(props.initial);
   const view = render(strict ? <StrictMode>{ui(props)}</StrictMode> : ui(props));
   return { ...view, rerenderWith: (next: Props) => view.rerender(strict ? <StrictMode>{ui(next)}</StrictMode> : ui(next)) };
 }
@@ -527,23 +533,19 @@ describe('feeding the chart bars', () => {
 
 describe('saving the layout', () => {
   it('reports each change, and not the layout it started from', async () => {
-    const onLayoutChange = vi.fn();
-    mount({ onLayoutChange }, true);
-    expect(onLayoutChange).not.toHaveBeenCalled();
+    mount({}, true);
+    expect(prefs.own()).toBeUndefined();
     await userEvent.click(screen.getByRole('radio', { name: '1Y' }));
-    expect(onLayoutChange).toHaveBeenCalledTimes(1);
-    expect(lastArg<ChartLayout>(onLayoutChange)).toMatchObject({ range: '1Y', interval: 'D', type: 'candles' });
+    expect(prefs.own()).toMatchObject({ range: '1Y', interval: 'D', type: 'candles' });
     stage().focus();
     await userEvent.keyboard('{Control>}z{/Control}');
-    expect(onLayoutChange).toHaveBeenCalledTimes(2);
-    expect(lastArg<ChartLayout>(onLayoutChange).range).toBe('6M');
+    expect(prefs.own()?.range).toBe('6M');
   });
 
   it('carries the indicators with their settings', async () => {
-    const onLayoutChange = vi.fn();
-    mount({ onLayoutChange, initial: { indicators: [config()] } });
+    mount({ initial: { indicators: [config()] } });
     await userEvent.click(screen.getByRole('button', { name: 'Hide SMA 50' }));
-    expect(lastArg<ChartLayout>(onLayoutChange).indicators).toEqual([config({ visible: false })]);
+    expect(prefs.own()?.indicators).toEqual([config({ visible: false })]);
   });
 
   it('starts from the saved layout it is given', () => {
@@ -555,14 +557,12 @@ describe('saving the layout', () => {
   });
 
   it('keeps a pane height the user dragged, and gives a saved one to the chart', () => {
-    const onLayoutChange = vi.fn();
     mount({
-      onLayoutChange,
       initial: { indicators: [config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' })], paneHeights: { rsi: 140 } },
     });
     expect(engine().setPaneHeight).toHaveBeenCalledWith('rsi', 140);
     act(() => fakes[0].resize[0]({ rsi: 180 }));
-    expect(lastArg<ChartLayout>(onLayoutChange).paneHeights).toEqual({ rsi: 180 });
+    expect(prefs.own()?.paneHeights).toEqual({ rsi: 180 });
     // What the chart reported is not sent back to it.
     expect(engine().setPaneHeight).toHaveBeenCalledTimes(1);
   });
@@ -760,12 +760,11 @@ describe('pane heights and undo', () => {
   });
 
   it('forgets a pane\u2019s height when its indicator is removed, and has it again when the removal is undone', async () => {
-    const onLayoutChange = vi.fn();
-    mount({ onLayoutChange, initial: { indicators: [rsi()], paneHeights: { rsi: 140 } } });
+    mount({ initial: { indicators: [rsi()], paneHeights: { rsi: 140 } } });
     await userEvent.click(screen.getByRole('button', { name: 'Remove RSI 14' }));
-    expect(lastArg<ChartLayout>(onLayoutChange).paneHeights).toEqual({});
+    expect(prefs.own()?.paneHeights).toEqual({});
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(lastArg<ChartLayout>(onLayoutChange).paneHeights).toEqual({ rsi: 140 });
+    expect(prefs.own()?.paneHeights).toEqual({ rsi: 140 });
     // The pane comes back with the height it had.
     expect(engine().setPaneHeight).toHaveBeenLastCalledWith('rsi', 140);
   });

@@ -6,7 +6,7 @@ import '../../styles/tokens.css';
 import { lastArg, makeFake, sessions, type Fake } from '../../test/chartFakes';
 import { Harness } from '../../test/harness';
 import { createMemoryStore, type MemoryStore } from '../../test/memoryStore';
-import type { IndicatorConfig, SavedFormula } from '../../lib/prefs/schema';
+import { DEFAULTS, type ChartLayout, type IndicatorConfig, type SavedFormula } from '../../lib/prefs/schema';
 import { ChartWorkspace } from '../chart/ChartWorkspace';
 import type { ChartEngine } from '../chart/engine';
 import { chartColors } from '../chart/theme';
@@ -39,14 +39,20 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-type Props = Partial<ComponentProps<typeof ChartWorkspace>>;
+type Props = Partial<ComponentProps<typeof ChartWorkspace>> & { initial?: Partial<ChartLayout> };
 
 function saved(over: Partial<SavedFormula> = {}): SavedFormula {
   return { name: 'Momentum', expr: 'pct_change(close, 10)', plotIn: 'own', color: series[0], width: 1, style: 'line', ...over };
 }
 
-async function mount(props: Props = {}, formulas: SavedFormula[] = []) {
+async function mount({ initial, ...props }: Props = {}, formulas: SavedFormula[] = []) {
   if (formulas.length > 0) store.seed('formulas', { items: formulas });
+  if (initial) store.seed('layouts', { ...DEFAULTS.layouts, perSymbol: { RELIANCE: { ...DEFAULTS.layouts.default, ...initial } } });
+  // The page mounts the chart once the saved layouts are read.
+  store.controller.subscribe('layouts', () => undefined);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   const view = render(
     <Harness controller={store.controller}>
       <ChartWorkspace symbol="RELIANCE" bars={HISTORY} createEngine={factory} {...props} />

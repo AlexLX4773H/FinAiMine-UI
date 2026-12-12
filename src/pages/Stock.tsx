@@ -4,7 +4,6 @@ import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import { useNiftyHistory, useStockHistory } from '../data/queries';
 import { ChartWorkspace } from '../features/chart/ChartWorkspace';
-import type { ChartLayout } from '../lib/prefs/schema';
 import { usePref } from '../lib/prefs/usePref';
 import styles from './Stock.module.css';
 
@@ -13,12 +12,8 @@ export default function Stock() {
   const { symbol = '' } = useParams();
   const history = useStockHistory(symbol);
   const nifty = useNiftyHistory();
-  const [layouts, updateLayouts, layoutStatus] = usePref('layouts');
+  const [, , layoutStatus] = usePref('layouts');
   const name = symbol.toUpperCase();
-
-  // A change to this chart is kept for this stock; stocks never opened here use the default layout.
-  const saveLayout = (layout: ChartLayout) =>
-    updateLayouts((prev) => ({ ...prev, perSymbol: { ...prev.perSymbol, [name]: layout } }));
 
   return (
     <div className={styles.page}>
@@ -31,15 +26,13 @@ export default function Stock() {
         {history.data && history.data.bars.length === 0 && (
           <EmptyState title="No price history yet">Prices appear once the warehouse holds sessions for {name}.</EmptyState>
         )}
-        {/* The saved layout is what the chart starts from, so it waits until the layout is known. */}
+        {/* The saved layouts are what the chart starts from (`useLayouts` reads and saves them), so it waits until they are known. */}
         {history.data && history.data.bars.length > 0 && layoutStatus !== 'loading' && (
           <ChartWorkspace
             key={name}
             symbol={name}
             bars={history.data.bars}
             nifty={nifty.data?.bars}
-            initial={layouts.perSymbol[name] ?? layouts.default}
-            onLayoutChange={saveLayout}
           />
         )}
       </div>

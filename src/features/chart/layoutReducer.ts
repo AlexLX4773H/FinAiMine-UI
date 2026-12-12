@@ -34,7 +34,7 @@ export type LayoutAction =
   | { type: 'setCompare'; symbols: string[] }
   /** The heights of the panes a drag changed, by the id of the indicator that owns each. */
   | { type: 'setPaneHeights'; heights: Record<string, number> }
-  /** Back to the default layout, or to `layout` when the user has saved one of their own. */
+  /** Back to the built-in default layout, or to `layout`: the user's saved default, or a named layout being applied. */
   | { type: 'reset'; layout?: ChartLayout };
 
 /** The first id for a kind that no indicator has: `sma`, then `sma_2`, `sma_3`. */
@@ -47,6 +47,23 @@ function freeId(kind: string, taken: ReadonlySet<string>): string {
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/** Text that is the same for the same value whatever order its keys were made in. */
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stable(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** Whether two layouts are the same chart: every setting, the order of the indicators and the compare list included. */
+export function sameLayout(a: ChartLayout, b: ChartLayout): boolean {
+  return a === b || stable(a) === stable(b);
 }
 
 /** Returns the very same layout when an action changes nothing, so the history never records an empty step. */
@@ -106,8 +123,11 @@ export function layoutReducer(state: ChartLayout, a: LayoutAction): ChartLayout 
       const changed = Object.entries(a.heights).some(([id, height]) => state.paneHeights[id] !== height);
       return changed ? { ...state, paneHeights: { ...state.paneHeights, ...a.heights } } : state;
     }
-    case 'reset':
-      return a.layout ?? DEFAULTS.layouts.default;
+    case 'reset': {
+      // A chart that is already what it would become is not a step.
+      const target = a.layout ?? DEFAULTS.layouts.default;
+      return sameLayout(state, target) ? state : target;
+    }
     default: {
       const unreachable: never = a;
       throw new Error(`Unknown layout action: ${JSON.stringify(unreachable)}`);
@@ -136,6 +156,8 @@ type HistoryAction =
   | { type: 'commitDrawings'; drawings: unknown[] }
   /** The drawings of the stock being shown, as saved. Not a step: it is where the history starts for them. */
   | { type: 'loadDrawings'; drawings: unknown[] }
+  /** Another stock is shown: its layout is where its history starts, and nothing of the last stock's is kept. */
+  | { type: 'restart'; layout: ChartLayout }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -176,6 +198,8 @@ function historyReducer(h: History, a: HistoryAction): History {
       if (sameDrawings(a.drawings, h.drawings) && past.length === h.past.length && future.length === h.future.length) return h;
       return { ...h, past, future, drawings: a.drawings, mergeKey: null };
     }
+    case 'restart':
+      return { past: [], present: a.layout, drawings: [], future: [], mergeKey: null };
     case 'undo': {
       const step = h.past[h.past.length - 1];
       if (!step) return h;
@@ -205,6 +229,8 @@ export interface UndoableLayout {
   commitDrawings: (drawings: unknown[]) => void;
   /** Sets the drawings of the stock now shown, without a step, and forgets the steps of the drawings of any other. */
   loadDrawings: (drawings: unknown[]) => void;
+  /** Starts the history again from `layout`, with no drawings and no steps: what showing another stock does. */
+  restart: (layout: ChartLayout) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -224,6 +250,7 @@ export function useUndoableLayout(initial: ChartLayout): UndoableLayout {
   const dispatch = useCallback((action: LayoutAction, mergeKey?: string) => send({ type: 'do', action, mergeKey: mergeKey ?? null }), []);
   const commitDrawings = useCallback((drawings: unknown[]) => send({ type: 'commitDrawings', drawings }), []);
   const loadDrawings = useCallback((drawings: unknown[]) => send({ type: 'loadDrawings', drawings }), []);
+  const restart = useCallback((layout: ChartLayout) => send({ type: 'restart', layout }), []);
   const undo = useCallback(() => send({ type: 'undo' }), []);
   const redo = useCallback(() => send({ type: 'redo' }), []);
   return useMemo(
@@ -233,11 +260,12 @@ export function useUndoableLayout(initial: ChartLayout): UndoableLayout {
       dispatch,
       commitDrawings,
       loadDrawings,
+      restart,
       undo,
       redo,
       canUndo: history.past.length > 0,
       canRedo: history.future.length > 0,
     }),
-    [history, dispatch, commitDrawings, loadDrawings, undo, redo],
+    [history, dispatch, commitDrawings, loadDrawings, restart, undo, redo],
   );
 }

@@ -77,6 +77,8 @@ interface ToolbarProps {
   formula?: ReactNode;
   /** The compare popover, which owns its own trigger. */
   compare?: ReactNode;
+  /** The layout menu, which owns its own trigger. */
+  layouts?: ReactNode;
   /**
    * Where menus and tooltips are drawn. They default to the page, which a fullscreen element hides,
    * so the workspace passes its own root.
@@ -84,7 +86,7 @@ interface ToolbarProps {
   portalContainer?: HTMLElement | null;
 }
 
-/** The chart's controls: how far back, which bars, what to draw, and the indicators. Formulas and layouts join it in later tasks. */
+/** The chart's controls: how far back, which bars, what to draw, and the indicators. */
 export function Toolbar({
   bars,
   range,
@@ -104,6 +106,7 @@ export function Toolbar({
   indicators,
   formula,
   compare,
+  layouts,
   portalContainer,
 }: ToolbarProps) {
   const reason = unavailableReason(bars);
@@ -140,6 +143,7 @@ export function Toolbar({
       {indicators}
       {formula}
       {compare}
+      {layouts}
       <div className={styles.end}>
         <IconButton
           label="Undo"

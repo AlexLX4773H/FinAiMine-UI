@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS, type ChartLayout } from '../../lib/prefs/schema';
 import { catalogEntry } from './indicators/catalog';
-import { HISTORY_LIMIT, layoutReducer, useUndoableLayout } from './layoutReducer';
+import { HISTORY_LIMIT, layoutReducer, sameLayout, useUndoableLayout } from './layoutReducer';
 
 const BASE: ChartLayout = DEFAULTS.layouts.default;
 // The reducer is given the colour, so it never reads the design tokens: any strings will do.
@@ -222,6 +222,27 @@ describe('useUndoableLayout', () => {
     expect(result.current.layout).toEqual(BASE);
     act(() => result.current.undo());
     expect(result.current.layout.indicators).toHaveLength(3);
+  });
+
+  it('a reset to a layout the chart already has is not a step, whatever order its keys were made in', () => {
+    const { result } = renderHook(() => useUndoableLayout(BASE));
+    const same: ChartLayout = JSON.parse(JSON.stringify(BASE));
+    act(() => result.current.dispatch({ type: 'reset', layout: same }));
+    expect(result.current.canUndo).toBe(false);
+    expect(sameLayout({ ...BASE, paneHeights: { a: 1, b: 2 } }, { ...BASE, paneHeights: { b: 2, a: 1 } })).toBe(true);
+    expect(sameLayout(BASE, { ...BASE, compare: ['TCS'] })).toBe(false);
+  });
+
+  it('restart begins another stock\u2019s history with no steps and no drawings', () => {
+    const { result } = renderHook(() => useUndoableLayout(BASE));
+    act(() => result.current.dispatch({ type: 'setType', value: 'area' }));
+    act(() => result.current.commitDrawings([{ id: 'a' }]));
+    const other: ChartLayout = { ...BASE, range: '1Y' };
+    act(() => result.current.restart(other));
+    expect(result.current.layout).toBe(other);
+    expect(result.current.drawings).toEqual([]);
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(false);
   });
 
   it('keeps undo, redo and dispatch stable between renders', () => {

@@ -4,6 +4,8 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../styles/tokens.css';
 import { Harness } from '../../test/harness';
+import { seededPrefs } from '../../test/seededPrefs';
+import type { ChartLayout } from '../../lib/prefs/schema';
 import { bar, lastArg, makeFake, sessions, type Fake } from '../../test/chartFakes';
 import type { Bar } from './bars';
 import { ChartWorkspace } from './ChartWorkspace';
@@ -49,10 +51,11 @@ afterEach(() => {
 
 const HISTORY = sessions('2025-06-02', 400); // about 18 months of sessions
 
-function mount(props: Partial<Parameters<typeof ChartWorkspace>[0]> = {}, strict = false) {
+function mount(props: Partial<Parameters<typeof ChartWorkspace>[0]> & { initial?: Partial<ChartLayout> } = {}, strict = false) {
+  const { initial, ...rest } = props;
   const ui = (
-    <Harness>
-      <ChartWorkspace symbol="RELIANCE" bars={HISTORY} createEngine={factory} {...props} />
+    <Harness controller={seededPrefs(initial).controller}>
+      <ChartWorkspace symbol="RELIANCE" bars={HISTORY} createEngine={factory} {...rest} />
     </Harness>
   );
   return render(strict ? <StrictMode>{ui}</StrictMode> : ui);

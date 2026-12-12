@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../styles/tokens.css';
 import type { FundNav, FundsResponse, IndexHistory, SearchResponse, StockHistory } from '../../data/contract';
 import { Harness, createTestClient } from '../../test/harness';
+import { seededPrefs, type SeededPrefs } from '../../test/seededPrefs';
 import { makeFake, sessions, type Fake } from '../../test/chartFakes';
 import { ChartWorkspace } from './ChartWorkspace';
 import { FULL_REASON } from './compare';
@@ -77,15 +78,19 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-type Props = Partial<ComponentProps<typeof ChartWorkspace>>;
+type Props = Partial<ComponentProps<typeof ChartWorkspace>> & { initial?: Partial<ChartLayout> };
 const layoutWith = (compare: string[]): Partial<ChartLayout> => ({ ...DEFAULTS.layouts.default, compare });
 
-async function mount(props: Props = {}) {
+/** What the stock has saved: read through `prefs.own()`. */
+let prefs: SeededPrefs;
+
+async function mount({ initial, ...props }: Props = {}) {
+  prefs = seededPrefs(initial);
   const client = createTestClient();
   let view!: ReturnType<typeof render>;
   await act(async () => {
     view = render(
-      <Harness client={client}>
+      <Harness client={client} controller={prefs.controller}>
         <ChartWorkspace symbol="RELIANCE" bars={HISTORY} createEngine={factory} {...props} />
       </Harness>,
     );
@@ -114,15 +119,14 @@ async function emit(r: CompareReadout) {
 
 describe('the Compare popover', () => {
   it('adds the Nifty 50 with one click: silver, dashed, and the axis switches to percent', async () => {
-    const onLayoutChange = vi.fn();
-    await mount({ onLayoutChange });
+    await mount();
     // Nothing is compared yet: the engine is told so, and the price axis stays.
     expect(lastSeries()).toEqual([]);
     const dialog = await openCompare();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Nifty 50' }));
     await waitFor(() => expect(lastSeries()).toHaveLength(1));
     expect(lastSeries()[0]).toMatchObject({ id: 'nifty50', label: 'Nifty 50', color: silver, dashed: true });
-    expect(onLayoutChange).toHaveBeenLastCalledWith(expect.objectContaining({ compare: ['nifty50'] }));
+    expect(prefs.own()).toEqual(expect.objectContaining({ compare: ['nifty50'] }));
     // On the chart now: a chip with a remove button, and the one-click chip shows it is pressed.
     expect(within(dialog).getByRole('button', { name: 'Nifty 50' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(dialog).getByRole('button', { name: 'Remove Nifty 50' })).toBeInTheDocument();
@@ -143,8 +147,7 @@ describe('the Compare popover', () => {
   });
 
   it('finds a stock by search, never offers the stock itself, and adds the highlighted one on Enter', async () => {
-    const onLayoutChange = vi.fn();
-    await mount({ onLayoutChange });
+    await mount();
     const dialog = await openCompare();
     const search = within(dialog).getByRole('combobox', { name: 'Search stocks and funds to compare' });
     expect(search).toHaveFocus();
@@ -160,7 +163,7 @@ describe('the Compare popover', () => {
     await userEvent.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => expect(lastSeries().map((s) => s.id)).toEqual(['TCS']));
     expect(lastSeries()[0].color).toBe(palette[0]);
-    expect(onLayoutChange).toHaveBeenLastCalledWith(expect.objectContaining({ compare: ['TCS'] }));
+    expect(prefs.own()).toEqual(expect.objectContaining({ compare: ['TCS'] }));
     // It stays open for the next one, and says what happened.
     expect(search).toHaveFocus();
     expect(search).toHaveValue('');
@@ -215,8 +218,7 @@ describe('the Compare popover', () => {
   });
 
   it('names each remove button, and taking off the last series puts the price axis back', async () => {
-    const onLayoutChange = vi.fn();
-    await mount({ initial: layoutWith(['nifty50', 'TCS']), onLayoutChange });
+    await mount({ initial: layoutWith(['nifty50', 'TCS']) });
     const dialog = await openCompare();
     expect(within(dialog).getByText('2 of 4')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove TCS' }));
@@ -225,7 +227,7 @@ describe('the Compare popover', () => {
     expect(within(dialog).getByRole('combobox')).toHaveFocus();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Nifty 50' }));
     await waitFor(() => expect(lastSeries()).toEqual([]));
-    expect(onLayoutChange).toHaveBeenLastCalledWith(expect.objectContaining({ compare: [] }));
+    expect(prefs.own()).toEqual(expect.objectContaining({ compare: [] }));
   });
 
   it('keeps the colour of a series that stays when another is taken off', async () => {
@@ -293,8 +295,7 @@ describe('the fifth compare series', () => {
   const FOUR = ['nifty50', 'TCS', 'INFY', 'fund:120503'];
 
   it('fifth compare is refused: adding is disabled with the reason in a tooltip, and a typed search adds nothing', async () => {
-    const onLayoutChange = vi.fn();
-    await mount({ initial: layoutWith(FOUR), onLayoutChange });
+    await mount({ initial: layoutWith(FOUR) });
     await waitFor(() => expect(lastSeries()).toHaveLength(4));
     const dialog = await openCompare();
     const search = within(dialog).getByRole('combobox');
@@ -306,7 +307,8 @@ describe('the fifth compare series', () => {
     await userEvent.keyboard('hdfc{Enter}');
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     expect(lastSeries()).toHaveLength(4);
-    expect(onLayoutChange).not.toHaveBeenCalled();
+    // Nothing changed, so nothing was saved over what the stock started from.
+    expect(prefs.own()).toBe(prefs.seed);
     expect(within(dialog).getByRole('status')).toHaveTextContent(FULL_REASON);
   });
 
