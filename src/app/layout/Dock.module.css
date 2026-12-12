@@ -64,6 +64,8 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* The containing block of visually hidden text inside it: left out, it would sit in the page and make the window scroll. */
+  position: relative;
 }
 
 .iconButton {

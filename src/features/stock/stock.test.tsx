@@ -1,0 +1,314 @@
+import { act, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IndexBar, NewsResponse, StockBar, StockDetail } from '../../data/contract';
+import { UnavailableError } from '../../data/errors';
+import { renderApp } from '../../test/harness';
+import { createMemoryStore, type MemoryStore } from '../../test/memoryStore';
+import { seededPrefs } from '../../test/seededPrefs';
+import { detail, MODEL } from '../../test/stockFixtures';
+import { ChartTable } from './ChartTable';
+import { DetailsTab } from './DetailsTab';
+import { StockHeader } from './StockHeader';
+import { StockNewsTab } from './StockNewsTab';
+import { VsNiftyCard } from './VsNiftyCard';
+
+const source = vi.hoisted(() => ({ news: vi.fn() }));
+vi.mock('../../data/source', () => ({ dataSource: source }));
+
+const MINUS = '\u2212';
+const DASH = '\u2014';
+const NOT_ADVICE = 'Not financial advice.';
+
+function bar(date: string, close: number | null, over: Partial<StockBar> = {}): StockBar {
+  return {
+    date,
+    open: close,
+    high: close === null ? null : close + 2,
+    low: close === null ? null : close - 2,
+    close,
+    volume: 1_000_000,
+    delivery_pct: 50,
+    delivery_spike: false,
+    avg_sentiment: null,
+    news_count: null,
+    ...over,
+  };
+}
+
+async function mount(ui: ReactElement, store: MemoryStore | null = null) {
+  const controller = store ? store.controller : seededPrefs().controller;
+  return renderApp(ui, { controller });
+}
+
+describe('the stock header', () => {
+  it('shows price, signed change and vs Nifty pts', async () => {
+    await mount(<StockHeader detail={detail()} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'RELIANCE' })).toBeInTheDocument();
+    expect(screen.getByText('Reliance Industries')).toBeInTheDocument();
+    expect(screen.getByText('NSE · Close of Wed 9 Dec')).toBeInTheDocument();
+    expect(screen.getByText('₹2,941.10')).toBeInTheDocument();
+    expect(screen.getByText('+36.05')).toBeInTheDocument();
+    expect(screen.getByText('+1.24%')).toBeInTheDocument();
+    expect(screen.getByText('+0.82 pts')).toBeInTheDocument();
+    expect(screen.getByText('vs Nifty')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add RELIANCE to watchlist' })).toBeInTheDocument();
+  });
+
+  it('signs a fall with a true minus and shows a missing change as a dash with its reason', async () => {
+    const quote = { ...detail().quote, change: -12.5, change_pct: -0.43, excess_1d_pts: null };
+    await mount(<StockHeader detail={detail({ quote })} />);
+    expect(screen.getByText(`${MINUS}12.50`)).toBeInTheDocument();
+    expect(screen.getByText(`${MINUS}0.43%`)).toBeInTheDocument();
+    expect(screen.getByText(/Not available: .*Nifty/)).toBeInTheDocument();
+  });
+
+  it('describes the 52-week range in words, with the low, the high and the close', async () => {
+    await mount(<StockHeader detail={detail()} />);
+    const range = screen.getByRole('group', { name: /52-week range/ });
+    expect(range).toHaveAccessibleName(/low ₹2,220\.30, high ₹3,217\.60, close ₹2,941\.10, 72% of the way up/);
+    expect(range).toHaveAttribute('tabindex', '0');
+  });
+
+  it('says why the 52-week range is missing instead of drawing an empty bar', async () => {
+    const quote = { ...detail().quote, week_52_high: null, week_52_low: null, pos_52w: null };
+    await mount(<StockHeader detail={detail({ quote })} />);
+    expect(screen.queryByRole('group', { name: /52-week range/ })).toBeNull();
+    expect(screen.getByText(/Not available: .*52 weeks/)).toBeInTheDocument();
+  });
+});
+
+describe('the Details dock', () => {
+  const noBars: StockBar[] = [];
+  const noNifty: IndexBar[] = [];
+  const renderDetails = (d: StockDetail, store: MemoryStore | null = null) =>
+    mount(<DetailsTab detail={d} bars={noBars} nifty={noNifty} range={null} />, store);
+  const section = (name: RegExp) => screen.getByRole('region', { name });
+
+  it('keeps the six sections in order, VS NIFTY 50 on top', async () => {
+    await renderDetails(detail());
+    const names = screen.getAllByRole('region').map((r) => r.getAttribute('aria-labelledby') && document.getElementById(r.getAttribute('aria-labelledby') ?? '')?.textContent);
+    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Model · next session', 'Fundamentals', 'Sentiment · 7 days']);
+  });
+
+  it('hides the estimate and shows the fixed copy when the model does not beat the baseline', async () => {
+    await renderDetails(detail({ model: { ...MODEL, beats_baseline: false } }));
+    const model = within(section(/model/i));
+    expect(model.getByText("Doesn't beat a 'no change' guess. Treat as noise.")).toBeInTheDocument();
+    expect(model.queryByText('+0.64%')).toBeNull();
+    expect(model.queryByText('₹2,959.93')).toBeNull();
+    // What it was tested against is still said.
+    expect(model.getByText(/57\.4%/)).toBeInTheDocument();
+    expect(model.getByText(NOT_ADVICE)).toBeInTheDocument();
+  });
+
+  it('shows the estimate, the implied close and the baseline when it does, and still ends with the disclaimer', async () => {
+    await renderDetails(detail());
+    const model = within(section(/model/i));
+    expect(model.getByText('+0.64%')).toBeInTheDocument();
+    expect(model.getByText('₹2,959.93')).toBeInTheDocument();
+    expect(model.getByText('Yes')).toBeInTheDocument();
+    expect(model.getByText(/v14/)).toBeInTheDocument();
+    expect(model.getByText('Trained through')).toBeInTheDocument();
+    expect(model.getByText('30 Nov 2026')).toBeInTheDocument();
+    // The section's body ends with it.
+    const body = section(/model/i).lastElementChild;
+    expect(body?.lastElementChild?.lastElementChild).toHaveTextContent(/^Not financial advice\.$/);
+  });
+
+  it('shows a dash with the reason for a fundamental the warehouse has not got', async () => {
+    const fundamentals = { ...detail().fundamentals!, pe: null, eps: null, debt_to_equity: null };
+    await renderDetails(detail({ fundamentals }));
+    const f = within(section(/fundamentals/i));
+    expect(f.getAllByText(DASH, { exact: false }).length).toBeGreaterThanOrEqual(3);
+    expect(f.getAllByText('Not available: Not reported for FY2026')).toHaveLength(3);
+    // A figure that is there is still shown, and none of the missing ones is a zero.
+    expect(f.getByText('2.30')).toBeInTheDocument();
+    expect(f.queryByText('0.00')).toBeNull();
+    expect(f.getByText('FY2026')).toBeInTheDocument();
+  });
+
+  it('says why every fundamental is missing when the stock has none at all', async () => {
+    await renderDetails(detail({ fundamentals: null }));
+    const f = within(section(/fundamentals/i));
+    expect(f.getAllByText('Not available: No fundamentals in the warehouse for this stock').length).toBe(7);
+  });
+
+  it('collapses a section, and remembers it across a remount', async () => {
+    const store = createMemoryStore();
+    const first = await renderDetails(detail(), store);
+    const toggle = screen.getByRole('button', { name: /technicals/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const controls = toggle.getAttribute('aria-controls');
+    expect(controls).toBeTruthy();
+    expect(document.getElementById(controls ?? '')).toBeVisible();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById(controls ?? '')).not.toBeVisible();
+    first.unmount();
+
+    await renderDetails(detail(), store);
+    expect(screen.getByRole('button', { name: /technicals/i })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /^session/i })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('saves the folded sections in the prefs, and reads prefs saved before the page existed as all open', async () => {
+    const store = createMemoryStore();
+    // Prefs from before this field existed.
+    store.seed('prefs', { sidebar: {}, dock: {}, explanations: true, screenerColumns: [], recent: [] });
+    await renderDetails(detail(), store);
+    for (const name of [/^vs nifty/i, /^session/i, /technicals/i, /model/i, /fundamentals/i, /sentiment/i]) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true');
+    }
+    await userEvent.click(screen.getByRole('button', { name: /fundamentals/i }));
+    await act(async () => {
+      await store.controller.flushAll();
+    });
+    const saved = store.puts.filter((p) => p.key === 'prefs').pop()?.value as { sectionsClosed?: string[] } | undefined;
+    expect(saved?.sectionsClosed).toEqual(['fundamentals']);
+  });
+
+  it('puts a link to the stock news in the sentiment section', async () => {
+    await renderDetails(detail());
+    const link = within(section(/sentiment/i)).getByRole('link', { name: /RELIANCE/ });
+    expect(link).toHaveAttribute('href', '/news?symbols=RELIANCE');
+  });
+});
+
+describe('VS NIFTY 50', () => {
+  // The stock goes 100 -> 111.4 and the index 1000 -> 1041.8 over the range; both are on the same four sessions.
+  const stock = [bar('2026-06-09', 100), bar('2026-09-01', 105), bar('2026-11-02', 98), bar('2026-12-09', 111.4)];
+  const nifty: IndexBar[] = [
+    { date: '2026-06-09', close: 1000 },
+    { date: '2026-09-01', close: 1010 },
+    { date: '2026-11-02', close: 990 },
+    { date: '2026-12-09', close: 1041.8 },
+  ];
+
+  it('gives both returns and the excess over the dates it covers, and says which dates', async () => {
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={nifty} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
+    expect(screen.getByText('+11.40%')).toBeInTheDocument();
+    expect(screen.getByText('+4.18%')).toBeInTheDocument();
+    expect(screen.getByText('+7.22 pts')).toBeInTheDocument();
+    expect(screen.getByText('9 Jun 2026 to 9 Dec 2026')).toBeInTheDocument();
+  });
+
+  it('follows the visible range: zoomed in, it measures only what is on screen and says so', async () => {
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={nifty} range={{ from: '2026-09-01', to: '2026-11-02' }} />);
+    // 105 -> 98 is -6.67%, 1010 -> 990 is -1.98%: the stock is 4.69 points behind.
+    expect(screen.getByText(`${MINUS}6.67%`)).toBeInTheDocument();
+    expect(screen.getByText(`${MINUS}1.98%`)).toBeInTheDocument();
+    expect(screen.getByText(`${MINUS}4.69 pts`)).toBeInTheDocument();
+    expect(screen.getByText('1 Sep 2026 to 2 Nov 2026')).toBeInTheDocument();
+  });
+
+  it('tells the two lines apart without colour: a legend with a solid and a dashed key, and a labelled picture', async () => {
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={nifty} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
+    const picture = screen.getByRole('img', { name: /RELIANCE .*11\.40%.* Nifty 50 .*4\.18%/ });
+    expect(picture.querySelector('path[data-series="nifty"]')).toHaveAttribute('stroke-dasharray');
+    expect(picture.querySelector('path[data-series="stock"]')).not.toHaveAttribute('stroke-dasharray');
+    expect(screen.getByText('Nifty 50')).toBeInTheDocument();
+  });
+
+  it('shows a dash with its reason when fewer than two sessions are on both lines', async () => {
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={[]} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
+    expect(screen.getByText(/Not available: .*Nifty 50/)).toBeInTheDocument();
+    expect(screen.queryByText(/pts$/)).toBeNull();
+  });
+});
+
+describe('the chart as a table', () => {
+  it('lists the visible bars with a caption and header cells, and a dash for a session with no close', async () => {
+    const bars = [bar('2026-12-07', 100), bar('2026-12-08', null, { volume: null, delivery_pct: null }), bar('2026-12-09', 102.5)];
+    await mount(<ChartTable symbol="RELIANCE" interval="D" bars={bars} />);
+    const table = screen.getByRole('table', { name: /RELIANCE/ });
+    expect(within(table).getByText(/RELIANCE daily bars, 7 Dec to 9 Dec 2026, 3 bars/)).toBeInTheDocument();
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Date',
+      'Open',
+      'High',
+      'Low',
+      'Close',
+      'Volume',
+      'Delivery %',
+    ]);
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(4);
+    expect(within(rows[1]).getByRole('rowheader')).toHaveTextContent('Mon 7 Dec 2026');
+    expect(within(rows[1]).getAllByText('100.00')).toHaveLength(2);
+    // The empty session reads as missing, never as a price of 0.
+    expect(within(rows[2]).getAllByText(/Not available/).length).toBe(6);
+    expect(within(rows[2]).queryByText('0.00')).toBeNull();
+    expect(within(rows[3]).getAllByText('102.50')).toHaveLength(2);
+  });
+
+  it('says there is nothing to list when no bar is visible', async () => {
+    await mount(<ChartTable symbol="RELIANCE" interval="W" bars={[]} />);
+    expect(screen.getByText(/No bars in view/)).toBeInTheDocument();
+  });
+});
+
+describe('the News tab', () => {
+  const item = (id: string, headline: string, over: Record<string, unknown> = {}) => ({
+    id,
+    published_at_ist: '2026-12-09T14:05:00+05:30',
+    source: 'Mint',
+    headline,
+    url: `https://example.com/${id}`,
+    snippet: 'The snippet',
+    symbols: ['RELIANCE'],
+    sentiment_label: 'bullish',
+    sentiment_compound: 0.4,
+    ...over,
+  });
+  const respond = (items: unknown[]): NewsResponse =>
+    ({ as_of: '2026-12-09', source: 'test', items, next_cursor: null, summary: {} }) as unknown as NewsResponse;
+
+  beforeEach(() => {
+    source.news.mockReset();
+  });
+
+  it('renders a headline and a snippet as text, so a literal "<" never becomes markup', async () => {
+    source.news.mockResolvedValue(
+      respond([item('a', 'Profit <5% drop hits <b>RELIANCE</b>', { snippet: 'Margins <10% and <script>alert(1)</script> more' })]),
+    );
+    const view = await mount(<StockNewsTab symbol="RELIANCE" />);
+    expect(screen.getByText('Profit <5% drop hits <b>RELIANCE</b>')).toBeInTheDocument();
+    expect(screen.getByText('Margins <10% and <script>alert(1)</script> more')).toBeInTheDocument();
+    expect(view.container.querySelector('b, script')).toBeNull();
+  });
+
+  it('asks for this stock only, shows the time in IST from the API offset, and links to all the news', async () => {
+    source.news.mockResolvedValue(respond([item('a', 'Reliance results'), item('b', 'Other', { published_at_ist: '2026-12-09T08:30:00Z', sentiment_label: null })]));
+    await mount(<StockNewsTab symbol="RELIANCE" />);
+    expect(source.news).toHaveBeenCalledWith(expect.objectContaining({ symbols: ['RELIANCE'], limit: 20 }));
+    expect(screen.getByText(/9 Dec, 14:05 IST/)).toBeInTheDocument();
+    expect(screen.getByText(/9 Dec, 14:00 IST/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reliance results' })).toHaveAttribute('href', 'https://example.com/a');
+    expect(screen.getByRole('link', { name: /All news for RELIANCE/ })).toHaveAttribute('href', '/news?symbols=RELIANCE');
+    // A label is a word, never only a colour.
+    expect(screen.getByText('Bullish')).toBeInTheDocument();
+  });
+
+  it('does not link a headline whose address is not a web page', async () => {
+    source.news.mockResolvedValue(respond([item('a', 'Odd one', { url: 'javascript:alert(1)' })]));
+    await mount(<StockNewsTab symbol="RELIANCE" />);
+    expect(screen.getByText('Odd one')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Odd one' })).toBeNull();
+  });
+
+  it('says there is no news instead of showing an empty list', async () => {
+    source.news.mockResolvedValue(respond([]));
+    await mount(<StockNewsTab symbol="RELIANCE" />);
+    expect(screen.getByText(/No headlines for RELIANCE/)).toBeInTheDocument();
+  });
+
+  it('says so, with a way to try again, when the news cannot be read', async () => {
+    source.news.mockImplementation(async () => {
+      throw new UnavailableError();
+    });
+    await mount(<StockNewsTab symbol="RELIANCE" />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Can't reach FinAiMine right now/);
+  });
+});

@@ -14,16 +14,16 @@ const NO_NEWS = 'No news scored in the last session';
 
 const dayTotal = (d: DayCounts) => d.bullish + d.bearish + d.neutral;
 
-function counts(c: { bullish: number; bearish: number; neutral: number }): string {
+export function counts(c: { bullish: number; bearish: number; neutral: number }): string {
   return `${num(c.bullish)} bullish · ${num(c.bearish)} bearish · ${num(c.neutral)} neutral`;
 }
 
 /** One stacked column per day, bullish on top and bearish at the bottom, tall in proportion to the busiest day. */
-function Strip({ days }: { days: readonly DayCounts[] }) {
+export function Strip({ days, columns = 14 }: { days: readonly DayCounts[]; columns?: number }) {
   const busiest = Math.max(1, ...days.map(dayTotal));
   return (
     <div className={styles.stripBlock}>
-      <div className={styles.strip} aria-hidden="true">
+      <div className={styles.strip} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} aria-hidden="true">
         {days.map((d) => (
           <Tip key={d.date} label={`${weekdayDate(d.date)}: ${counts(d)}`} side="top">
             <span className={styles.day} data-day={d.date}>

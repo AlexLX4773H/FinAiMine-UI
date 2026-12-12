@@ -71,6 +71,9 @@ interface ToolbarProps {
   onRedo: () => void;
   /** The window is too narrow for the drawing column (design 9.2): the overflow menu says so. */
   drawingToolsHidden?: boolean;
+  /** The bars are shown as a table instead of the chart. Both props, or neither: without them the menu has no such item. */
+  tableView?: boolean;
+  onTableView?: (on: boolean) => void;
   /** The indicator menu, which owns its own trigger. */
   indicators?: ReactNode;
   /** The button that opens the formula editor. */
@@ -103,6 +106,8 @@ export function Toolbar({
   onUndo,
   onRedo,
   drawingToolsHidden = false,
+  tableView = false,
+  onTableView,
   indicators,
   formula,
   compare,
@@ -173,7 +178,7 @@ export function Toolbar({
         >
           {fullscreen ? <Minimize2 size={16} strokeWidth={1.5} aria-hidden /> : <Maximize2 size={16} strokeWidth={1.5} aria-hidden />}
         </IconButton>
-        {drawingToolsHidden && (
+        {(drawingToolsHidden || onTableView) && (
           <DropdownMenu.Root>
             <Tip label="More" side="bottom" container={portalContainer}>
               <DropdownMenu.Trigger className={styles.icon} aria-label="More">
@@ -182,7 +187,19 @@ export function Toolbar({
             </Tip>
             <DropdownMenu.Portal container={portalContainer}>
               <DropdownMenu.Content className={menu.menu} align="end" sideOffset={4} collisionPadding={8}>
-                <DropdownMenu.Label className={menu.label}>{DRAWING_TOOLS_NOTE}</DropdownMenu.Label>
+                {onTableView && (
+                  <DropdownMenu.CheckboxItem
+                    className={`${menu.item} ${menu.spread}`}
+                    checked={tableView}
+                    onCheckedChange={onTableView}
+                  >
+                    View as table
+                    <DropdownMenu.ItemIndicator className={menu.check}>
+                      <Check size={14} strokeWidth={1.5} aria-hidden />
+                    </DropdownMenu.ItemIndicator>
+                  </DropdownMenu.CheckboxItem>
+                )}
+                {drawingToolsHidden && <DropdownMenu.Label className={menu.label}>{DRAWING_TOOLS_NOTE}</DropdownMenu.Label>}
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>

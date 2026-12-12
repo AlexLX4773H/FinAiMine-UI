@@ -74,6 +74,11 @@ export interface PrefsState {
   explanations: boolean;
   screenerColumns: string[];
   recent: WatchItem[];
+  /**
+   * The stock page's Details sections the user has folded away (their ids). Absent in prefs saved before the page
+   * existed, so read it as `?? []` (all open): the stored value is whatever the server kept.
+   */
+  sectionsClosed?: string[];
 }
 
 /** Drawing overlays are KLineChart's own objects; the chart module owns their shape. */
@@ -156,6 +161,7 @@ export const DEFAULTS: { [K in FixedKey]: StateValue<K> } = guarded({
     explanations: true,
     screenerColumns: DEFAULT_SCREENER_COLUMNS,
     recent: [],
+    sectionsClosed: [],
   },
 });
 

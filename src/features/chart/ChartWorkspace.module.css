@@ -61,6 +61,18 @@
   pointer-events: none;
 }
 
+/* The bars as a table take the chart's place. The chart stays where it is, hidden, so its size and zoom are untouched. */
+.table {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: var(--surface);
+}
+
+.plot[data-table='true'] > :not(.table) {
+  visibility: hidden;
+}
+
 /* The figures under the crosshair, in a row of their own above the chart, so they never sit on a price. */
 .legend {
   display: flex;

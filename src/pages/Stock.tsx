@@ -1,24 +1,101 @@
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { useBand } from '../app/layout/bands';
+import { useDockSlot } from '../app/layout/DockContext';
+import { usePalette } from '../app/palette/PaletteContext';
 import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
-import { useNiftyHistory, useStockHistory } from '../data/queries';
+import { NotFoundError } from '../data/errors';
+import { useNiftyHistory, useStock, useStockHistory } from '../data/queries';
 import { ChartWorkspace } from '../features/chart/ChartWorkspace';
+import type { VisibleRange } from '../features/chart/engine';
+import { useRecordRecent } from '../features/search/useRecordRecent';
+import { ChartTable } from '../features/stock/ChartTable';
+import { DetailsTab } from '../features/stock/DetailsTab';
+import { StockHeader } from '../features/stock/StockHeader';
+import { StockNewsTab } from '../features/stock/StockNewsTab';
 import { usePref } from '../lib/prefs/usePref';
 import styles from './Stock.module.css';
 
-/** For now the title and the chart; the header, dock and the rest of the page are built on top of this. */
+/** The stock page: the header, the chart workspace, and Details and News in the dock (stacked under the chart on a phone). */
 export default function Stock() {
   const { symbol = '' } = useParams();
+  const name = symbol.toUpperCase();
+  const stock = useStock(symbol);
   const history = useStockHistory(symbol);
   const nifty = useNiftyHistory();
   const [, , layoutStatus] = usePref('layouts');
-  const name = symbol.toUpperCase();
+  const palette = usePalette();
+  const stacked = useBand() === 'mobile';
+
+  // What the chart shows now, which the VS NIFTY 50 card measures. A new stock starts with nothing reported.
+  const [range, setRange] = useState<VisibleRange | null>(null);
+  useEffect(() => setRange(null), [name]);
+
+  // The palette's Recent list: a stock that opened is one that exists.
+  useRecordRecent('stock', stock.data?.symbol ?? '');
+
+  const unknown = stock.error instanceof NotFoundError || history.error instanceof NotFoundError;
+  // The search opens by itself for a symbol that is not tracked, once for each.
+  const openPalette = palette.open;
+  useEffect(() => {
+    if (unknown) openPalette();
+  }, [unknown, name, openPalette]);
+
+  const bars = history.data?.bars;
+  const niftyBars = nifty.data?.bars;
+  const details = useMemo(() => {
+    if (stock.data) return <DetailsTab detail={stock.data} bars={bars ?? []} nifty={niftyBars ?? []} range={range} />;
+    if (stock.isError) return <PanelError error={stock.error} onRetry={() => void stock.refetch()} dataUpdatedAt={stock.dataUpdatedAt} />;
+    return (
+      <div className={styles.loading} aria-hidden="true">
+        <Skeleton height={168} />
+        <Skeleton height={120} />
+        <Skeleton height={120} />
+      </div>
+    );
+  }, [stock.data, stock.isError, stock.error, stock.dataUpdatedAt, stock.refetch, bars, niftyBars, range]);
+  const news = useMemo(() => <StockNewsTab symbol={name} />, [name]);
+
+  // On a phone there is no dock: the sections go under the chart instead.
+  useDockSlot(stacked || unknown ? {} : { details, news, defaultTab: 'details' });
+
+  if (unknown) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.unknown}>
+          <h1 className={styles.title}>{name}</h1>
+          <EmptyState
+            title={`FinAiMine doesn't track ${name}. It tracks the Nifty 50.`}
+            action={
+              <button type="button" className={styles.search} onClick={() => palette.open()}>
+                Search for a stock
+              </button>
+            }
+          >
+            Pick one of its stocks to open its chart.
+          </EmptyState>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className={styles.page}>
-      <h1 className={styles.title}>{name}</h1>
-      <div className={styles.body}>
+    <div className={styles.page} data-page data-stacked={stacked ? 'true' : undefined}>
+      {stock.data ? (
+        <StockHeader detail={stock.data} />
+      ) : (
+        <div className={styles.headerLoading}>
+          <h1 className={styles.title}>{name}</h1>
+          {stock.isError ? (
+            <PanelError error={stock.error} onRetry={() => void stock.refetch()} dataUpdatedAt={stock.dataUpdatedAt} />
+          ) : (
+            <Skeleton width={240} height={40} />
+          )}
+        </div>
+      )}
+      <div className={styles.chart}>
         {(history.isPending || layoutStatus === 'loading') && !history.isError && <Skeleton height="100%" />}
         {history.isError && (
           <PanelError error={history.error} onRetry={() => void history.refetch()} dataUpdatedAt={history.dataUpdatedAt} />
@@ -33,9 +110,22 @@ export default function Stock() {
             symbol={name}
             bars={history.data.bars}
             nifty={nifty.data?.bars}
+            onVisibleRange={setRange}
+            renderTable={({ bars: shown, interval }) => <ChartTable symbol={name} interval={interval} bars={shown} />}
           />
         )}
       </div>
+      {stacked && (
+        <div className={styles.sections}>
+          {details}
+          <section className={styles.news} aria-labelledby="stock-news">
+            <h2 id="stock-news" className={styles.newsTitle}>
+              News
+            </h2>
+            {news}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

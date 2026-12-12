@@ -1,0 +1,61 @@
+/* A thin track, a gold dot at the close, and the two ends' values that appear on hover or focus. */
+.bar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 120px;
+  height: 24px;
+  border-radius: var(--radius-input);
+  cursor: default;
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  background: var(--border-control);
+  border-radius: var(--radius-pill);
+}
+
+/* The close: the security in focus, so gold. A ring of the page ground keeps it clear of the track. */
+.dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  background: var(--gold);
+  border: 2px solid var(--bg);
+  border-radius: var(--radius-pill);
+  box-sizing: content-box;
+}
+
+.ends {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  color: var(--silver);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  width: max-content;
+  min-width: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.bar:hover .ends,
+.bar:focus-visible .ends {
+  opacity: 1;
+}

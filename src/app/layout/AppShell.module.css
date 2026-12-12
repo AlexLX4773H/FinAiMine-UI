@@ -55,6 +55,8 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  /* The containing block of visually hidden text inside a page: left out, it would sit in the window and make it scroll. */
+  position: relative;
 }
 
 /* Only ever focused by code (the palette returning focus to the page), never a tab stop. */

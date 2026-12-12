@@ -1,0 +1,82 @@
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
+.symbol {
+  margin: 0;
+  font-size: var(--t-lg);
+  line-height: var(--t-lg-lh);
+  font-weight: 600;
+}
+
+.name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session {
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.figures {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  font-variant-numeric: tabular-nums;
+}
+
+.price {
+  font-size: var(--t-2xl);
+  line-height: var(--t-2xl-lh);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.change {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: var(--t-md);
+  line-height: var(--t-md-lh);
+}
+
+/* The market's own colour: every return is followed by what the Nifty 50 did. */
+.versus {
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  white-space: nowrap;
+}
+
+.excess {
+  color: var(--silver);
+}
+
+.range {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}

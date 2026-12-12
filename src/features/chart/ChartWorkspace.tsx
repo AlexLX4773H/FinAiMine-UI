@@ -1,5 +1,5 @@
 import { FunctionSquare } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
@@ -50,6 +50,14 @@ const END_STEP = Number.MAX_SAFE_INTEGER;
 const NOT_THERE = 'Not in the warehouse for this session';
 /** Below this width the drawing column is hidden (design 9.2): drawings still show, the tools need a larger screen. */
 const DRAWING_TOOLS_MIN_WIDTH = 600;
+/**
+ * A held arrow key repeats about thirty times a second; a screen reader that spoke each bar would never catch up. The
+ * first move is said at once, and the rest wait: at most one announcement in this many milliseconds, the latest.
+ */
+const ANNOUNCE_EVERY_MS = 400;
+const TABLE_OPEN_NOTE = 'Showing the bars as a table';
+const TABLE_CLOSED_NOTE = 'Showing the chart';
+const TABLE_DRAWING_NOTE = 'Drawing is off while the bars are shown as a table';
 const LOADING_DRAWINGS = 'Your saved drawings are loading';
 const UNREADABLE_DRAWINGS = "Your saved drawings couldn't be loaded, so drawing is off rather than risk replacing them";
 
@@ -61,6 +69,11 @@ interface ChartWorkspaceProps {
   nifty?: readonly IndexBar[];
   /** The first and last visible bar, once a zoom or pan has settled. */
   onVisibleRange?: (range: VisibleRange) => void;
+  /**
+   * The bars on screen as a table. When given, the toolbar's overflow menu offers *View as table*, which is only a view:
+   * it is not in the layout, so it is never saved and never an undo step.
+   */
+  renderTable?: (view: { bars: Bar[]; interval: Interval }) => ReactNode;
   /** Builds the chart in an element. Replaced by a fake in tests. */
   createEngine?: (container: HTMLElement) => ChartEngine;
 }
@@ -136,6 +149,7 @@ export function ChartWorkspace({
   bars,
   nifty,
   onVisibleRange,
+  renderTable,
   createEngine = createKlineEngine,
 }: ChartWorkspaceProps) {
   // Held in a ref: an inline function would otherwise be a new engine on every render.
@@ -162,6 +176,9 @@ export function ChartWorkspace({
   // The bar the keyboard last moved to. What is said about it is made once its indicators' values have arrived too.
   const [moved, setMoved] = useState<CrosshairPoint | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  // What the chart reports as on screen: the table lists exactly these bars. A view, not a layout: nothing here is saved.
+  const [visible, setVisible] = useState<VisibleRange | null>(null);
+  const [tableView, setTableView] = useState(false);
   // Drawing: the tool being placed (`null` is the cursor), the drawing that is selected, and the note being typed.
   const [tool, setTool] = useState<DrawingTool | null>(null);
   const [selection, setSelection] = useState<DrawingSelection | null>(null);
@@ -205,6 +222,11 @@ export function ChartWorkspace({
   const all = useMemo(() => aggregate(bars, interval), [bars, interval]);
   const shown = useMemo(() => sliceRange(all, range), [all, range]);
   const windowFrom = shown[0]?.date ?? null;
+  // The table lists what the chart says is on screen; before it has said, the chosen range.
+  const tableBars = useMemo(
+    () => (visible ? all.filter((b) => b.date >= visible.from && b.date <= visible.to) : shown),
+    [all, shown, visible],
+  );
   // The index's closes by date. They go to the indicators that read them, never into the bars, so their arrival leaves the view alone.
   const niftyCloses = useMemo(
     () => new Map((nifty ?? []).flatMap((b) => (b.close === null ? [] : [[b.date, b.close] as [string, number]]))),
@@ -223,7 +245,10 @@ export function ChartWorkspace({
       setPoint(p);
       if (keyboardMove.current && p) setMoved(p);
     });
-    const stopRange = made.onVisibleRange((r) => visibleRangeRef.current?.(r));
+    const stopRange = made.onVisibleRange((r) => {
+      setVisible(r);
+      visibleRangeRef.current?.(r);
+    });
     const stopReadouts = made.onIndicators(setReadouts);
     const stopPanes = made.onPanes(setPanes);
     const stopCompare = made.onCompare((readout) => setCompareState({ readout, series: sentSeries.current }));
@@ -257,6 +282,7 @@ export function ChartWorkspace({
       watcher.disconnect();
       made.destroy();
       setEngine(null);
+      setVisible(null);
       setTool(null);
       setSelection(null);
       setNoteEdit(null);
@@ -377,13 +403,37 @@ export function ChartWorkspace({
   const compared = compareView.map(rowText).join(', ');
   const spoken = useRef({ indicators, readouts, bars: all.length, compared });
   spoken.current = { indicators, readouts, bars: all.length, compared };
+  // Throttled: the first move now, then no more than one in `ANNOUNCE_EVERY_MS`, always the latest (see the constant).
+  const lastSaid = useRef(Number.NEGATIVE_INFINITY);
+  const waiting = useRef<{ timer: number; text: string } | null>(null);
   useEffect(() => {
     if (moved) {
       const { indicators: on, readouts: read, bars: count, compared: said } = spoken.current;
-      setAnnounce(announcement(moved, announceIndicators(on, read, count), compareSeries.length > 0 ? said : ''));
+      const text = announcement(moved, announceIndicators(on, read, count), compareSeries.length > 0 ? said : '');
+      const wait = ANNOUNCE_EVERY_MS - (Date.now() - lastSaid.current);
+      if (wait <= 0) {
+        lastSaid.current = Date.now();
+        setAnnounce(text);
+      } else if (waiting.current) {
+        waiting.current.text = text;
+      } else {
+        const pending = { timer: 0, text };
+        pending.timer = window.setTimeout(() => {
+          waiting.current = null;
+          lastSaid.current = Date.now();
+          setAnnounce(pending.text);
+        }, wait);
+        waiting.current = pending;
+      }
     }
     // The series are read as they are when the keyboard moves; a new series is not a move.
   }, [moved]);
+  useEffect(
+    () => () => {
+      if (waiting.current) window.clearTimeout(waiting.current.timer);
+    },
+    [],
+  );
 
   // The saved drawings are where the history starts for them: not a step.
   const savedDrawings = persistence.loaded;
@@ -430,7 +480,8 @@ export function ChartWorkspace({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!engine || event.ctrlKey || event.metaKey || event.altKey) return;
+    // With the bars shown as a table the arrows scroll it: the chart under it keeps still.
+    if (!engine || tableView || event.ctrlKey || event.metaKey || event.altKey) return;
     // The drawing bar, its style bar and a note being typed have keys of their own.
     if (event.target instanceof Element && (isTypingTarget(event.target) || event.target.closest('[data-drawing-ui]'))) return;
     // Shift with an arrow or Home/End is not ours: the browser keeps it (a selection, for one). `+` needs Shift on many keyboards.
@@ -470,7 +521,7 @@ export function ChartWorkspace({
     event.preventDefault();
   };
 
-  const drawingsOn = persistence.ready && toolsShown;
+  const drawingsOn = persistence.ready && toolsShown && !tableView;
   const startTool = (next: DrawingTool | null) => {
     if (!engine) return;
     if (next === null) {
@@ -490,6 +541,13 @@ export function ChartWorkspace({
       return;
     }
     setTool(next);
+  };
+
+  const changeTableView = (on: boolean) => {
+    // A drawing that is half placed would be placed on a chart nobody can see.
+    if (on) startTool(null);
+    setTableView(on);
+    setAnnounce(on ? TABLE_OPEN_NOTE : TABLE_CLOSED_NOTE);
   };
 
   // Undo, redo, the drawing keys and the indicator search belong to the workspace: they act only while focus is inside
@@ -608,6 +666,8 @@ export function ChartWorkspace({
         onUndo={undo}
         onRedo={redo}
         drawingToolsHidden={!toolsShown}
+        tableView={renderTable ? tableView : undefined}
+        onTableView={renderTable ? changeTableView : undefined}
         indicators={
           <IndicatorMenu
             indicators={indicators}
@@ -672,11 +732,13 @@ export function ChartWorkspace({
               onHidden={setHidden}
               count={drawings.length}
               onRemoveAll={() => engine?.clearDrawings()}
-              unavailable={persistence.ready ? undefined : persistence.unreadable ? UNREADABLE_DRAWINGS : LOADING_DRAWINGS}
+              unavailable={
+                tableView ? TABLE_DRAWING_NOTE : persistence.ready ? undefined : persistence.unreadable ? UNREADABLE_DRAWINGS : LOADING_DRAWINGS
+              }
               portalContainer={root}
             />
           )}
-          <div className={styles.plot}>
+          <div className={styles.plot} data-table={tableView ? 'true' : undefined}>
             <div className={styles.canvas} ref={chartRef} />
             {toolsShown && selection && (
               <DrawingStyleBar
@@ -688,6 +750,7 @@ export function ChartWorkspace({
               />
             )}
             {noteEdit && <NoteEditor key={noteEdit.id} edit={noteEdit} onDone={finishNote} />}
+            {renderTable && tableView && <div className={styles.table}>{renderTable({ bars: tableBars, interval })}</div>}
             <div className={styles.legends}>
               <PaneLegend indicators={previewConfig?.pane === 'price' ? [...pricePane, previewConfig] : pricePane} top={topOf('price')} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
               {ownPanes.map((cfg) => (

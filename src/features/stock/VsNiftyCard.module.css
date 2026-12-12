@@ -1,0 +1,98 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.line {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+/* The dates the figures cover; under the pointer it reads the session being touched. A fixed row, so it never shifts the card. */
+.span {
+  min-height: var(--t-sm-lh);
+  margin: 0;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.plot {
+  display: block;
+  width: 100%;
+  height: 88px;
+  overflow: visible;
+  touch-action: pan-y;
+}
+
+/* Gold is the security, silver is the market. */
+.stock {
+  stroke: var(--gold);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nifty {
+  stroke: var(--silver);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.zero {
+  stroke: var(--border-control);
+  stroke-width: 1;
+  stroke-dasharray: 1 3;
+}
+
+.cursor {
+  stroke: var(--silver-dim);
+  stroke-width: 1;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.swatch {
+  flex: none;
+}
+
+.figure {
+  color: var(--platinum);
+  font-weight: 500;
+}
+
+.excess {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.big {
+  font-size: var(--t-xl);
+  line-height: var(--t-xl-lh);
+  font-weight: 600;
+}

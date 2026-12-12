@@ -1,4 +1,4 @@
-/* The page fills the viewport below the top bar: the chart takes what the title leaves. */
+/* The page fills the viewport below the top bar and does not scroll: the chart takes what the header leaves. */
 .page {
   display: flex;
   flex-direction: column;
@@ -15,13 +15,82 @@
   font-weight: 600;
 }
 
-.body {
+.headerLoading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.chart {
   flex: 1;
   min-height: 0;
 }
 
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.unknown {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 560px;
+}
+
+.search {
+  height: 36px;
+  padding: 0 var(--space-4);
+  background: var(--gold);
+  border: 0;
+  border-radius: var(--radius-btn);
+  color: var(--bg);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.search:hover {
+  background: var(--gold-bright);
+}
+
+/* Below 960px there is no dock: the page scrolls, the chart keeps a height of its own, and the sections follow it. */
 @media (max-width: 959px) {
   .page {
+    height: auto;
+    min-height: 0;
     padding: var(--space-3) var(--space-3) var(--space-4);
   }
+
+  .chart {
+    flex: none;
+    height: clamp(420px, 72dvh, 640px);
+  }
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+
+.news {
+  border-top: 1px solid var(--border);
+}
+
+.newsTitle {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) 0;
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }

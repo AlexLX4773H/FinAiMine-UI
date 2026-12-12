@@ -1,0 +1,315 @@
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Change } from '../../components/Change';
+import { Missing } from '../../components/Missing';
+import type { IndexBar, SentimentDay, StockBar, StockDetail, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
+import { fullDate, inr, inrBig, num, shares, signed } from '../../lib/format';
+import { usePref } from '../../lib/prefs/usePref';
+import type { VisibleRange } from '../chart/engine';
+import { Explain } from '../glossary/Explain';
+import type { TermId } from '../glossary/terms';
+import { counts, Strip } from '../markets/SentimentPanel';
+import styles from './DetailsTab.module.css';
+import { Section } from './Section';
+import { VsNiftyCard } from './VsNiftyCard';
+
+const NOT_ADVICE = 'Not financial advice.';
+const NO_EDGE = "Doesn't beat a 'no change' guess. Treat as noise.";
+const NOT_YET = 'Not in the warehouse yet';
+const NO_SESSION = 'Not in the warehouse for this session';
+const SPIKE = '\u25C6';
+
+const SECTION_IDS = ['vs_nifty', 'session', 'technicals', 'model', 'fundamentals', 'sentiment'] as const;
+type SectionId = (typeof SECTION_IDS)[number];
+
+/** Which sections are open, from the saved prefs. A pref saved before this page existed has none of it: every section is open. */
+function useSections() {
+  const [prefs, update] = usePref('prefs');
+  const stored: unknown = prefs.sectionsClosed;
+  const closed = Array.isArray(stored) ? (stored as string[]) : [];
+  return {
+    isOpen: (id: SectionId) => !closed.includes(id),
+    toggle: (id: SectionId) =>
+      update((prev) => {
+        const now = Array.isArray(prev.sectionsClosed) ? prev.sectionsClosed : [];
+        return { ...prev, sectionsClosed: now.includes(id) ? now.filter((s) => s !== id) : [...now, id] };
+      }),
+  };
+}
+
+interface RowProps {
+  label: ReactNode;
+  children: ReactNode;
+}
+
+function Row({ label, children }: RowProps) {
+  return (
+    <div className={styles.row}>
+      <dt className={styles.label}>{label}</dt>
+      <dd className={styles.value}>{children}</dd>
+    </div>
+  );
+}
+
+/** A figure, or a dash with the reason it is not there. Never a zero. */
+function Figure({ value, text, reason = NO_SESSION }: { value: number | null; text: (v: number) => string; reason?: string }) {
+  return value === null ? <Missing reason={reason} focusable={false} /> : <>{text(value)}</>;
+}
+
+const rupees = (v: number) => inr(v);
+const percent = (v: number) => `${num(v, 2)}%`;
+
+function explained(term: TermId, label: string, value?: number | null) {
+  return (
+    <Explain term={term} value={value}>
+      {label}
+    </Explain>
+  );
+}
+
+function SessionRows({ q }: { q: StockQuote }) {
+  return (
+    <dl className={styles.list}>
+      <Row label="Open">
+        <Figure value={q.open} text={rupees} />
+      </Row>
+      <Row label="High">
+        <Figure value={q.high} text={rupees} />
+      </Row>
+      <Row label="Low">
+        <Figure value={q.low} text={rupees} />
+      </Row>
+      <Row label="Previous close">
+        <Figure value={q.prev_close} text={rupees} />
+      </Row>
+      <Row label={explained('volume', 'Volume')}>
+        <Figure value={q.volume} text={shares} />
+      </Row>
+      <Row label="Delivery qty">
+        <Figure value={q.delivery_qty} text={shares} />
+      </Row>
+      <Row label={explained('delivery_pct', 'Delivery %', q.delivery_pct)}>
+        <Figure value={q.delivery_pct} text={(v) => `${num(v, 1)}%`} />
+        {q.delivery_pct !== null && q.delivery_spike && (
+          <span className={styles.spike} title="Delivery spike">
+            <span aria-hidden="true">{SPIKE}</span>
+            <span className={styles.sr}>delivery spike</span>
+          </span>
+        )}
+      </Row>
+      <Row label="20D avg delivery">
+        <Figure value={q.delivery_avg_20_pct} text={(v) => `${num(v, 1)}%`} />
+      </Row>
+    </dl>
+  );
+}
+
+/** Whether the close is above or below an average, in words (a colour alone would not say). */
+function Against({ close, average }: { close: number | null; average: number | null }) {
+  if (average === null) return <Missing reason={NOT_YET} focusable={false} />;
+  const way = close === null ? null : close > average ? 'above' : close < average ? 'below' : 'level';
+  return (
+    <>
+      {inr(average)}
+      {way && <span className={styles.way}>{way === 'level' ? 'level with close' : `close ${way}`}</span>}
+    </>
+  );
+}
+
+function TechnicalRows({ t, q }: { t: StockTechnicals; q: StockQuote }) {
+  const fromHigh = q.close !== null && q.week_52_high !== null && q.week_52_high > 0 ? (q.close / q.week_52_high - 1) * 100 : null;
+  return (
+    <dl className={styles.list}>
+      <Row label={explained('rsi_14', 'RSI 14', t.rsi_14)}>
+        <Figure value={t.rsi_14} text={(v) => num(v, 1)} reason={NOT_YET} />
+      </Row>
+      <Row label={explained('macd', 'MACD')}>
+        {t.macd === null && t.macd_signal === null && t.macd_hist === null ? (
+          <Missing reason={NOT_YET} focusable={false} />
+        ) : (
+          <span className={styles.macd}>
+            <span>line {num(t.macd, 2)}</span>
+            <span>signal {num(t.macd_signal, 2)}</span>
+            <span>hist {signed(t.macd_hist, 2)}</span>
+          </span>
+        )}
+      </Row>
+      <Row label={explained('sma', '20-day average')}>
+        <Against close={q.close} average={t.sma_20} />
+      </Row>
+      <Row label={explained('sma', '50-day average')}>
+        <Against close={q.close} average={t.sma_50} />
+      </Row>
+      <Row label={explained('sma', '200-day average')}>
+        <Against close={q.close} average={t.sma_200} />
+      </Row>
+      <Row label={explained('atr_14', 'ATR 14')}>
+        <Figure value={t.atr_14} text={rupees} reason={NOT_YET} />
+      </Row>
+      <Row label={explained('volatility_20d', 'Volatility 20D')}>
+        <Figure value={t.volatility_20d_pct} text={percent} reason={NOT_YET} />
+      </Row>
+      <Row label="From 52-week high">
+        <Figure value={fromHigh} text={(v) => `${signed(v, 2)}%`} reason="The 52-week high or the close is not in the warehouse yet" />
+      </Row>
+    </dl>
+  );
+}
+
+function ModelBody({ model }: { model: StockModel | null }) {
+  if (model === null) {
+    return (
+      <div className={styles.stack}>
+        <p className={styles.note}>
+          <Missing reason={NOT_YET} focusable={false} /> No estimate for this stock yet.
+        </p>
+        <p className={styles.advice}>{NOT_ADVICE}</p>
+      </div>
+    );
+  }
+  const accuracy =
+    model.test_direction_accuracy_pct === null ? (
+      <Missing reason={NOT_YET} focusable={false} />
+    ) : (
+      <>
+        {num(model.test_direction_accuracy_pct, 1)}% right vs{' '}
+        {model.baseline_direction_accuracy_pct === null ? <Missing reason={NOT_YET} focusable={false} /> : `${num(model.baseline_direction_accuracy_pct, 1)}%`} for no change
+      </>
+    );
+  return (
+    <div className={styles.stack}>
+      {model.beats_baseline ? (
+        <dl className={styles.list}>
+          <Row label={explained('model_estimate', 'Estimated return', model.predicted_return_pct)}>
+            <Change value={model.predicted_return_pct} pct />
+          </Row>
+          <Row label="Implied close">{inr(model.implied_close)}</Row>
+        </dl>
+      ) : (
+        // The estimate and the close it implies stay hidden: they are no better than a guess that nothing changes.
+        <p className={styles.lead}>{NO_EDGE}</p>
+      )}
+      <dl className={styles.list}>
+        <Row label={explained('baseline', 'Baseline')}>&quot;no change&quot;</Row>
+        <Row label="Beats baseline">{model.beats_baseline ? 'Yes' : 'No'}</Row>
+        <Row label={explained('direction_accuracy', 'Direction accuracy', model.test_direction_accuracy_pct)}>{accuracy}</Row>
+        <Row label="Model">{model.model_version}</Row>
+        <Row label="Trained through">
+          {model.train_end_date === null ? <Missing reason={NOT_YET} focusable={false} /> : fullDate(model.train_end_date)}
+        </Row>
+        <Row label="As of">{fullDate(model.as_of_date)}</Row>
+      </dl>
+      <p className={styles.advice}>{NOT_ADVICE}</p>
+    </div>
+  );
+}
+
+const FUNDAMENTAL_ROWS: ReadonlyArray<{ key: keyof StockFundamentals; term: TermId; label: string; text: (v: number) => string }> = [
+  { key: 'pe', term: 'pe', label: 'P/E', text: (v) => num(v, 1) },
+  { key: 'pb', term: 'pb', label: 'P/B', text: (v) => num(v, 2) },
+  { key: 'eps', term: 'eps', label: 'EPS', text: rupees },
+  { key: 'market_cap', term: 'market_cap', label: 'Market cap', text: inrBig },
+  { key: 'dividend_yield_pct', term: 'dividend_yield', label: 'Dividend yield', text: percent },
+  { key: 'profit_margin_pct', term: 'profit_margin', label: 'Profit margin', text: percent },
+  { key: 'debt_to_equity', term: 'debt_equity', label: 'Debt/equity', text: (v) => num(v, 2) },
+];
+
+function FundamentalsBody({ f }: { f: StockFundamentals | null }) {
+  const reason = f === null ? 'No fundamentals in the warehouse for this stock' : f.period ? `Not reported for ${f.period}` : 'Not reported for this period';
+  const anyMissing = f === null || FUNDAMENTAL_ROWS.some((r) => typeof f[r.key] !== 'number');
+  return (
+    <div className={styles.stack}>
+      {f?.period && (
+        <p className={styles.note}>
+          Figures for <span className={styles.period}>{f.period}</span>
+        </p>
+      )}
+      <dl className={styles.list}>
+        {FUNDAMENTAL_ROWS.map((r) => {
+          const raw = f === null ? null : f[r.key];
+          return (
+            <Row key={r.key} label={explained(r.term, r.label)}>
+              <Figure value={typeof raw === 'number' ? raw : null} text={r.text} reason={reason} />
+            </Row>
+          );
+        })}
+      </dl>
+      {anyMissing && (
+        <p className={styles.note}>
+          {'\u2014'} {reason}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The average news score of the days shown, each day counted by how many articles it had. `null` when nothing was scored. */
+function weightedAverage(days: readonly SentimentDay[]): number | null {
+  let sum = 0;
+  let weight = 0;
+  for (const d of days) {
+    const n = d.bullish + d.bearish + d.neutral;
+    if (d.avg === null || n === 0) continue;
+    sum += d.avg * n;
+    weight += n;
+  }
+  return weight === 0 ? null : sum / weight;
+}
+
+function SentimentBody({ symbol, days }: { symbol: string; days: readonly SentimentDay[] }) {
+  const total = days.reduce((s, d) => s + d.bullish + d.bearish + d.neutral, 0);
+  const sum = days.reduce((c, d) => ({ bullish: c.bullish + d.bullish, bearish: c.bearish + d.bearish, neutral: c.neutral + d.neutral }), {
+    bullish: 0,
+    bearish: 0,
+    neutral: 0,
+  });
+  return (
+    <div className={styles.stack}>
+      {total === 0 ? (
+        <p className={styles.note}>No news scored for {symbol} in the last 7 days.</p>
+      ) : (
+        <>
+          <p className={styles.counts}>{counts(sum)}</p>
+          <Strip days={days} columns={Math.max(days.length, 7)} />
+          <dl className={styles.list}>
+            <Row label={explained('sentiment_score', 'Average score')}>
+              <Figure value={weightedAverage(days)} text={(v) => signed(v, 2)} reason="No scored articles in the last 7 days" />
+            </Row>
+          </dl>
+        </>
+      )}
+      <Link className={styles.link} to={`/news?symbols=${encodeURIComponent(symbol)}`}>
+        News for {symbol} {'\u2192'}
+      </Link>
+    </div>
+  );
+}
+
+interface DetailsTabProps {
+  detail: StockDetail;
+  /** The whole daily history and the Nifty 50's, for the card that compares them. */
+  bars: readonly StockBar[];
+  nifty: readonly IndexBar[];
+  /** What the chart is showing now; the VS NIFTY 50 card measures this. */
+  range: VisibleRange | null;
+}
+
+/** The dock's Details: six sections, each folds away, and which are folded is saved. */
+export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
+  const { isOpen, toggle } = useSections();
+  const section = (id: SectionId, title: string, body: ReactNode) => (
+    <Section key={id} title={title} open={isOpen(id)} onToggle={() => toggle(id)}>
+      {body}
+    </Section>
+  );
+  return (
+    <div className={styles.tab}>
+      {section('vs_nifty', 'VS NIFTY 50', <VsNiftyCard symbol={detail.symbol} bars={bars} nifty={nifty} range={range} />)}
+      {section('session', 'Session', <SessionRows q={detail.quote} />)}
+      {section('technicals', 'Technicals', <TechnicalRows t={detail.technicals} q={detail.quote} />)}
+      {section('model', 'Model · next session', <ModelBody model={detail.model} />)}
+      {section('fundamentals', 'Fundamentals', <FundamentalsBody f={detail.fundamentals} />)}
+      {section('sentiment', 'Sentiment · 7 days', <SentimentBody symbol={detail.symbol} days={detail.sentiment_daily} />)}
+    </div>
+  );
+}
