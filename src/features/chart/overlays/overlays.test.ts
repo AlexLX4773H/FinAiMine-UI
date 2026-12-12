@@ -88,6 +88,13 @@ describe('the price range measure', () => {
     expect(x).toBeLessThan(800 - 100);
   });
 
+  it('says a dash for the bars when the chart has none to count by, not 0', () => {
+    const empty = params({ points: [from, to], coordinates: box });
+    (empty.chart as unknown as { getDataList: () => unknown[] }).getDataList = () => [];
+    const text = (figures(measureOverlay, empty)[1].attrs as { text: string }).text;
+    expect(text).toBe('\u0394\u20B9 +47.25 \u00B7 \u0394% +1.61% \u00B7 \u2014');
+  });
+
   it('is only the box until it has both its points, and nothing until it has a second corner', () => {
     expect(figures(measureOverlay, params({ points: [from], coordinates: box })).map((f) => f.type)).toEqual(['rect']);
     expect(figures(measureOverlay, params({ points: [from], coordinates: [box[0]] }))).toEqual([]);

@@ -452,17 +452,18 @@ export function ChartWorkspace({
       // Back to the cursor. A menu that was open took the Esc already (it prevents the default).
       event.preventDefault();
       startTool(null);
-    } else if (!mod && (event.key === 'Delete' || event.key === 'Backspace') && selection !== null && engine) {
+    } else if (!mod && event.key === 'Delete' && selection !== null && engine) {
       event.preventDefault();
       engine.removeSelectedDrawing();
     }
   };
 
-  const finishNote = (text: string | null) => {
+  const finishNote = (text: string | null, refocus: boolean) => {
     if (noteEdit) engine?.finishNote(noteEdit.id, text);
     setNoteEdit(null);
-    // The input is gone, and focus with it: the chart's keys need it back.
-    stageRef.current?.focus();
+    // The input is gone, and focus with it: when the keyboard ended the edit, the chart's keys need it back. A click or a
+    // Tab to another control has put focus where the user meant it, and it stays there.
+    if (refocus) stageRef.current?.focus();
   };
 
   const palette = useMemo(() => seriesPalette(), []);

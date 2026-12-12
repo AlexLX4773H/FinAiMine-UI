@@ -141,9 +141,9 @@ describe('useDrawingsPersistence', () => {
     setup('TCS');
     await settle();
     expect(fake.engine.setDrawings).toHaveBeenCalledWith([LINE]);
-    chartDraws(LINE, { name: 'brush', points: [] });
+    chartDraws(LINE, { name: 'brush', points: [] }, HLINE);
     await settle(1000);
-    expect(store.puts).toEqual([{ key: 'drawings:TCS', value: { overlays: [LINE] } }]);
+    expect(store.puts).toEqual([{ key: 'drawings:TCS', value: { overlays: [LINE, HLINE] } }]);
   });
 
   it('leaves the chart without drawings, and the saved ones untouched, when they cannot be read', async () => {
@@ -165,5 +165,36 @@ describe('useDrawingsPersistence', () => {
     expect(fake.drawingChange).toHaveLength(1);
     view.unmount();
     expect(fake.drawingChange).toHaveLength(0);
+  });
+
+  it('saves nothing for a report that changed nothing, such as a click on a drawing', async () => {
+    store.seed('drawings:TCS', { overlays: [LINE] });
+    setup('TCS');
+    await settle();
+    chartDraws(LINE);
+    chartDraws(LINE, HLINE);
+    chartDraws(LINE, HLINE);
+    await settle(3000);
+    expect(store.puts).toEqual([{ key: 'drawings:TCS', value: { overlays: [LINE, HLINE] } }]);
+  });
+
+  it('saves a delete: the drawing that is gone is not in what is written', async () => {
+    store.seed('drawings:TCS', { overlays: [LINE, HLINE] });
+    setup('TCS');
+    await settle();
+    chartDraws(HLINE);
+    await settle(1000);
+    expect(store.puts).toEqual([{ key: 'drawings:TCS', value: { overlays: [HLINE] } }]);
+  });
+
+  it('takes the drawings when the change is reported, so a replay after a conflict writes the same ones', async () => {
+    setup('TCS');
+    await settle();
+    chartDraws(LINE);
+    // The chart moves on, and the server has been written to elsewhere, so the put conflicts and is replayed.
+    fake.drawings.value = [HLINE];
+    store.seed('drawings:TCS', { overlays: [] });
+    await settle(3000);
+    expect(store.puts).toEqual([{ key: 'drawings:TCS', value: { overlays: [LINE] } }]);
   });
 });

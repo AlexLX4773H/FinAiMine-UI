@@ -30,7 +30,7 @@ Types: `node_modules/klinecharts/dist/index.d.ts`. Every call below was run in a
 | Ray | `ray` | `rayLine` | 2 |
 | Extended line | `extended` | `straightLine` | 2 |
 | Horizontal line | `hline` | `horizontalStraightLine` | 1 |
-| Horizontal ray | `hray` | `horizontalRayLine` | 1 |
+| Horizontal ray | `hray` | `horizontalRayLine` | 2 (`totalStep` 3: the second click gives the direction) |
 | Vertical line | `vline` | `verticalStraightLine` | 1 |
 | Parallel channel | `channel` | `parallelStraightLine` | 3 |
 | Fibonacci retracement | `fib` | `fibonacciLine` | 2 |
@@ -38,7 +38,7 @@ Types: `node_modules/klinecharts/dist/index.d.ts`. Every call below was run in a
 | Text note | `text` | **custom** (`registerOverlay`) | 1 |
 | Price range measure | `measure` | **custom** (`registerOverlay`) | 2 |
 
-Rectangle, text note and measure are "custom", not gate failures. Task 16 registers them. `createOverlay({ name })` with an unknown name returns `null` and logs a warning in development, so the adapter's `startDrawing` is a no-op for those three until Task 16.
+Rectangle, text note and measure are "custom", not gate failures. They are registered with `registerOverlay` (`overlays/`, see "Drawings (Task 16)" below). `createOverlay({ name })` with an unknown name returns `null` and logs a warning in development, so `registerDrawingOverlays()` must run before the first `startDrawing`.
 
 ## Exact calls
 
@@ -144,3 +144,20 @@ The label is the library's axis chip (`candle.priceMark.last.text`), whose width
 - Hidden candles (line and area types) still count toward the y-range, so the scale is a little looser than the line.
 - Built-in tooltips (`candle.tooltip.showRule`, `indicator.tooltip.showRule`) are turned off: they print the flat-filled values of a gap bar. The workspace's HTML legend replaces them.
 - Compare lines (`setCompare`) only switch the axis for now. Rebasing each series to the first visible bar needs the visible range, so it is a `draw` callback in the compare task.
+
+## Drawings (Task 16)
+
+All read from `node_modules/klinecharts/dist/index.esm.js` (10.1.1) and checked in the browser. The adapter side is `kline.drawings.ts`.
+
+- **Anchoring.** An overlay is drawn by its point's `timestamp` (`timestampToDataIndex`: the nearest bar inside the data, day/week/month extrapolation past either end); `dataIndex` is only a fallback. So a drawing saved as `{ timestamp, value }` lands in the right place on a daily, weekly or monthly view, after a range change and after a reload with more history. `dataIndex` is never saved.
+- **`setPeriod` is needed for extrapolation, and it calls `resetData`.** The library extrapolates beyond the last bar by the period's step, and the measure counts bars in the period's unit, so the adapter's `setBarSize` sets `chart.setPeriod({ type: 'day' | 'week' | 'month', span: 1 })`. It compares the period object by identity, so the three are constants, and each change reloads the data (it re-runs `getBars`).
+- **`onRemoved` fires before the overlay is taken out of the store** (`removeOverlay`: callback, then `splice`). `getOverlays()` inside `onRemoved` still lists the drawing, so a "drawings changed" callback that reads the list there reads the old one. The adapter keeps a `removing` set (cleared in a microtask) and leaves those ids out of `getDrawings()`. Reading the list in the callback is covered by tests that record the list at the moment of the report.
+- **A right click removes the overlay by default** (`_figureMouseRightClickEvent` calls `removeOverlay` unless `onRightClick` calls `preventDefault`). Drawings here are deleted with Del or the style bar, so every drawing has `onRightClick: ({ preventDefault }) => preventDefault?.()`.
+- **`lock` blocks only dragging** (and `onPressedMoveStart`). A click still selects a locked overlay (`onSelected` is called) and a right click still removes it. The adapter's `onSelected` ignores a locked overlay, and `setDrawingsLocked(true)` lets go of the selection.
+- **Hover reorders overlays** (a hovered one gets a higher z-level and moves in `getOverlays()`), so the order in the list is not the order they were made in. The adapter keeps its own counter (`order`) and saves in that order.
+- **An overlay that has just been drawn is selected automatically** (`onSelected` fires after `onDrawEnd`).
+- **Handles** are drawn only for a hovered or click-selected overlay, in `styles.point.color`; only a hovered handle uses `activeColor`. The selected drawing is gold by `overrideOverlay({ id, styles: { point } })` in `onSelected`, and put back to platinum in `onDeselected`. The point style is not saved with a drawing.
+- **`overrideOverlay` with no `id` applies to every overlay** (`setDrawingsLocked`, `setDrawingsVisible`, `setMagnet` use it), and `styles` and `extendData` are deep-merged, so a patch keeps what it does not name.
+- **`mode: 'weak_magnet'`** is the magnet: a point snaps to the nearest candle's price value (open, high, low or close) when close enough; `'normal'` does not snap.
+- **`registerOverlay` template shape.** `{ name, totalStep, needDefaultPointFigure, needDefaultXAxisFigure, needDefaultYAxisFigure, createPointFigures({ chart, overlay, coordinates, bounding }) }`. `totalStep` is the number of points plus 1 (two clicks: 3; one click: 2). Figures are `{ type: 'rect', attrs: { x, y, width, height }, styles }` and `{ type: 'text', attrs: { x, y, text, align, baseline } }`; a figure's `styles` merge over `overlay.styles[type]`, over the chart default. `onDrawEnd` fires after the last point has been placed and the overlay is already finished and listed (`currentStep` is -1). `onPressedMoveEnd` fires on any mouse-up over a pressed overlay, even a plain click.
+- A half-placed overlay is the library's progress overlay (kept outside its store's list, with `currentStep !== -1`), and `getOverlays()` still returns it, so the adapter's `finished()` filters on `currentStep === -1`.

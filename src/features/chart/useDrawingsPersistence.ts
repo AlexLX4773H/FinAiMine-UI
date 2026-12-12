@@ -1,7 +1,7 @@
 // A stock's drawings, saved per user under `drawings:<SYMBOL>` (design 9.2: they belong to the stock, not to a layout).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePref } from '../../lib/prefs/usePref';
-import { drawingsKey, sanitiseDrawings } from './drawings';
+import { drawingsKey, sameDrawings, sanitiseDrawings } from './drawings';
 import type { ChartEngine } from './engine';
 
 interface Loaded {
@@ -33,6 +33,8 @@ export function useDrawingsPersistence(engine: ChartEngine | null, symbol: strin
   const key = drawingsKey(symbol);
   const [value, update, status] = usePref(key);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // What was last put on the chart or saved, so a report that changed nothing (a click on a drawing) saves nothing.
+  const lastSaved = useRef<{ key: string; drawings: unknown[] } | null>(null);
   const read = status === 'ready' || status === 'saving';
   const here = engine !== null && loaded !== null && loaded.engine === engine && loaded.key === key ? loaded : null;
   const ready = here !== null;
@@ -42,6 +44,7 @@ export function useDrawingsPersistence(engine: ChartEngine | null, symbol: strin
     if (!engine || !read || here) return;
     const drawings = sanitiseDrawings(value.overlays);
     engine.setDrawings(drawings);
+    lastSaved.current = { key, drawings };
     setLoaded({ engine, key, drawings });
   }, [engine, key, read, here, value]);
 
@@ -51,19 +54,27 @@ export function useDrawingsPersistence(engine: ChartEngine | null, symbol: strin
     if (!engine || !ready) return undefined;
     let live = true;
     const stop = engine.onDrawingsChange(() => {
-      if (live) update(() => ({ overlays: sanitiseDrawings(engine.getDrawings()) }));
+      if (!live) return;
+      // The snapshot is taken now: the updater must stay pure, as the controller replays it after a conflict.
+      const overlays = sanitiseDrawings(engine.getDrawings());
+      if (lastSaved.current?.key === key && sameDrawings(lastSaved.current.drawings, overlays)) return;
+      lastSaved.current = { key, drawings: overlays };
+      update(() => ({ overlays }));
     });
     return () => {
       live = false;
       stop();
     };
-  }, [engine, ready, update]);
+  }, [engine, ready, update, key]);
 
   const save = useCallback(
     (drawings: unknown[]) => {
-      if (ready) update(() => ({ overlays: sanitiseDrawings(drawings) }));
+      if (!ready) return;
+      const overlays = sanitiseDrawings(drawings);
+      lastSaved.current = { key, drawings: overlays };
+      update(() => ({ overlays }));
     },
-    [ready, update],
+    [ready, update, key],
   );
 
   return { ready, unreadable: !ready && status === 'error', loaded: here?.drawings ?? null, save };

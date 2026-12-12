@@ -136,20 +136,20 @@ export function nearestIndex(bars: ReadonlyArray<{ timestamp: number }>, timesta
 
 /**
  * What a price range measure says between two points: the move in rupees and in percent of the first price (both signed,
- * a minus is U+2212, a missing figure is a dash) and how many bars on. A bar is a session in a daily view, a week in a weekly one.
+ * a minus is U+2212, a missing figure is a dash, the bar count too when the chart has no bars to count by) and how many bars on. A bar is a session in a daily view, a week in a weekly one.
  */
 export function measureReadout(
   from: { value: number },
   to: { value: number },
-  bars: number,
+  bars: number | null,
   unit: BarUnit = 'session',
 ): MeasureReadout {
   const change = to.value - from.value;
   const percent = from.value === 0 ? null : (change / from.value) * 100;
-  const n = Math.abs(bars);
+  const n = bars === null ? null : Math.abs(bars);
   return {
     change: `\u0394\u20B9 ${signed(change, 2)}`,
     percent: `\u0394% ${percent === null ? pct(null) : pct(percent, 2)}`,
-    span: `${n} ${unit}${n === 1 ? '' : 's'}`,
+    span: n === null ? '\u2014' : `${n} ${unit}${n === 1 ? '' : 's'}`,
   };
 }

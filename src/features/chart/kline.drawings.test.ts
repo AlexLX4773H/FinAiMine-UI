@@ -21,6 +21,8 @@ interface Fake {
   /** Places the last started drawing: its points, and the library's own end-of-drawing call. */
   place(points: Array<{ timestamp: number; value: number }>): Record<string, any>;
   click(overlay: Record<string, any>): void;
+  /** What the library does on a right click: the drawing is removed, unless `onRightClick` prevents it. */
+  rightClick(overlay: Record<string, any>): void;
 }
 
 /** The part of the library's overlay store the drawings use: create, find, override, remove (with its `onRemoved`). */
@@ -80,6 +82,11 @@ function fakeChart(): Fake {
     click(o) {
       o.onSelected?.({ overlay: o as unknown as Overlay, chart });
     },
+    rightClick(o) {
+      let prevented = false;
+      o.onRightClick?.({ overlay: o as unknown as Overlay, chart, preventDefault: () => (prevented = true) });
+      if (!prevented) chart.removeOverlay({ id: o.id });
+    },
   };
 }
 
@@ -89,6 +96,8 @@ let changes: number;
 let selections: Array<DrawingSelection | null>;
 let tools: Array<string | null>;
 let notes: NoteEdit[];
+/** What `getDrawings()` held at the moment each change was reported: the state, not just the count. */
+let seen: unknown[][];
 
 beforeEach(() => {
   fake = fakeChart();
@@ -97,7 +106,11 @@ beforeEach(() => {
   selections = [];
   tools = [];
   notes = [];
-  drawings.onDrawingsChange(() => (changes += 1));
+  seen = [];
+  drawings.onDrawingsChange(() => {
+    changes += 1;
+    seen.push(drawings.getDrawings());
+  });
   drawings.onDrawingSelection((s) => selections.push(s));
   drawings.onDrawingTool((t) => tools.push(t));
   drawings.onNoteEdit((e) => notes.push(e));
@@ -293,7 +306,11 @@ describe('the selection', () => {
     drawings.setDrawingsLocked(true);
     expect(selections[selections.length - 1]).toBeNull();
     expect(fake.overlays[0].lock).toBe(true);
-    fake.click(fake.overlays[0]); // the library does not call it for a locked one; were it to, nothing is changed
+    // The library selects on a click whether or not the drawing is locked: nothing is selected, and no handle is gold.
+    selections.length = 0;
+    fake.click(fake.overlays[0]);
+    expect(selections).toEqual([]);
+    expect(fake.overlays[0].styles?.point?.color).not.toBe(colors.gold);
     changes = 0;
     drawings.styleSelectedDrawing({ width: 3 });
     drawings.removeSelectedDrawing();
@@ -377,5 +394,83 @@ describe('a text note', () => {
     drawings.finishNote(o.id, '');
     expect(fake.overlays).toHaveLength(0);
     expect(changes).toBe(2);
+  });
+});
+
+describe('what the change reports when a drawing is removed', () => {
+  const three = [
+    { name: 'segment', points: [A, B] },
+    { name: 'horizontalStraightLine', points: [A] },
+    { name: 'verticalStraightLine', points: [A] },
+  ];
+  const names = (list: unknown[]) => list.map((d) => (d as { name: string }).name);
+
+  it('has the drawing already gone when Del removes it: the library reports before it takes the overlay out', () => {
+    drawings.setDrawings(three);
+    fake.click(fake.overlays[2]);
+    drawings.removeSelectedDrawing();
+    expect(seen).toHaveLength(1);
+    expect(names(seen[0])).toEqual(['segment', 'horizontalStraightLine']);
+    expect(names(drawings.getDrawings())).toEqual(['segment', 'horizontalStraightLine']);
+  });
+
+  it('has a note gone when its words are emptied', () => {
+    drawings.setDrawings([{ name: TEXT_OVERLAY, points: [A], extendData: 'Earnings' }, ...three]);
+    drawings.finishNote(fake.overlays[0].id, '   ');
+    expect(seen).toHaveLength(1);
+    expect(names(seen[0])).toEqual(['segment', 'horizontalStraightLine', 'verticalStraightLine']);
+  });
+
+  it('does not remove on a right click, as the library would: nothing is changed or reported', () => {
+    drawings.setDrawings(three);
+    fake.rightClick(fake.overlays[0]);
+    expect(fake.overlays).toHaveLength(3);
+    expect(seen).toEqual([]);
+    expect(changes).toBe(0);
+  });
+
+  it('would have lost the drawing from the saved list had the library removed it on its own (a removal it reports)', () => {
+    drawings.setDrawings(three);
+    const gone = fake.overlays[1];
+    fake.chart.removeOverlay({ id: gone.id });
+    expect(seen).toHaveLength(1);
+    expect(names(seen[0])).toEqual(['segment', 'verticalStraightLine']);
+  });
+
+  it('keeps the removed drawing out of a later read, and the others in their order', async () => {
+    drawings.setDrawings(three);
+    fake.chart.removeOverlay({ id: fake.overlays[0].id });
+    await Promise.resolve();
+    expect(names(drawings.getDrawings())).toEqual(['horizontalStraightLine', 'verticalStraightLine']);
+  });
+});
+
+describe('a locked drawing', () => {
+  it('is not removed by a right click either, and nothing is selected by a click on it', () => {
+    drawings.setDrawings([{ name: 'segment', points: [A, B] }]);
+    drawings.setDrawingsLocked(true);
+    fake.rightClick(fake.overlays[0]);
+    fake.click(fake.overlays[0]);
+    expect(fake.overlays).toHaveLength(1);
+    expect(selections.filter((s) => s !== null)).toEqual([]);
+    expect(changes).toBe(0);
+  });
+
+  it('has no gold in its handles, not even a hovered one, and has the library\u2019s back once unlocked', () => {
+    drawings.setDrawings([{ name: 'segment', points: [A, B] }]);
+    drawings.setDrawingsLocked(true);
+    expect(fake.overlays[0].styles.point).toMatchObject({ color: colors.platinum, activeColor: colors.platinum });
+    drawings.setDrawings([{ name: 'segment', points: [A, B] }]);
+    expect(fake.overlays[0].styles.point.activeColor).toBe(colors.platinum);
+    drawings.setDrawingsLocked(false);
+    expect(fake.overlays[0].styles.point.activeColor).toBe(colors.gold);
+  });
+
+  it('is selected again once it is unlocked', () => {
+    drawings.setDrawings([{ name: 'segment', points: [A, B] }]);
+    drawings.setDrawingsLocked(true);
+    drawings.setDrawingsLocked(false);
+    fake.click(fake.overlays[0]);
+    expect(selections[selections.length - 1]?.tool).toBe('trend');
   });
 });

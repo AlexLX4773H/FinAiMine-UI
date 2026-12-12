@@ -5,8 +5,11 @@ import styles from './NoteEditor.module.css';
 
 interface NoteEditorProps {
   edit: NoteEdit;
-  /** The words, or `null` when the edit was given up. Called once. */
-  onDone: (text: string | null) => void;
+  /**
+   * The words, or `null` when the edit was given up. Called once. `refocus` is true when the keyboard ended it (Enter, Esc),
+   * so focus belongs back on the chart; a click or a Tab to another control has put focus where the user meant it.
+   */
+  onDone: (text: string | null, refocus: boolean) => void;
 }
 
 /**
@@ -23,10 +26,10 @@ export function NoteEditor({ edit, onDone }: NoteEditorProps) {
     input.current?.select();
   }, []);
 
-  const finish = (result: string | null) => {
+  const finish = (result: string | null, refocus: boolean) => {
     if (finished.current) return;
     finished.current = true;
-    onDone(result);
+    onDone(result, refocus);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -34,10 +37,10 @@ export function NoteEditor({ edit, onDone }: NoteEditorProps) {
     event.stopPropagation();
     if (event.key === 'Enter') {
       event.preventDefault();
-      finish(text);
+      finish(text, true);
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      finish(null);
+      finish(null, true);
     }
   };
 
@@ -54,7 +57,7 @@ export function NoteEditor({ edit, onDone }: NoteEditorProps) {
       data-drawing-ui
       onChange={(event) => setText(event.target.value)}
       onKeyDown={onKeyDown}
-      onBlur={() => finish(text)}
+      onBlur={() => finish(text, false)}
     />
   );
 }

@@ -1,5 +1,5 @@
 // The drawings half of the KLineChart adapter: tools, selection, style, persistence-shaped data. `kline.ts` creates one of
-// these per chart and hands its methods on. See KLINE_NOTES.md (overlays) for why each library call is what it is.
+// these per chart and hands its methods on. See KLINE_NOTES.md ("Drawings (Task 16)") for why each library call is what it is.
 import type { Chart, Overlay, OverlayCreate } from 'klinecharts';
 import { isDrawingName, MAX_NOTE_LENGTH, sanitiseDrawings, serialiseOverlay, type SavedDrawing } from './drawings';
 import { overlayForTool, toolForOverlay, WIDTHS } from './drawingTools';
@@ -49,6 +49,8 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
   // The handles of the selected drawing are gold (selection only); every other drawing's are platinum.
   const SELECTED_POINT = { color: colors.gold, borderColor: colors.gold, activeColor: colors.gold, activeBorderColor: colors.gold };
   const RESTING_POINT = { color: colors.platinum, borderColor: colors.platinum, activeColor: colors.gold, activeBorderColor: colors.gold };
+  // A locked drawing cannot be picked up, so not even a hovered handle is gold: gold means a selection.
+  const LOCKED_POINT = { color: colors.platinum, borderColor: colors.platinum, activeColor: colors.platinum, activeBorderColor: colors.platinum };
 
   let locked = false;
   let visible = true;
@@ -64,6 +66,9 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
   // The order drawings were made in, for saving: the library's own order moves with hover.
   const order = new Map<string, number>();
   let counter = 0;
+  // The library tells `onRemoved` before it takes the overlay out of its store, so a drawing being removed is still in
+  // `getOverlays()` while the change is reported. It is left out of `getDrawings()` until the removal is done.
+  const removing = new Set<string>();
 
   const changeListeners = new Set<() => void>();
   const toolListeners = new Set<(tool: DrawingTool | null) => void>();
@@ -117,6 +122,16 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
     emitSelection();
   };
 
+  const restingPoint = () => (locked ? LOCKED_POINT : RESTING_POINT);
+
+  /** Lets go of the selection from here: the library keeps the drawing click-selected, so its handles go back to platinum. */
+  const deselect = () => {
+    if (selectedId === null) return;
+    const id = selectedId;
+    if (find(id)) chart.overrideOverlay({ id, styles: { point: restingPoint() } });
+    select(null);
+  };
+
   /** Asks for a note's words, at the place of its point. */
   const askForWords = (o: Overlay) => {
     const point = o.points[0];
@@ -151,6 +166,8 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
       }
       if (pendingNote === overlay.id) pendingNote = null;
       order.delete(overlay.id);
+      removing.add(overlay.id);
+      queueMicrotask(() => removing.delete(overlay.id));
       if (selectedId === overlay.id) {
         selectedId = null;
         emitSelection();
@@ -158,12 +175,16 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
       // Dropping a drawing that was never finished (a half-placed one, a note with no words) is not a change.
       if (finished(overlay)) notify();
     },
+    // The library has no menu on a right click, it removes the drawing: drawings here are deleted with Del or the style bar.
+    onRightClick: ({ preventDefault }) => preventDefault?.(),
     onSelected: ({ overlay }) => {
+      // The library selects on a click whether or not the drawing is locked: a locked one is left as it is.
+      if (locked || overlay.lock) return;
       chart.overrideOverlay({ id: overlay.id, styles: { point: SELECTED_POINT } });
       select(overlay.id);
     },
     onDeselected: ({ overlay }) => {
-      chart.overrideOverlay({ id: overlay.id, styles: { point: RESTING_POINT } });
+      chart.overrideOverlay({ id: overlay.id, styles: { point: restingPoint() } });
       if (selectedId === overlay.id) select(null);
     },
   });
@@ -199,7 +220,7 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
     getDrawings() {
       return chart
         .getOverlays()
-        .filter(finished)
+        .filter((o) => finished(o) && !removing.has(o.id))
         .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
         .map((o): SavedDrawing => serialiseOverlay(o));
     },
@@ -215,6 +236,7 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
           ...overlayOptions(),
         }) as string | null;
         track(id);
+        if (id !== null && locked) chart.overrideOverlay({ id, styles: { point: LOCKED_POINT } });
       });
     },
 
@@ -266,15 +288,15 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
 
     setDrawingsLocked(b) {
       locked = b;
-      chart.overrideOverlay({ lock: b });
+      chart.overrideOverlay({ lock: b, styles: { point: b ? LOCKED_POINT : RESTING_POINT } });
       // A locked drawing cannot be selected, so none stays selected.
-      if (b) select(null);
+      if (b) deselect();
     },
 
     setDrawingsVisible(b) {
       visible = b;
       chart.overrideOverlay({ visible: b });
-      if (!b) select(null);
+      if (!b) deselect();
     },
 
     setMagnet(b) {

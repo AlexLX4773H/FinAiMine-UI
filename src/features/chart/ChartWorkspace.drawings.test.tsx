@@ -184,6 +184,14 @@ describe('drawing shortcuts', () => {
     expect(pressed('Trend line (Alt T)')).toBe('true');
   });
 
+  it('Backspace does not delete a drawing: only Del does', async () => {
+    await mount();
+    stage().focus();
+    select();
+    await userEvent.keyboard('{Backspace}');
+    expect(engine().removeSelectedDrawing).not.toHaveBeenCalled();
+  });
+
   it('Del removes the selected drawing, and does nothing without one', async () => {
     await mount();
     stage().focus();
@@ -509,6 +517,16 @@ describe('the selected drawing', () => {
     expect(engine().removeSelectedDrawing).toHaveBeenCalledTimes(1);
   });
 
+  it('gives a note a colour and nothing else: it has no line to give a width or a style to', async () => {
+    await mount();
+    select({ tool: 'text' });
+    const styleBar = screen.getByRole('toolbar', { name: 'Selected drawing' });
+    expect(within(styleBar).getByRole('group', { name: 'Colour' })).toBeInTheDocument();
+    expect(within(styleBar).queryByRole('radiogroup', { name: 'Width' })).not.toBeInTheDocument();
+    expect(within(styleBar).queryByRole('radiogroup', { name: 'Line style' })).not.toBeInTheDocument();
+    expect(within(styleBar).getByRole('button', { name: 'Delete drawing (Del)' })).toBeInTheDocument();
+  });
+
   it('is drawn inside the workspace, so it shows in fullscreen', async () => {
     await mount();
     select();
@@ -544,6 +562,20 @@ describe('a text note', () => {
     expect(stage()).toHaveFocus();
   });
 
+  it('leaves focus where a click or a Tab put it, and gives it back to the chart only on a key', async () => {
+    await mount();
+    act(() => fake().note.forEach((cb) => cb(edit)));
+    await userEvent.keyboard('kept');
+    await userEvent.click(tool('Magnet'));
+    expect(engine().finishNote).toHaveBeenLastCalledWith('n1', 'kept');
+    expect(stage()).not.toHaveFocus();
+    expect(tool('Magnet')).toHaveFocus();
+    act(() => fake().note.forEach((cb) => cb({ ...edit, id: 'n2' })));
+    await userEvent.keyboard('more{Tab}');
+    expect(engine().finishNote).toHaveBeenLastCalledWith('n2', 'more');
+    expect(stage()).not.toHaveFocus();
+  });
+
   it('gives it up on Esc, and keeps the words on a click elsewhere', async () => {
     await mount();
     act(() => fake().note.forEach((cb) => cb(edit)));
@@ -577,5 +609,34 @@ describe('a change of stock', () => {
     expect(engine().setDrawings).toHaveBeenLastCalledWith([HLINE]);
     // The other stock's drawing is not something to undo here.
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+describe('a delete', () => {
+  /** A chart whose removal reports the way the library does, with the drawing already out of what the chart holds. */
+  function removable(...drawings: unknown[]) {
+    fake().drawings.value = drawings;
+    mockOf(engine().removeSelectedDrawing).mockImplementation(() => chartDraws(...(fake().drawings.value as unknown[]).slice(0, -1)));
+  }
+
+  it('is one step of the history that undoes to the drawing and redoes to the delete, and is saved once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    store.seed('drawings:RELIANCE', { overlays: [LINE, HLINE] });
+    await mount();
+    removable(LINE, HLINE);
+    select();
+    fireEvent.keyDown(stage(), { key: 'Delete', code: 'Delete' });
+    expect(fake().drawings.value).toEqual([LINE]);
+    await settle(1000);
+    expect(store.puts).toEqual([{ key: 'drawings:RELIANCE', value: { overlays: [LINE] } }]);
+    expect(screen.getByRole('button', { name: 'Undo' })).not.toHaveAttribute('aria-disabled');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    expect(engine().setDrawings).toHaveBeenLastCalledWith([LINE, HLINE]);
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+    await settle(1000);
+    expect(store.puts[store.puts.length - 1]).toEqual({ key: 'drawings:RELIANCE', value: { overlays: [LINE, HLINE] } });
+    expect(store.puts).toHaveLength(2);
   });
 });

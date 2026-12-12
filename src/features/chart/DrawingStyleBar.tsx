@@ -48,8 +48,13 @@ export function DrawingStyleBar({ selection, palette, onStyle, onDelete, portalC
           );
         })}
       </div>
-      <Segmented label="Width" value={String(style.width)} onValueChange={(w) => onStyle({ width: Number(w) })} options={WIDTH_OPTIONS} tipContainer={portalContainer} />
-      <Segmented label="Line style" value={style.line} onValueChange={(line) => onStyle({ line })} options={LINE_OPTIONS} tipContainer={portalContainer} />
+      {/* A note is words: it has a colour, and no line to give a width or a style to. */}
+      {selection.tool !== 'text' && (
+        <>
+          <Segmented label="Width" value={String(style.width)} onValueChange={(w) => onStyle({ width: Number(w) })} options={WIDTH_OPTIONS} tipContainer={portalContainer} />
+          <Segmented label="Line style" value={style.line} onValueChange={(line) => onStyle({ line })} options={LINE_OPTIONS} tipContainer={portalContainer} />
+        </>
+      )}
       <Tip label="Delete drawing (Del)" side="bottom" container={portalContainer}>
         <button type="button" className={styles.delete} aria-label="Delete drawing (Del)" onClick={onDelete}>
           <Trash2 size={16} strokeWidth={1.5} aria-hidden />
