@@ -1,8 +1,9 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import type { PrefsStore } from '../../lib/prefs/store';
@@ -60,6 +61,16 @@ afterEach(() => {
 });
 
 describe('AppShell', () => {
+  it('has the one Toaster: a toast shows in the shell, in a polite live region', async () => {
+    await mountShell(1500);
+    act(() => void toast('Saved it.'));
+    const message = await screen.findByText('Saved it.');
+    expect(message.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
+    // It can be dismissed from the keyboard.
+    expect(screen.getByRole('button', { name: 'Close toast' })).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-sonner-toaster]')).toHaveLength(1);
+  });
+
   it('shows the wordmark, the sidebar sections and a disabled Assistant item', async () => {
     await mountShell(1500);
     expect(screen.getByRole('link', { name: 'FINAIMINE' })).toHaveAttribute('href', '/');

@@ -13,9 +13,12 @@ export interface SeededPrefs {
   layouts: () => LayoutsState;
 }
 
-/** `initial` is laid over the built-in default, as the page does for a saved layout. */
+/**
+ * `initial` is saved for the stock exactly as given, partial or not: completing it is the hook's job (a stored layout may
+ * lack fields), and a helper that completed it here would hide a hook that does not.
+ */
 export function seededPrefs(initial?: Partial<ChartLayout>, symbol = 'RELIANCE'): SeededPrefs {
-  const seed = initial === undefined ? undefined : { ...DEFAULTS.layouts.default, ...initial };
+  const seed = initial as ChartLayout | undefined;
   const values = new Map<StateKey, unknown>([['layouts', { ...DEFAULTS.layouts, perSymbol: seed ? { [symbol]: seed } : {} }]]);
   const snapshots = new Map<StateKey, PrefSnapshot<StateKey>>();
   const listeners = new Map<StateKey, Set<() => void>>();

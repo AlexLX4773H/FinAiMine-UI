@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULTS, type ChartLayout, type LayoutsState } from '../../lib/prefs/schema';
 import { PrefsContext } from '../../lib/prefs/usePref';
 import { createMemoryStore, type MemoryStore } from '../../test/memoryStore';
-import { NAME_REQUIRED, nameTaken, useLayouts } from './useLayouts';
+import { LAYOUTS_UNREADABLE, NAME_REQUIRED, NAME_TOO_LONG, nameTaken, useLayouts } from './useLayouts';
 
 const BUILT_IN = DEFAULTS.layouts.default;
 const own = (patch: Partial<ChartLayout>): ChartLayout => ({ ...BUILT_IN, ...patch });
@@ -29,6 +29,11 @@ const settle = (ms = 1000) => act(() => vi.advanceTimersByTimeAsync(ms));
 /** Seeds what was saved before, then reads it the way the page does: the hook mounts once it is known. */
 async function mount(initialSymbol: string, seed: Partial<LayoutsState> = {}) {
   if (Object.keys(seed).length > 0) store.seed('layouts', { ...DEFAULTS.layouts, ...seed });
+  return mountRead(initialSymbol);
+}
+
+/** Mounts over whatever is in the store, as it is, however wrong it is. */
+async function mountRead(initialSymbol: string) {
   // The page waits for the saved layouts to be read before the chart mounts; so does this.
   store.controller.subscribe('layouts', () => undefined);
   await settle(0);
@@ -309,5 +314,159 @@ describe('layouts', () => {
     });
     await settle();
     expect(saved()?.named[0].layout).toEqual(withFormula);
+  });
+});
+
+const RSI = { id: 'rsi', kind: 'rsi', params: [14], color: null, width: 1, visible: true, pane: 'own' };
+
+describe('saved layouts that are not whole', () => {
+  it('a stock layout with no pane heights, no type and no compare list is completed', async () => {
+    store.seed('layouts', { default: {}, perSymbol: { TCS: { indicators: [RSI] } }, named: [] });
+    const { result } = await mountRead('TCS');
+    expect(result.current.layout).toEqual({ ...BUILT_IN, indicators: [RSI] });
+    expect(result.current.layout.paneHeights).toEqual({});
+  });
+
+  it('a saved value with no named list, no stocks and no default still gives a chart and a menu', async () => {
+    store.seed('layouts', {});
+    const { result } = await mountRead('TCS');
+    expect(result.current.layout).toEqual(BUILT_IN);
+    expect(result.current.named).toEqual([]);
+    expect(result.current.activeNamed).toBeNull();
+    let outcome!: ReturnType<typeof result.current.saveNamed>;
+    act(() => {
+      outcome = result.current.saveNamed('First');
+    });
+    expect(outcome).toEqual({ ok: true });
+    await settle();
+    // What is written back is whole.
+    expect(saved()).toEqual({ default: BUILT_IN, perSymbol: {}, named: [{ name: 'First', layout: BUILT_IN }] });
+  });
+
+  it('junk in every place is repaired and never thrown at', async () => {
+    store.seed('layouts', {
+      default: 'x',
+      perSymbol: { TCS: { type: 'renko', indicators: [null, 7, { id: 'rsi' }], paneHeights: 'tall', compare: 5 }, INFY: 3 },
+      named: [{ name: 4, layout: {} }, { name: 'Ok', layout: { range: 'forever' } }, null],
+    });
+    const { result, rerender } = await mountRead('TCS');
+    expect(result.current.layout).toEqual({ ...BUILT_IN, indicators: [] });
+    expect(result.current.named).toEqual([{ name: 'Ok', layout: BUILT_IN }]);
+    expect(result.current.canReset).toBe(true);
+    rerender({ symbol: 'INFY' });
+    expect(result.current.layout).toEqual(BUILT_IN);
+    act(() => result.current.applyNamed('Ok'));
+    expect(result.current.activeNamed).toBe('Ok');
+  });
+
+  it('a layout applied from a partial named layout is whole', async () => {
+    store.seed('layouts', { default: {}, perSymbol: {}, named: [{ name: 'Slim', layout: { indicators: [RSI], interval: 'W' } }] });
+    const { result } = await mountRead('TCS');
+    act(() => result.current.applyNamed('Slim'));
+    expect(result.current.layout).toEqual({ ...BUILT_IN, interval: 'W', indicators: [RSI] });
+  });
+});
+
+describe('when the saved layouts could not be read', () => {
+  const REAL = own({ type: 'area', range: '3Y' });
+
+  it('shows the default chart and writes nothing: no change, no default, no name, no reset', async () => {
+    store.seed('layouts', { ...DEFAULTS.layouts, perSymbol: { TCS: REAL }, named: [{ name: 'Mine', layout: MORNING }] });
+    store.failReads('layouts');
+    const { result } = await mountRead('TCS');
+    expect(result.current.unreadable).toBe(true);
+    expect(result.current.layout).toEqual(BUILT_IN);
+    // The chart still works, for now.
+    act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
+    expect(result.current.layout.range).toBe('1Y');
+    act(() => result.current.saveAsDefault());
+    act(() => result.current.deleteNamed('Mine'));
+    act(() => result.current.resetChart());
+    let outcome!: ReturnType<typeof result.current.saveNamed>;
+    act(() => {
+      outcome = result.current.saveNamed('New');
+    });
+    expect(outcome).toEqual({ ok: false, error: LAYOUTS_UNREADABLE });
+    act(() => {
+      outcome = result.current.renameNamed('Mine', 'Other');
+    });
+    expect(outcome).toEqual({ ok: false, error: LAYOUTS_UNREADABLE });
+    await settle(5000);
+    expect(store.puts).toHaveLength(0);
+    expect(store.stored('layouts')).toEqual({ ...DEFAULTS.layouts, perSymbol: { TCS: REAL }, named: [{ name: 'Mine', layout: MORNING }] });
+  });
+
+  it('takes up what is saved once a later read works, and writes only after that', async () => {
+    store.seed('layouts', { ...DEFAULTS.layouts, perSymbol: { TCS: REAL } });
+    store.failReads('layouts');
+    const { result } = await mountRead('TCS');
+    await settle(0); // mounting looked again, and that failed too
+    act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
+    store.healReads('layouts');
+    // Anything that looks again, as the page does when it is opened again.
+    store.controller.subscribe('layouts', () => undefined);
+    await settle(0);
+    expect(result.current.unreadable).toBe(false);
+    expect(result.current.layout).toEqual(REAL);
+    expect(result.current.canUndo).toBe(false);
+    await settle();
+    expect(store.puts).toHaveLength(0);
+    act(() => result.current.dispatch({ type: 'setType', value: 'line' }));
+    await settle();
+    expect(saved()?.perSymbol.TCS).toEqual({ ...REAL, type: 'line' });
+  });
+
+  it('a save that failed after a good read is not an unreadable layout: changes go on being kept', async () => {
+    const { result } = await mount('TCS');
+    store.failWrites('layouts');
+    act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
+    await settle();
+    expect(result.current.unreadable).toBe(false);
+    let outcome!: ReturnType<typeof result.current.saveNamed>;
+    act(() => {
+      outcome = result.current.saveNamed('Still works');
+    });
+    expect(outcome).toEqual({ ok: true });
+  });
+});
+
+describe('names that are refused', () => {
+  it('says so when the name turns out to be taken by a newer value than the one on screen', async () => {
+    const { result } = await mount('TCS');
+    let outcome!: ReturnType<typeof result.current.saveNamed>;
+    act(() => {
+      // Another tab saved it, and the update has not reached the screen yet.
+      store.controller.update('layouts', (prev) => ({ ...prev, named: [{ name: 'Dup', layout: MORNING }] }));
+      outcome = result.current.saveNamed('dup');
+    });
+    expect(outcome).toEqual({ ok: false, error: nameTaken('dup') });
+    expect(saved()?.named ?? []).toHaveLength(0);
+    await settle();
+    expect(saved()?.named).toEqual([{ name: 'Dup', layout: MORNING }]);
+  });
+
+  it('says so when a rename is onto a name a newer value holds', async () => {
+    const { result } = await mount('TCS', { named: [{ name: 'Morning', layout: MORNING }] });
+    let outcome!: ReturnType<typeof result.current.renameNamed>;
+    act(() => {
+      store.controller.update('layouts', (prev) => ({ ...prev, named: [...prev.named, { name: 'Taken', layout: WEEKLY }] }));
+      outcome = result.current.renameNamed('Morning', 'taken');
+    });
+    expect(outcome).toEqual({ ok: false, error: nameTaken('taken') });
+    await settle();
+    expect(saved()?.named.map((n) => n.name)).toEqual(['Morning', 'Taken']);
+  });
+
+  it('refuses a name over the cap with the reason, instead of cutting it short', async () => {
+    const { result } = await mount('TCS');
+    let outcome!: ReturnType<typeof result.current.saveNamed>;
+    act(() => {
+      outcome = result.current.saveNamed('x'.repeat(41));
+    });
+    expect(outcome).toEqual({ ok: false, error: NAME_TOO_LONG });
+    act(() => {
+      outcome = result.current.saveNamed('x'.repeat(40));
+    });
+    expect(outcome).toEqual({ ok: true });
   });
 });

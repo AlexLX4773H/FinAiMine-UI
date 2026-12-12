@@ -1,0 +1,44 @@
+.toaster {
+  --toast-edge: var(--space-4);
+  --toast-bottom: var(--space-4);
+  /* sonner reads these three for the toast's colours. */
+  --normal-bg: var(--surface-2);
+  --normal-border: var(--border);
+  --normal-text: var(--platinum);
+  --border-radius: var(--radius-panel);
+  font-family: inherit;
+}
+
+/* Below 960px the bottom bar (56px, and the device's safe area) is on screen: the toast sits above it. */
+@media (max-width: 959px) {
+  .toaster {
+    --toast-bottom: calc(56px + env(safe-area-inset-bottom) + var(--space-4));
+  }
+}
+
+.toast {
+  font-family: inherit;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  box-shadow: var(--shadow-overlay);
+}
+
+.close {
+  background: var(--surface-2);
+  border-color: var(--border-control);
+  color: var(--platinum);
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+
+/* Nothing animates under reduced motion: the toast is there, then gone. */
+@media (prefers-reduced-motion: reduce) {
+  .toast,
+  .close {
+    transition: none !important;
+    animation: none !important;
+  }
+}

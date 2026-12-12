@@ -8,7 +8,11 @@ import { Harness } from '../../test/harness';
 import { createMemoryStore, type MemoryStore } from '../../test/memoryStore';
 import { ChartWorkspace } from './ChartWorkspace';
 import type { ChartEngine } from './engine';
-import { NAME_REQUIRED, nameTaken } from './useLayouts';
+import { LAYOUTS_UNREADABLE, NAME_REQUIRED, NAME_TOO_LONG, nameTaken } from './useLayouts';
+
+// The Toaster lives in the app shell; here only what is asked of it is seen.
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('sonner', () => ({ toast: toasts.toast }));
 
 const HISTORY = sessions('2025-06-02', 400);
 const BUILT_IN = DEFAULTS.layouts.default;
@@ -50,6 +54,7 @@ beforeEach(() => {
   fakes = [];
   store = createMemoryStore();
   factory.mockClear();
+  toasts.toast.mockClear();
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -74,6 +79,12 @@ const panel = () => screen.getByRole('dialog');
 /** The page mounts the chart once the saved layouts are read, so they are read before this one is. */
 async function mount(seed: Partial<LayoutsState> = {}) {
   store.seed('layouts', { ...DEFAULTS.layouts, ...seed });
+  await mountSaved();
+}
+
+/** Mounts over whatever is saved, whole or not, or over a read that failed. */
+async function mountSaved(failRead = false) {
+  if (failRead) store.failReads('layouts');
   store.controller.subscribe('layouts', () => undefined);
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -157,7 +168,7 @@ describe('the Layout menu', () => {
     await userEvent.click(await within(await openMenu()).findByRole('menuitem', { name: 'Save as default for all stocks' }));
     expect(saved().default).toEqual(MORNING);
     expect(saved().perSymbol).toEqual({ RELIANCE: MORNING });
-    expect(screen.getByRole('status')).toHaveTextContent('Saved as your default layout');
+    expect(toasts.toast).toHaveBeenCalledOnce();
     expect(layoutButton()).toHaveFocus();
   });
 });
@@ -333,5 +344,126 @@ describe('resetting the chart', () => {
     expect(screen.getByRole('radio', { name: 'Weekly' })).toBeChecked();
     expect(saved().perSymbol.RELIANCE).toEqual(WEEKLY);
     expect(engine().setDrawings).toHaveBeenCalledTimes(1);
+  });
+});
+
+const RSI = { id: 'rsi', kind: 'rsi', params: [14], color: null, width: 1, visible: true, pane: 'own' };
+
+describe('saved layouts that are not whole', () => {
+  it('opens a chart from a stored layout that has an RSI and no pane heights', async () => {
+    store.seed('layouts', { default: {}, perSymbol: { RELIANCE: { indicators: [RSI] } } });
+    await mountSaved();
+    expect(lastArg(engine().addIndicator)).toEqual(RSI);
+    expect(screen.getByRole('group', { name: 'RSI 14' })).toBeInTheDocument();
+    expect(engine().setPaneHeight).not.toHaveBeenCalled();
+    // And a change on it is saved whole.
+    await userEvent.click(screen.getByRole('radio', { name: '1Y' }));
+    expect(saved().perSymbol.RELIANCE).toEqual({ ...BUILT_IN, indicators: [RSI], range: '1Y' });
+  });
+
+  it('opens the menu from a stored value that has no named layouts', async () => {
+    store.seed('layouts', { perSymbol: {} });
+    await mountSaved();
+    expect(screen.getByRole('radio', { name: '6M' })).toBeChecked();
+    const open = await openMenu();
+    expect(within(open).getByText(/None yet/)).toBeInTheDocument();
+  });
+
+  it('survives junk in the stored layouts', async () => {
+    store.seed('layouts', { default: 4, perSymbol: { RELIANCE: { indicators: 'rsi', compare: 3, paneHeights: [] } }, named: 'none' });
+    await mountSaved();
+    expect(screen.getByRole('group', { name: 'RELIANCE price chart' })).toBeInTheDocument();
+    expect(lastArg(engine().setType)).toBe('candles');
+  });
+});
+
+describe('when the saved layouts could not be read', () => {
+  it('says so beside the chart, and keeps nothing', async () => {
+    store.seed('layouts', { ...DEFAULTS.layouts, perSymbol: { RELIANCE: MORNING } });
+    await mountSaved(true);
+    expect(screen.getByText(LAYOUTS_UNREADABLE)).toBeVisible();
+    // The chart shows the default, and a change to it is kept nowhere.
+    expect(screen.getByRole('radio', { name: '6M' })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: '1Y' }));
+    expect(store.controller.snapshot('layouts').value).toBe(DEFAULTS.layouts);
+    expect(store.puts).toHaveLength(0);
+  });
+
+  it('turns off every choice that would write, and says why', async () => {
+    await mountSaved(true);
+    const open = await openMenu();
+    for (const name of [/^Save as default/, /^Save as named layout/, /^Reset this chart/]) {
+      expect(within(open).getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
+    }
+    expect(within(open).getAllByText('Not loaded')).toHaveLength(3);
+  });
+
+  it('shows no notice when the layouts were read', async () => {
+    await mount();
+    expect(screen.queryByText(LAYOUTS_UNREADABLE)).toBeNull();
+  });
+});
+
+describe('confirming and announcing', () => {
+  it('confirms Save as default with a toast, once, and not again in the status line', async () => {
+    await mount({ perSymbol: { RELIANCE: MORNING } });
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Save as default for all stocks' }));
+    expect(toasts.toast).toHaveBeenCalledTimes(1);
+    expect(toasts.toast).toHaveBeenCalledWith('Saved as the default chart for stocks without their own layout.');
+    expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+
+  it('says it in the status line instead when the chart is fullscreen, where a toast would be hidden', async () => {
+    await mount({ perSymbol: { RELIANCE: MORNING } });
+    const workspace = root();
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => workspace });
+    try {
+      act(() => document.dispatchEvent(new Event('fullscreenchange')));
+      await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Save as default for all stocks' }));
+      expect(toasts.toast).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent('Saved as the default chart for stocks without their own layout.');
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+    }
+  });
+
+  it('announces the same message again when it is repeated', async () => {
+    await mount({ named: NAMED });
+    const status = screen.getByRole('status');
+    await userEvent.click(within(await openMenu()).getByRole('menuitemradio', { name: 'Morning' }));
+    expect(status).toHaveTextContent('Applied Morning');
+    const first = status.firstElementChild;
+    await userEvent.click(within(await openMenu()).getByRole('menuitemradio', { name: 'Morning' }));
+    expect(status).toHaveTextContent('Applied Morning');
+    // A new node is what makes a screen reader say it again.
+    expect(status.firstElementChild).not.toBe(first);
+  });
+});
+
+describe('what the tick means', () => {
+  it('says the checked layout matches the chart now, to the eye and to a screen reader', async () => {
+    await mount({ named: NAMED, perSymbol: { RELIANCE: WEEKLY } });
+    const open = await openMenu();
+    expect(within(open).getByText('Matches this chart')).toBeVisible();
+    expect(within(open).getByRole('menuitemradio', { name: 'Weekly' })).toHaveAttribute('aria-description', 'Matches this chart');
+    expect(within(open).getByRole('menuitemradio', { name: 'Morning' })).not.toHaveAttribute('aria-description');
+  });
+
+  it('shows no such line when no layout matches', async () => {
+    await mount({ named: NAMED });
+    expect(within(await openMenu()).queryByText('Matches this chart')).toBeNull();
+  });
+});
+
+describe('a long name', () => {
+  it('is kept in the field and refused with the reason, never cut short', async () => {
+    await mount();
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Save as named layout…' }));
+    const field = within(panel()).getByRole('textbox', { name: 'Name' });
+    const long = 'a'.repeat(41);
+    await userEvent.type(field, `${long}{Enter}`);
+    expect(field).toHaveValue(long);
+    expect(within(panel()).getByRole('alert')).toHaveTextContent(NAME_TOO_LONG);
+    expect(saved().named).toEqual([]);
   });
 });

@@ -5,6 +5,7 @@ import { useShortcut } from '../../lib/keys';
 import { usePref } from '../../lib/prefs/usePref';
 import styles from './AppShell.module.css';
 import { effectiveDock, effectiveSidebar, useBand } from './bands';
+import { AppToaster } from './AppToaster';
 import { BottomBar } from './BottomBar';
 import { Dock } from './Dock';
 import { DockProvider } from './DockContext';
@@ -67,6 +68,7 @@ export function AppShell() {
           {dock !== 'page' && <Dock state={dock} onSetOpen={setDockOpen} />}
         </div>
         {mobile && <BottomBar />}
+        <AppToaster />
       </div>
     </DockProvider>
   );

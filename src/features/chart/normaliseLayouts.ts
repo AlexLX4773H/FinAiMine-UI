@@ -1,0 +1,106 @@
+// What was saved under `layouts` may be older than the code that reads it, hand-edited, or half written by a failed save:
+// a layout with no pane heights, no named layouts at all, an indicator that is not an object. The chart assumes every field
+// is there, so anything read from the saved state goes through here first and comes out whole. Nothing here throws, and
+// a good value comes out equal to what went in.
+import {
+  DEFAULTS,
+  type ChartLayout,
+  type ChartType,
+  type IndicatorConfig,
+  type Interval,
+  type LayoutsState,
+  type RangeKey,
+} from '../../lib/prefs/schema';
+import { catalogEntry, isFormulaKind } from './indicators/catalog';
+
+const TYPES: readonly ChartType[] = ['candles', 'line', 'area'];
+const RANGES: readonly RangeKey[] = ['1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y', 'All'];
+const INTERVALS: readonly Interval[] = ['D', 'W', 'M'];
+
+const BUILT_IN = DEFAULTS.layouts.default;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.find((a) => a === value) ?? fallback;
+}
+
+const isNumbers = (value: unknown): value is number[] =>
+  Array.isArray(value) && value.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+/** An indicator the chart can draw, or `null` when what was saved cannot be one (it is dropped, not guessed at). */
+function indicator(raw: unknown): IndicatorConfig | null {
+  if (!isRecord(raw)) return null;
+  const { id, kind } = raw;
+  if (typeof id !== 'string' || id === '' || typeof kind !== 'string') return null;
+  const spec = catalogEntry(kind);
+  const formula = isFormulaKind(kind);
+  if (!spec && !formula) return null;
+  const plot = isRecord(raw.formula) ? raw.formula : null;
+  const expr = plot?.expr;
+  // A formula that lost its expression cannot be drawn.
+  if (formula && typeof expr !== 'string') return null;
+  const config: IndicatorConfig = {
+    id,
+    kind,
+    params: isNumbers(raw.params) ? raw.params : spec ? [...spec.defaults] : [],
+    color: typeof raw.color === 'string' ? raw.color : null,
+    width: raw.width === 2 ? 2 : 1,
+    visible: typeof raw.visible === 'boolean' ? raw.visible : true,
+    pane: oneOf(raw.pane, ['price', 'own'], spec?.pane ?? 'own'),
+  };
+  if (formula && typeof expr === 'string') config.formula = { expr, style: oneOf(plot?.style, ['line', 'histogram'], 'line') };
+  return config;
+}
+
+function paneHeights(raw: unknown): Record<string, number> {
+  if (!isRecord(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).filter(([, h]) => typeof h === 'number' && Number.isFinite(h) && h > 0)) as Record<
+    string,
+    number
+  >;
+}
+
+/** One layout, whole: every field is its own where it is valid and the built-in default's where it is not. */
+export function normaliseLayout(raw: unknown): ChartLayout {
+  if (!isRecord(raw)) return BUILT_IN;
+  const taken = new Set<string>();
+  const indicators = Array.isArray(raw.indicators)
+    ? raw.indicators.flatMap((item) => {
+        const config = indicator(item);
+        if (!config || taken.has(config.id)) return [];
+        taken.add(config.id);
+        return [config];
+      })
+    : BUILT_IN.indicators;
+  return {
+    type: oneOf(raw.type, TYPES, BUILT_IN.type),
+    range: oneOf(raw.range, RANGES, BUILT_IN.range),
+    interval: oneOf(raw.interval, INTERVALS, BUILT_IN.interval),
+    indicators,
+    compare: Array.isArray(raw.compare) ? raw.compare.filter((id): id is string => typeof id === 'string' && id.trim() !== '') : [],
+    paneHeights: paneHeights(raw.paneHeights),
+  };
+}
+
+/** The saved layouts, whole: a default, a record of stocks' own, and a list of named layouts with unique names. */
+export function normaliseLayouts(raw: unknown): LayoutsState {
+  const source = isRecord(raw) ? raw : {};
+  const perSymbol: LayoutsState['perSymbol'] = {};
+  if (isRecord(source.perSymbol)) {
+    for (const [symbol, layout] of Object.entries(source.perSymbol)) {
+      if (isRecord(layout)) perSymbol[symbol] = normaliseLayout(layout);
+    }
+  }
+  const named: LayoutsState['named'] = [];
+  if (Array.isArray(source.named)) {
+    for (const item of source.named) {
+      if (!isRecord(item) || typeof item.name !== 'string' || !isRecord(item.layout)) continue;
+      const name = item.name.trim();
+      if (name === '' || named.some((n) => n.name.toLowerCase() === name.toLowerCase())) continue;
+      named.push({ name, layout: normaliseLayout(item.layout) });
+    }
+  }
+  return { default: isRecord(source.default) ? normaliseLayout(source.default) : BUILT_IN, perSymbol, named };
+}

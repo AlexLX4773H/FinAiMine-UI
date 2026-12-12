@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULTS } from '../../lib/prefs/schema';
+import { normaliseLayout, normaliseLayouts } from './normaliseLayouts';
+
+const BUILT_IN = DEFAULTS.layouts.default;
+const RSI = { id: 'rsi', kind: 'rsi', params: [14], color: null, width: 1, visible: true, pane: 'own' };
+
+describe('normaliseLayout', () => {
+  it('gives a good layout back as it is', () => {
+    const good = {
+      type: 'line',
+      range: '1Y',
+      interval: 'W',
+      indicators: [RSI, { id: 'formula', kind: 'formula:Spread', params: [], color: '#6E9BD1', width: 2, visible: false, pane: 'own', formula: { expr: 'close', style: 'histogram' } }],
+      compare: ['nifty50', 'TCS'],
+      paneHeights: { rsi: 160 },
+    };
+    expect(normaliseLayout(good)).toEqual(good);
+  });
+
+  it('fills what a partial layout lacks from the built-in default', () => {
+    expect(normaliseLayout({ indicators: [RSI] })).toEqual({ ...BUILT_IN, indicators: [RSI] });
+    expect(normaliseLayout({ range: '1Y' })).toEqual({ ...BUILT_IN, range: '1Y' });
+  });
+
+  it('is the built-in default for anything that is not a layout', () => {
+    for (const junk of [null, undefined, 3, 'layout', [], true]) expect(normaliseLayout(junk)).toEqual(BUILT_IN);
+  });
+
+  it('replaces a junk field and keeps the rest', () => {
+    const out = normaliseLayout({
+      type: 'renko',
+      range: 7,
+      interval: null,
+      indicators: 'rsi',
+      compare: [3, 'TCS', '', {}],
+      paneHeights: { rsi: 'tall', macd: -4, kdj: 120, nan: Number.NaN },
+    });
+    expect(out).toEqual({ ...BUILT_IN, compare: ['TCS'], paneHeights: { kdj: 120 } });
+  });
+
+  it('drops an indicator that cannot be drawn, and repeats of an id', () => {
+    const out = normaliseLayout({
+      indicators: [
+        RSI,
+        RSI,
+        null,
+        'sma',
+        { id: 'x', kind: 'no_such_indicator' },
+        { id: '', kind: 'sma' },
+        { id: 'formula', kind: 'formula:Lost' },
+        { id: 'sma', kind: 'sma', params: ['a'], color: 4, width: 9, visible: 'yes', pane: 'sideways' },
+      ],
+    });
+    expect(out.indicators).toEqual([RSI, { id: 'sma', kind: 'sma', params: [20], color: null, width: 1, visible: true, pane: 'price' }]);
+  });
+});
+
+describe('normaliseLayouts', () => {
+  it('is the defaults for nothing, and for junk', () => {
+    for (const junk of [null, undefined, 'x', 4, []]) {
+      expect(normaliseLayouts(junk)).toEqual({ default: BUILT_IN, perSymbol: {}, named: [] });
+    }
+  });
+
+  it('defaults a missing named list and a missing record of stocks', () => {
+    const out = normaliseLayouts({ default: { type: 'area' } });
+    expect(out.named).toEqual([]);
+    expect(out.perSymbol).toEqual({});
+    expect(out.default).toEqual({ ...BUILT_IN, type: 'area' });
+  });
+
+  it('repairs every layout in it, and drops entries that are not layouts', () => {
+    const out = normaliseLayouts({
+      default: { range: '3M' },
+      perSymbol: { TCS: { indicators: [RSI] }, INFY: 'junk', WIPRO: null },
+      named: [
+        { name: ' Morning ', layout: { type: 'line' } },
+        { name: 'morning', layout: {} },
+        { name: '', layout: {} },
+        { name: 'No layout' },
+        { layout: {} },
+        'junk',
+      ],
+    });
+    expect(out.default.range).toBe('3M');
+    expect(Object.keys(out.perSymbol)).toEqual(['TCS']);
+    expect(out.perSymbol.TCS).toEqual({ ...BUILT_IN, indicators: [RSI] });
+    expect(out.named).toEqual([{ name: 'Morning', layout: { ...BUILT_IN, type: 'line' } }]);
+  });
+});

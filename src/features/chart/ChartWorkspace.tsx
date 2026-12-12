@@ -1,5 +1,6 @@
 import { FunctionSquare } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { toast } from 'sonner';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndexBar } from '../../data/contract';
@@ -42,7 +43,7 @@ import { Toolbar } from './Toolbar';
 import toolbarStyles from './Toolbar.module.css';
 import { useCompareData, useFundNames } from './useCompareData';
 import { useDrawingsPersistence } from './useDrawingsPersistence';
-import { useLayouts } from './useLayouts';
+import { LAYOUTS_UNREADABLE, useLayouts } from './useLayouts';
 
 const START_STEP = -Number.MAX_SAFE_INTEGER;
 const END_STEP = Number.MAX_SAFE_INTEGER;
@@ -154,7 +155,10 @@ export function ChartWorkspace({
   const sentSeries = useRef<CompareSeries[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
-  const [announce, setAnnounce] = useState('');
+  // What the status line says, with a count: the same words said twice are two changes to a screen reader, which only
+  // speaks what changed, so each message is a new node.
+  const [statusLine, setStatusLine] = useState({ text: '', count: 0 });
+  const setAnnounce = useCallback((text: string) => setStatusLine((prev) => ({ text, count: prev.count + 1 })), []);
   // The bar the keyboard last moved to. What is said about it is made once its indicators' values have arrived too.
   const [moved, setMoved] = useState<CrosshairPoint | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -573,6 +577,9 @@ export function ChartWorkspace({
     [previewing],
   );
 
+  // A confirmation is a toast, which lives in the app shell: a fullscreen chart hides the shell, so there it is spoken instead.
+  const confirm = (message: string) => (fullscreen ? setAnnounce(message) : void toast(message));
+
   const pricePane = indicators.filter((i) => i.pane === 'price');
   const ownPanes = indicators.filter((i) => i.pane === 'own');
   const topOf = (id: string) => panes.find((p) => p.id === id)?.top ?? 0;
@@ -632,9 +639,14 @@ export function ChartWorkspace({
           </button>
         }
         compare={<ComparePopover symbol={symbol} chips={chips} onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })} container={root} />}
-        layouts={<LayoutMenu layouts={layouts} container={root} onAnnounce={setAnnounce} />}
+        layouts={<LayoutMenu layouts={layouts} container={root} onAnnounce={setAnnounce} onConfirm={confirm} />}
         portalContainer={root}
       />
+      {layouts.unreadable && (
+        <p className={styles.notice} role="status">
+          {LAYOUTS_UNREADABLE}
+        </p>
+      )}
       <div
         className={styles.stage}
         role="group"
@@ -694,7 +706,7 @@ export function ChartWorkspace({
           <span id={summaryId}>{summary(range, interval, shown)}</span>
         </VisuallyHidden>
         <VisuallyHidden>
-          <span role="status">{announce}</span>
+          <span role="status">{statusLine.text !== '' && <span key={statusLine.count}>{statusLine.text}</span>}</span>
         </VisuallyHidden>
       </div>
       {formulaOpen && (

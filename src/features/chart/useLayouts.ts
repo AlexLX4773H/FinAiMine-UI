@@ -1,9 +1,10 @@
 // Chart layouts (design 9.5): the default, a stock's own, and the named ones. All of them live in the one `layouts` pref;
 // this hook is the chart's way in and out of it. The saving pause (1 s) is the pref's own, so it is not repeated here.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChartLayout, LayoutsState } from '../../lib/prefs/schema';
+import { DEFAULTS, type ChartLayout, type LayoutsState } from '../../lib/prefs/schema';
 import { usePref } from '../../lib/prefs/usePref';
 import { sameLayout, useUndoableLayout, type UndoableLayout } from './layoutReducer';
+import { normaliseLayouts } from './normaliseLayouts';
 
 export type NamedLayout = LayoutsState['named'][number];
 
@@ -14,6 +15,8 @@ export const MAX_NAME_LENGTH = 40;
 export const NAME_REQUIRED = 'Give the layout a name.';
 export const NAME_TOO_LONG = `Use ${MAX_NAME_LENGTH} characters or fewer.`;
 export const NAME_GONE = 'That layout is no longer saved.';
+/** Said beside the chart, and as the reason a save was refused, when the saved layouts could not be read. */
+export const LAYOUTS_UNREADABLE = "Couldn't load your saved charts. Changes won't be kept until they load.";
 export const nameTaken = (name: string) => `A layout called “${name}” already exists.`;
 
 export interface Layouts extends Pick<
@@ -22,6 +25,11 @@ export interface Layouts extends Pick<
 > {
   /** The named layouts, in the order they were saved. */
   named: readonly NamedLayout[];
+  /**
+   * The saved layouts could not be read, so the chart shows the built-in default and nothing is saved: a layout written now
+   * would replace the one that is really there. Changes made meanwhile are not kept; a later read that works replaces them.
+   */
+  unreadable: boolean;
   /** The named layout the chart is exactly as, if any. */
   activeNamed: string | null;
   /** The chart is as the saved default. */
@@ -48,16 +56,18 @@ function nameProblem(name: string, named: readonly NamedLayout[], renaming: stri
   return named.some((n) => n.name !== renaming && sameName(n.name, name)) ? nameTaken(name) : null;
 }
 
-// The updaters below are replayed on a newer value after a conflict, so they read nothing but their argument.
-const setOwn = (symbol: string, layout: ChartLayout) => (prev: LayoutsState): LayoutsState => ({
-  ...prev,
-  perSymbol: { ...prev.perSymbol, [symbol]: layout },
-});
+// The updaters below are replayed on a newer value after a conflict, so they read nothing but their argument. That value
+// is what is stored, which may be incomplete, so each makes it whole first: what they write back is always whole.
+const setOwn = (symbol: string, layout: ChartLayout) => (prev: LayoutsState): LayoutsState => {
+  const whole = normaliseLayouts(prev);
+  return { ...whole, perSymbol: { ...whole.perSymbol, [symbol]: layout } };
+};
 
 const dropOwn = (symbol: string) => (prev: LayoutsState): LayoutsState => {
-  if (!(symbol in prev.perSymbol)) return prev;
-  const { [symbol]: _gone, ...perSymbol } = prev.perSymbol;
-  return { ...prev, perSymbol };
+  const whole = normaliseLayouts(prev);
+  if (!(symbol in whole.perSymbol)) return prev;
+  const { [symbol]: _gone, ...perSymbol } = whole.perSymbol;
+  return { ...whole, perSymbol };
 };
 
 /**
@@ -71,8 +81,13 @@ const dropOwn = (symbol: string) => (prev: LayoutsState): LayoutsState => {
  * Drawings belong to the stock and are saved elsewhere (design 9.2); no action here reads or changes them.
  */
 export function useLayouts(symbol: string): Layouts {
-  const [layouts, update] = usePref('layouts');
+  const [stored, update, status] = usePref('layouts');
+  // Whatever was saved is made whole before anything reads it.
+  const layouts = useMemo(() => normaliseLayouts(stored), [stored]);
   const start = layouts.perSymbol[symbol] ?? layouts.default;
+  // A read that failed leaves the defaults and status "error". A save that failed also says "error", but over a value that
+  // was read, and that value is not the defaults object.
+  const unreadable = status === 'error' && stored === DEFAULTS.layouts;
   const history = useUndoableLayout(start);
   const { layout, dispatch, restart } = history;
 
@@ -83,37 +98,54 @@ export function useLayouts(symbol: string): Layouts {
     restart(start);
   }
 
+  // The layouts that could not be read have been read: they replace the chart that was made without them, and it was
+  // not a change of the user's, so it is not saved.
+  const [wasUnreadable, setWasUnreadable] = useState(unreadable);
+  const seen = useRef({ symbol, layout: history.layout });
+  if (wasUnreadable !== unreadable) {
+    setWasUnreadable(unreadable);
+    if (wasUnreadable) {
+      restart(start);
+      seen.current = { symbol, layout: start };
+    }
+  }
+
   // Layouts that came from a reset: the stock follows the default again instead of saving a copy of it.
   const followsDefault = useRef(new WeakSet<ChartLayout>());
-  const latest = useRef({ layouts, layout, symbol });
-  latest.current = { layouts, layout, symbol };
+  const latest = useRef({ layouts, layout, symbol, unreadable });
+  latest.current = { layouts, layout, symbol, unreadable };
 
   // The layout a stock opens with is not a change; every other one is saved under the stock it belongs to.
-  const seen = useRef({ symbol, layout });
   useEffect(() => {
     const before = seen.current;
     seen.current = { symbol, layout };
-    if (before.symbol !== symbol || before.layout === layout) return;
+    if (before.symbol !== symbol || before.layout === layout || latest.current.unreadable) return;
     const { layouts: now } = latest.current;
     if (followsDefault.current.has(layout) && sameLayout(layout, now.default)) update(dropOwn(symbol));
     else update(setOwn(symbol, layout));
   }, [symbol, layout, update]);
 
   const saveAsDefault = useCallback(() => {
-    const { layout: now } = latest.current;
+    const { layout: now, unreadable: blocked } = latest.current;
+    if (blocked) return;
     update((prev) => ({ ...prev, default: now }));
   }, [update]);
 
   const saveNamed = useCallback(
     (raw: string): NameResult => {
       const name = raw.trim();
-      const { layouts: now, layout: current } = latest.current;
+      const { layouts: now, layout: current, unreadable: blocked } = latest.current;
+      if (blocked) return { ok: false, error: LAYOUTS_UNREADABLE };
       const problem = nameProblem(name, now.named, null);
       if (problem !== null) return { ok: false, error: problem };
-      update((prev) =>
-        prev.named.some((n) => sameName(n.name, name)) ? prev : { ...prev, named: [...prev.named, { name, layout: current }] },
-      );
-      return { ok: true };
+      // The value the update meets can be newer than the one on screen (another tab saved first): it has the last word.
+      let taken = false;
+      update((prev) => {
+        const whole = normaliseLayouts(prev);
+        taken = whole.named.some((n) => sameName(n.name, name));
+        return taken ? prev : { ...whole, named: [...whole.named, { name, layout: current }] };
+      });
+      return taken ? { ok: false, error: nameTaken(name) } : { ok: true };
     },
     [update],
   );
@@ -130,27 +162,40 @@ export function useLayouts(symbol: string): Layouts {
     (from: string, raw: string): NameResult => {
       const name = raw.trim();
       const { named } = latest.current.layouts;
+      if (latest.current.unreadable) return { ok: false, error: LAYOUTS_UNREADABLE };
       if (!named.some((n) => n.name === from)) return { ok: false, error: NAME_GONE };
       const problem = nameProblem(name, named, from);
       if (problem !== null) return { ok: false, error: problem };
-      update((prev) => ({ ...prev, named: prev.named.map((n) => (n.name === from ? { ...n, name } : n)) }));
-      return { ok: true };
+      let refusal: string | null = null;
+      update((prev) => {
+        const whole = normaliseLayouts(prev);
+        refusal = nameProblem(name, whole.named, from);
+        if (refusal === null && !whole.named.some((n) => n.name === from)) refusal = NAME_GONE;
+        return refusal === null ? { ...whole, named: whole.named.map((n) => (n.name === from ? { ...n, name } : n)) } : prev;
+      });
+      return refusal === null ? { ok: true } : { ok: false, error: refusal };
     },
     [update],
   );
 
   const deleteNamed = useCallback(
-    (name: string) => update((prev) => ({ ...prev, named: prev.named.filter((n) => n.name !== name) })),
+    (name: string) => {
+      if (latest.current.unreadable) return;
+      update((prev) => {
+        const whole = normaliseLayouts(prev);
+        return { ...whole, named: whole.named.filter((n) => n.name !== name) };
+      });
+    },
     [update],
   );
 
   const resetChart = useCallback(() => {
-    const { layouts: now, layout: current, symbol: at } = latest.current;
+    const { layouts: now, layout: current, symbol: at, unreadable: blocked } = latest.current;
     const target = now.default;
     followsDefault.current.add(target);
     // Already what it would become: the chart does not change, so there is no step and nothing else would drop the layout.
-    if (sameLayout(current, target)) update(dropOwn(at));
-    else dispatch({ type: 'reset', layout: target });
+    if (!sameLayout(current, target)) dispatch({ type: 'reset', layout: target });
+    else if (!blocked) update(dropOwn(at));
   }, [update, dispatch]);
 
   const activeNamed = layouts.named.find((n) => sameLayout(n.layout, layout))?.name ?? null;
@@ -170,6 +215,7 @@ export function useLayouts(symbol: string): Layouts {
       canUndo,
       canRedo,
       named: layouts.named,
+      unreadable,
       activeNamed,
       isDefault,
       canReset,
@@ -191,6 +237,7 @@ export function useLayouts(symbol: string): Layouts {
       canUndo,
       canRedo,
       layouts.named,
+      unreadable,
       activeNamed,
       isDefault,
       canReset,

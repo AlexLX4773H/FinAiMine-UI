@@ -12,6 +12,18 @@
   background: var(--bg);
 }
 
+/* The saved layouts did not load: said beside the chart, as plainly as the toolbar's own words. */
+.notice {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
 .stage {
   display: flex;
   flex-direction: column;

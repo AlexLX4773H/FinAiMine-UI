@@ -5,11 +5,11 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import menu from '../../components/menu.module.css';
 import styles from './LayoutMenu.module.css';
 import toolbar from './Toolbar.module.css';
-import { MAX_NAME_LENGTH, type Layouts, type NameResult } from './useLayouts';
+import type { Layouts, NameResult } from './useLayouts';
 
 type LayoutActions = Pick<
   Layouts,
-  'named' | 'activeNamed' | 'isDefault' | 'canReset' | 'saveAsDefault' | 'saveNamed' | 'applyNamed' | 'renameNamed' | 'deleteNamed' | 'resetChart'
+  'named' | 'activeNamed' | 'unreadable' | 'isDefault' | 'canReset' | 'saveAsDefault' | 'saveNamed' | 'applyNamed' | 'renameNamed' | 'deleteNamed' | 'resetChart'
 >;
 
 interface LayoutMenuProps {
@@ -18,7 +18,13 @@ interface LayoutMenuProps {
   container: HTMLElement | null | undefined;
   /** Says what was done, to screen readers (the workspace's status line). */
   onAnnounce: (message: string) => void;
+  /** Tells everyone, on screen, that a save with no other sign went through (a toast). */
+  onConfirm: (message: string) => void;
 }
+
+const DEFAULT_SAVED = 'Saved as the default chart for stocks without their own layout.';
+const MATCHES = 'Matches this chart';
+const NOT_LOADED = 'Not loaded';
 
 /** What the panel under the button is asking: a name, or a yes. */
 type Panel = { kind: 'saveAs' } | { kind: 'rename'; name: string } | { kind: 'delete'; name: string } | { kind: 'reset' };
@@ -58,7 +64,6 @@ function NameForm({ title, initial, submitLabel, onSubmit, onDone }: NameFormPro
           data-autofocus
           type="text"
           value={value}
-          maxLength={MAX_NAME_LENGTH}
           autoComplete="off"
           spellCheck={false}
           aria-invalid={error !== null}
@@ -145,8 +150,8 @@ function panelName(panel: Panel | null): string | undefined {
 }
 
 /** The Layout button of the toolbar (design 9.5): save, apply and manage layouts, and reset this chart. */
-export function LayoutMenu({ layouts, container, onAnnounce }: LayoutMenuProps) {
-  const { named, activeNamed, isDefault, canReset } = layouts;
+export function LayoutMenu({ layouts, container, onAnnounce, onConfirm }: LayoutMenuProps) {
+  const { named, activeNamed, unreadable, isDefault, canReset } = layouts;
   const [panel, setPanel] = useState<Panel | null>(null);
   // Read when the menu closes, which is after the item that opened a panel has been chosen.
   const panelRef = useRef<Panel | null>(null);
@@ -190,18 +195,32 @@ export function LayoutMenu({ layouts, container, onAnnounce }: LayoutMenuProps) 
               >
                 <DropdownMenu.Item
                   className={`${menu.item} ${menu.spread}`}
-                  disabled={isDefault}
-                  onSelect={withDone('Saved as your default layout', layouts.saveAsDefault)}
+                  disabled={unreadable || isDefault}
+                  onSelect={() => {
+                    layouts.saveAsDefault();
+                    onConfirm(DEFAULT_SAVED);
+                  }}
                 >
                   Save as default for all stocks
-                  {isDefault && <span className={styles.hint}>Current default</span>}
+                  {unreadable ? <span className={styles.hint}>{NOT_LOADED}</span> : isDefault && <span className={styles.hint}>Current default</span>}
                 </DropdownMenu.Item>
-                <DropdownMenu.Item className={menu.item} onSelect={() => openPanel({ kind: 'saveAs' })}>
+                <DropdownMenu.Item
+                  className={`${menu.item} ${menu.spread}`}
+                  disabled={unreadable}
+                  onSelect={() => openPanel({ kind: 'saveAs' })}
+                >
                   Save as named layout…
+                  {unreadable && <span className={styles.hint}>{NOT_LOADED}</span>}
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator className={menu.separator} />
-                <DropdownMenu.Label className={menu.label} aria-hidden="true">
+                <DropdownMenu.Label className={`${menu.label} ${styles.heading}`} aria-hidden="true">
                   Named layouts
+                  {activeNamed !== null && (
+                    <span className={styles.matches}>
+                      <Check size={12} strokeWidth={1.5} aria-hidden />
+                      {MATCHES}
+                    </span>
+                  )}
                 </DropdownMenu.Label>
                 {named.length === 0 ? (
                   <p className={styles.empty}>None yet. Save the chart as one to bring it back later.</p>
@@ -216,7 +235,12 @@ export function LayoutMenu({ layouts, container, onAnnounce }: LayoutMenuProps) 
                   >
                     {named.map(({ name }) => (
                       <div key={name} className={styles.row} role="none">
-                        <DropdownMenu.RadioItem className={`${menu.item} ${menu.spread} ${styles.apply}`} value={name} title={name}>
+                        <DropdownMenu.RadioItem
+                          className={`${menu.item} ${menu.spread} ${styles.apply}`}
+                          value={name}
+                          title={name}
+                          aria-description={name === activeNamed ? MATCHES : undefined}
+                        >
                           <span className={styles.name}>{name}</span>
                           <DropdownMenu.ItemIndicator className={menu.check}>
                             <Check size={14} strokeWidth={1.5} aria-hidden />
@@ -245,11 +269,11 @@ export function LayoutMenu({ layouts, container, onAnnounce }: LayoutMenuProps) 
                 <DropdownMenu.Separator className={menu.separator} />
                 <DropdownMenu.Item
                   className={`${menu.item} ${menu.spread}`}
-                  disabled={!canReset}
+                  disabled={unreadable || !canReset}
                   onSelect={() => openPanel({ kind: 'reset' })}
                 >
                   Reset this chart
-                  {!canReset && <span className={styles.hint}>Already the default</span>}
+                  {unreadable ? <span className={styles.hint}>{NOT_LOADED}</span> : !canReset && <span className={styles.hint}>Already the default</span>}
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
