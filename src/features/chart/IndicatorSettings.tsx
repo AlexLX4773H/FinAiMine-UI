@@ -4,7 +4,7 @@ import { Segmented } from '../../components/Segmented';
 import { ToggleChip } from '../../components/ToggleChip';
 import type { IndicatorConfig } from '../../lib/prefs/schema';
 import styles from './IndicatorSettings.module.css';
-import { SERIES_NAMES, indicatorTitle, paramError, type CatalogEntry } from './indicators/catalog';
+import { SERIES_NAMES, indicatorTitle, paramErrors, type CatalogEntry } from './indicators/catalog';
 import type { LayoutAction } from './layoutReducer';
 import { seriesPalette } from './theme';
 
@@ -33,7 +33,7 @@ export function IndicatorSettings({ config, spec, dispatch }: IndicatorSettingsP
   const session = useId();
   const palette = useMemo(() => seriesPalette(), []);
   const [drafts, setDrafts] = useState(() => config.params.map(String));
-  const errors = drafts.map((text, i) => paramError(spec.bounds[i], parse(text)));
+  const errors = paramErrors(spec, drafts.map(parse));
   const title = indicatorTitle(spec.label, config.params);
 
   // An undo made while this is open changes the parameters under the fields.
@@ -42,13 +42,12 @@ export function IndicatorSettings({ config, spec, dispatch }: IndicatorSettingsP
   }, [config.params]);
 
   const setParam = (index: number, text: string) => {
-    setDrafts((current) => current.map((d, i) => (i === index ? text : d)));
-    const value = parse(text);
-    if (paramError(spec.bounds[index], value) !== null) return;
-    dispatch(
-      { type: 'updateIndicator', id: config.id, patch: { params: config.params.map((p, i) => (i === index ? value : p)) } },
-      `${config.id}:${session}:param${index}`,
-    );
+    const next = drafts.map((d, i) => (i === index ? text : d));
+    setDrafts(next);
+    // Only a set of parameters that is all valid together (a fast average below the slow one) reaches the chart.
+    const values = next.map(parse);
+    if (paramErrors(spec, values).some((e) => e !== null)) return;
+    dispatch({ type: 'updateIndicator', id: config.id, patch: { params: values } }, `${config.id}:${session}:param${index}`);
   };
 
   const patch = (change: LayoutAction) => dispatch(change);

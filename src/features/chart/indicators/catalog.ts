@@ -31,8 +31,14 @@ export interface CatalogEntry {
   engineName: string;
   /** One per parameter. */
   bounds: ParamBound[];
-  /** How many bars it needs before its first value, for these parameters. */
+  /** How many bars it needs before every line it draws has a value, for these parameters. */
   warmup: (params: readonly number[]) => number;
+  /** Figures that need more bars than the rest: the legend shows the others and says what this one is waiting for. */
+  figureWarmup: Record<string, (params: readonly number[]) => number>;
+  /** What the legend calls a figure, where the chart library's own name (`UP`, `DN`) is not the one to show. */
+  figureLabels: Record<string, string>;
+  /** Pairs of parameters that must be in order: `[lower, upper]` are indexes, and the value at `lower` must be below the one at `upper`. */
+  ordered: Array<[number, number]>;
   /** The glossary entry its legend name explains itself with, when the entry still describes these parameters. */
   term?: TermId;
   /** Other words someone might search for. */
@@ -40,13 +46,31 @@ export interface CatalogEntry {
   /** Whether the user can choose its colour, and whether its line width means anything. */
   colorable: boolean;
   widthable: boolean;
+  /** Whether a new one is given the next colour of the series palette. Without, it draws in its own default until the user picks one. */
+  autoColor: boolean;
 }
 
 const PERIOD: ParamBound = { min: 1, max: 500, integer: true };
 
 const longest = (params: readonly number[]) => Math.max(1, ...params);
 
-interface Spec extends Partial<Pick<CatalogEntry, 'bounds' | 'warmup' | 'term' | 'source' | 'keywords' | 'colorable' | 'widthable'>> {
+interface Spec
+  extends Partial<
+    Pick<
+      CatalogEntry,
+      | 'bounds'
+      | 'warmup'
+      | 'figureWarmup'
+      | 'figureLabels'
+      | 'ordered'
+      | 'term'
+      | 'source'
+      | 'keywords'
+      | 'colorable'
+      | 'widthable'
+      | 'autoColor'
+    >
+  > {
   kind: string;
   label: string;
   group: IndicatorGroup;
@@ -62,6 +86,10 @@ function entry(spec: Spec): CatalogEntry {
     keywords: [],
     colorable: true,
     widthable: true,
+    autoColor: true,
+    figureWarmup: {},
+    figureLabels: {},
+    ordered: [],
     bounds: spec.defaults.map(() => PERIOD),
     warmup: longest,
     ...spec,
@@ -89,6 +117,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     engineName: 'BOLL',
     bounds: [PERIOD, { min: 0.1, max: 10, integer: false }],
     warmup: ([period = 1]) => period,
+    figureLabels: { up: 'Upper', mid: 'Middle', dn: 'Lower' },
     term: 'bollinger_bands',
   }),
   entry({
@@ -129,7 +158,9 @@ export const CATALOG: readonly CatalogEntry[] = [
     paramLabels: ['Fast', 'Slow', 'Signal'],
     pane: 'own',
     engineName: 'MACD',
-    warmup: ([, slow = 1, signal = 1]) => slow + signal - 1,
+    // The signal line is the last to start: it is an average of the difference, which starts with the longer of the two.
+    warmup: ([fast = 1, slow = 1, signal = 1]) => Math.max(fast, slow) + signal - 1,
+    ordered: [[0, 1]],
     term: 'macd',
   }),
   entry({
@@ -168,6 +199,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     engineName: 'FINAI_VOL',
     source: 'custom',
     warmup: () => 1,
+    figureWarmup: { average: ([period = 1]) => period },
+    figureLabels: { average: 'avg' },
     term: 'volume',
   }),
   entry({
@@ -181,6 +214,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     engineName: 'FINAI_OBV',
     source: 'custom',
     warmup: () => 2,
+    figureWarmup: { average: ([period = 1]) => period + 1 },
+    figureLabels: { average: 'avg' },
   }),
   // Volatility
   entry({
@@ -193,7 +228,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     pane: 'own',
     engineName: 'FINAI_ATR',
     source: 'custom',
-    warmup: ([period = 1]) => period + 1,
+    // The first true range needs no earlier close, so the average of `period` of them is the `period`th bar's.
+    warmup: ([period = 1]) => period,
     term: 'atr_14',
   }),
   // FinAiMine
@@ -208,7 +244,10 @@ export const CATALOG: readonly CatalogEntry[] = [
     pane: 'own',
     engineName: 'FINAI_DELIVERY',
     source: 'custom',
-    warmup: () => DELIVERY_WINDOW,
+    // The day's figure is always there; only its 20-day average has to wait.
+    warmup: () => 1,
+    figureWarmup: { average: () => DELIVERY_WINDOW },
+    figureLabels: { average: '20-day avg' },
     term: 'delivery_pct',
   }),
   entry({
@@ -228,6 +267,8 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   entry({
     kind: 'news_sentiment',
+    // Green above zero, red below: the sign is the colouring.
+    colorable: false,
     widthable: false,
     keywords: ['news', 'score'],
     label: 'News sentiment',
@@ -241,6 +282,8 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   entry({
     kind: 'vs_nifty',
+    // Silver until the user picks a colour (design 6.1): it is a comparison line, not one of their series.
+    autoColor: false,
     keywords: ['relative strength', 'index', 'nifty 50'],
     label: 'vs Nifty',
     group: 'FinAiMine',
@@ -254,7 +297,16 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   // More: the rest of the library's built-ins, with its own defaults. Not AVP (average price): it divides turnover by
 // volume, and the warehouse has no turnover, so the library would draw it at 0.
-  entry({ kind: 'ao', label: 'Awesome Oscillator', group: 'More', defaults: [5, 34], paramLabels: ['Short', 'Long'], pane: 'own', engineName: 'AO' }),
+  entry({
+    kind: 'ao',
+    label: 'Awesome Oscillator',
+    group: 'More',
+    defaults: [5, 34],
+    paramLabels: ['Short', 'Long'],
+    pane: 'own',
+    engineName: 'AO',
+    ordered: [[0, 1]],
+  }),
   entry({
     kind: 'bias',
     label: 'BIAS',
@@ -274,13 +326,61 @@ export const CATALOG: readonly CatalogEntry[] = [
     paramLabels: ['Period', 'Average 1', 'Average 2', 'Average 3', 'Average 4'],
     pane: 'own',
     engineName: 'CR',
+    warmup: ([period = 1, ...averages]) => period + Math.max(1, ...averages) - 1,
   }),
-  entry({ kind: 'dma', label: 'DMA', group: 'More', defaults: [10, 50, 10], paramLabels: ['Short', 'Long', 'Average'], pane: 'own', engineName: 'DMA' }),
-  entry({ kind: 'dmi', label: 'DMI', group: 'More', defaults: [14, 6], paramLabels: ['Period', 'Smoothing'], pane: 'own', engineName: 'DMI' }),
-  entry({ kind: 'emv', label: 'EMV', group: 'More', defaults: [14, 9], paramLabels: ['Period', 'Average'], pane: 'own', engineName: 'EMV' }),
-  entry({ kind: 'mtm', label: 'Momentum (MTM)', group: 'More', defaults: [12, 6], paramLabels: ['Period', 'Average'], pane: 'own', engineName: 'MTM' }),
+  entry({
+    kind: 'dma',
+    label: 'DMA',
+    group: 'More',
+    defaults: [10, 50, 10],
+    paramLabels: ['Short', 'Long', 'Average'],
+    pane: 'own',
+    engineName: 'DMA',
+    warmup: ([short = 1, long = 1, average = 1]) => Math.max(short, long) + average - 1,
+    ordered: [[0, 1]],
+  }),
+  entry({
+    kind: 'dmi',
+    label: 'DMI',
+    group: 'More',
+    defaults: [14, 6],
+    paramLabels: ['Period', 'Smoothing'],
+    pane: 'own',
+    engineName: 'DMI',
+    // ADX smooths the directional index over `period`, itself built over `period`; ADXR averages ADX over `smoothing`.
+    warmup: ([period = 1, smoothing = 1]) => 2 * period + smoothing - 2,
+  }),
+  entry({
+    kind: 'emv',
+    label: 'EMV',
+    group: 'More',
+    defaults: [14, 9],
+    paramLabels: ['Period', 'Average'],
+    pane: 'own',
+    engineName: 'EMV',
+    warmup: ([period = 1]) => period + 1,
+  }),
+  entry({
+    kind: 'mtm',
+    label: 'Momentum (MTM)',
+    group: 'More',
+    defaults: [12, 6],
+    paramLabels: ['Period', 'Average'],
+    pane: 'own',
+    engineName: 'MTM',
+    warmup: ([period = 1, average = 1]) => period + average,
+  }),
   entry({ kind: 'pvt', label: 'PVT', group: 'More', defaults: [], paramLabels: [], pane: 'own', engineName: 'PVT', warmup: () => 2 }),
-  entry({ kind: 'psy', label: 'PSY', group: 'More', defaults: [12, 6], paramLabels: ['Period', 'Average'], pane: 'own', engineName: 'PSY' }),
+  entry({
+    kind: 'psy',
+    label: 'PSY',
+    group: 'More',
+    defaults: [12, 6],
+    paramLabels: ['Period', 'Average'],
+    pane: 'own',
+    engineName: 'PSY',
+    warmup: ([period = 1, average = 1]) => period + average - 1,
+  }),
   entry({
     kind: 'smoothed_ma',
     label: 'Smoothed average',
@@ -292,8 +392,27 @@ export const CATALOG: readonly CatalogEntry[] = [
     bounds: [PERIOD, { min: 1, max: 100, integer: true }],
     warmup: ([period = 1]) => period,
   }),
-  entry({ kind: 'trix', label: 'TRIX', group: 'More', defaults: [12, 9], paramLabels: ['Period', 'Average'], pane: 'own', engineName: 'TRIX' }),
-  entry({ kind: 'vr', label: 'VR', group: 'More', defaults: [26, 6], paramLabels: ['Period', 'Average'], pane: 'own', engineName: 'VR' }),
+  entry({
+    kind: 'trix',
+    label: 'TRIX',
+    group: 'More',
+    defaults: [12, 9],
+    paramLabels: ['Period', 'Average'],
+    pane: 'own',
+    engineName: 'TRIX',
+    // Three smoothings of `period` each, then the average of the result.
+    warmup: ([period = 1, average = 1]) => 3 * period + average - 3,
+  }),
+  entry({
+    kind: 'vr',
+    label: 'VR',
+    group: 'More',
+    defaults: [26, 6],
+    paramLabels: ['Period', 'Average'],
+    pane: 'own',
+    engineName: 'VR',
+    warmup: ([period = 1, average = 1]) => period + average - 1,
+  }),
   entry({ kind: 'wr', label: 'Williams %R', group: 'More', defaults: [6, 10, 14], paramLabels: ['Period 1', 'Period 2', 'Period 3'], pane: 'own', engineName: 'WR' }),
 ];
 
@@ -316,16 +435,27 @@ export const SERIES_NAMES: readonly string[] = ['Steel', 'Copper', 'Orchid', 'Ic
  * The next free colour in the series palette. Colours are handed out in order; once every one is in use the palette
  * starts again at the least-used. Gold, silver, up and down are never in it.
  */
-export function nextSeriesColor(used: readonly string[]): string {
-  const palette = seriesPalette();
+export function nextSeriesColor(used: readonly string[], palette: readonly string[] = seriesPalette()): string {
   const counts = palette.map((colour) => used.filter((u) => u.toLowerCase() === colour.toLowerCase()).length);
   const least = Math.min(...counts);
   return palette[counts.indexOf(least)];
 }
 
-/** The colours of an indicator's lines, in order: the chosen one first, then the palette. The chart and the legend agree on these. */
+/** The colour a new indicator is given, or `null` when it has none of its own to give. The caller reads the palette from the tokens. */
+export function colorForNew(spec: CatalogEntry, used: readonly string[], palette: readonly string[] = seriesPalette()): string | null {
+  return spec.colorable && spec.autoColor ? nextSeriesColor(used, palette) : null;
+}
+
+/**
+ * The colours of an indicator's lines, in order: the chosen one first, then the rest of the palette. The chosen colour is
+ * left out of the rest, so two lines of one indicator never share it until there are more lines than colours. The chart
+ * and the legend agree on these.
+ */
 export function lineColors(color: string | null, count: number, palette: readonly string[] = seriesPalette()): string[] {
-  return Array.from({ length: count }, (_, i) => (i === 0 && color ? color : palette[i % palette.length]));
+  const first = color ?? palette[0];
+  const others = palette.filter((p) => p.toLowerCase() !== first.toLowerCase());
+  const rest = others.length > 0 ? others : [first];
+  return Array.from({ length: count }, (_, i) => (i === 0 ? first : rest[(i - 1) % rest.length]));
 }
 
 /** The first problem with a parameter, in words that name the limit, or `null` when it is fine. */
@@ -335,6 +465,21 @@ export function paramError(bound: ParamBound, value: number): string | null {
   if (bound.integer && !Number.isInteger(value)) return `Enter a whole number from ${range}`;
   if (value < bound.min || value > bound.max) return `Enter a ${bound.integer ? 'whole ' : ''}number from ${range}`;
   return null;
+}
+
+/**
+ * The problem with each parameter, in words that name the limit or the rule, or `null` for one that is fine. A rule
+ * between two parameters (a fast average shorter than the slow one) is shown on the first of the two.
+ */
+export function paramErrors(spec: CatalogEntry, values: readonly number[]): Array<string | null> {
+  const errors = values.map((value, i) => paramError(spec.bounds[i], value));
+  spec.ordered.forEach(([lower, upper]) => {
+    if (errors[lower] !== null || errors[upper] !== null) return;
+    if (values[lower] >= values[upper]) {
+      errors[lower] = `${spec.paramLabels[lower]} must be less than ${spec.paramLabels[upper]} (${values[upper]})`;
+    }
+  });
+  return errors;
 }
 
 /** A new indicator's saved settings: the defaults for its kind, in the given colour. */

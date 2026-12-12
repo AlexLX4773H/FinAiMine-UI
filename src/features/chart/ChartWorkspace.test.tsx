@@ -120,32 +120,45 @@ describe('ChartWorkspace engine stability', () => {
 });
 
 describe('ChartWorkspace data', () => {
-  it('gives the engine the default 6M of daily bars, counted from the last bar', () => {
+  it('gives the engine all of the history, and the default 6M as its window, counted from the last bar', () => {
     mount();
     const setBars = fakes[0].engine.setBars as ReturnType<typeof vi.fn>;
-    const shown = lastArg<Bar[]>(setBars);
+    const setRange = fakes[0].engine.setRange as ReturnType<typeof vi.fn>;
+    const all = lastArg<Bar[]>(setBars);
+    expect(all).toHaveLength(HISTORY.length);
     const last = HISTORY[HISTORY.length - 1].date;
-    expect(shown[shown.length - 1].date).toBe(last);
+    expect(all[all.length - 1].date).toBe(last);
     const [y, m, d] = last.split('-').map(Number);
     const from = new Date(Date.UTC(y, m - 1 - 6, d)).toISOString().slice(0, 10);
-    expect(shown[0].date >= from).toBe(true);
-    expect(shown.length).toBeGreaterThan(100);
-    expect(shown.length).toBeLessThan(135);
+    const start = lastArg<string>(setRange);
+    expect(start >= from).toBe(true);
+    const inWindow = all.filter((b) => b.date >= start);
+    expect(inWindow.length).toBeGreaterThan(100);
+    expect(inWindow.length).toBeLessThan(135);
+    // The window opens on a real session: the first one on or after the date.
+    expect(all.some((b) => b.date === start)).toBe(true);
   });
 
-  it('re-feeds the engine when the range, the interval or the type changes', async () => {
+  it('moves the window when the range changes, and re-feeds the bars when the interval does', async () => {
     mount();
     const engine = fakes[0].engine;
     const setBars = engine.setBars as ReturnType<typeof vi.fn>;
+    const setRange = engine.setRange as ReturnType<typeof vi.fn>;
+    const sent = setBars.mock.calls.length;
     await userEvent.click(screen.getByRole('radio', { name: '1M' }));
-    const month = lastArg<Bar[]>(setBars);
+    const month = HISTORY.filter((b) => b.date >= lastArg<string>(setRange));
     expect(month.length).toBeGreaterThan(15);
     expect(month.length).toBeLessThan(25);
+    // A range is a window: the chart is not given other bars for it.
+    expect(setBars).toHaveBeenCalledTimes(sent);
 
     await userEvent.click(screen.getByRole('radio', { name: 'Weekly' }));
     const weekly = lastArg<Bar[]>(setBars);
-    expect(weekly.length).toBeLessThan(7);
-    expect(weekly.length).toBeGreaterThan(3);
+    expect(weekly.length).toBeGreaterThan(50);
+    expect(weekly.length).toBeLessThan(HISTORY.length / 4);
+    const weeksInRange = weekly.filter((b) => b.date >= lastArg<string>(setRange));
+    expect(weeksInRange.length).toBeLessThan(7);
+    expect(weeksInRange.length).toBeGreaterThan(3);
 
     await userEvent.click(screen.getByRole('button', { name: /Chart type/ }));
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Line' }));

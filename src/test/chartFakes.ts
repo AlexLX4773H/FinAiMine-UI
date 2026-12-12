@@ -43,7 +43,7 @@ export interface Fake {
   range: Array<(r: VisibleRange) => void>;
   readouts: Array<(r: IndicatorReadouts) => void>;
   panes: Array<(p: PaneBox[]) => void>;
-  resize: Array<(id: string, height: number) => void>;
+  resize: Array<(heights: Record<string, number>) => void>;
   alive: { value: boolean };
 }
 
@@ -56,6 +56,8 @@ export function makeFake(): Fake {
   const alive = { value: true };
   const engine: ChartEngine = {
     setBars: vi.fn(),
+    setRange: vi.fn(),
+    setNifty: vi.fn(),
     setType: vi.fn(),
     addIndicator: vi.fn(),
     updateIndicator: vi.fn(),

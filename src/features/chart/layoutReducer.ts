@@ -2,7 +2,7 @@
 // a range or a type is a step just as an added indicator is, and the drawing task will put drawings into the same stack.
 import { useCallback, useMemo, useReducer } from 'react';
 import { DEFAULTS, type ChartLayout, type ChartType, type IndicatorConfig, type Interval, type RangeKey } from '../../lib/prefs/schema';
-import { catalogEntry, newConfig, nextSeriesColor } from './indicators/catalog';
+import { catalogEntry, newConfig } from './indicators/catalog';
 
 /** How many steps back the user can go. */
 export const HISTORY_LIMIT = 50;
@@ -14,11 +14,13 @@ export type LayoutAction =
   | { type: 'setType'; value: ChartType }
   | { type: 'setRange'; value: RangeKey }
   | { type: 'setInterval'; value: Interval }
-  | { type: 'addIndicator'; kind: string }
+  /** `color` is chosen by the caller (it comes from the design tokens, which a reducer does not read): `colorForNew`. */
+  | { type: 'addIndicator'; kind: string; color: string | null }
   | { type: 'updateIndicator'; id: string; patch: IndicatorPatch }
   | { type: 'removeIndicator'; id: string }
   | { type: 'setCompare'; symbols: string[] }
-  | { type: 'setPaneHeight'; pane: string; height: number }
+  /** The heights of the panes a drag changed, by the id of the indicator that owns each. */
+  | { type: 'setPaneHeights'; heights: Record<string, number> }
   /** Back to the default layout, or to `layout` when the user has saved one of their own. */
   | { type: 'reset'; layout?: ChartLayout };
 
@@ -47,8 +49,7 @@ export function layoutReducer(state: ChartLayout, a: LayoutAction): ChartLayout 
       const spec = catalogEntry(a.kind);
       if (!spec) return state;
       const id = freeId(a.kind, new Set(state.indicators.map((i) => i.id)));
-      const used = state.indicators.flatMap((i) => (i.color === null ? [] : [i.color]));
-      return { ...state, indicators: [...state.indicators, newConfig(spec, id, nextSeriesColor(used))] };
+      return { ...state, indicators: [...state.indicators, newConfig(spec, id, a.color)] };
     }
     case 'updateIndicator': {
       const current = state.indicators.find((i) => i.id === a.id);
@@ -62,14 +63,18 @@ export function layoutReducer(state: ChartLayout, a: LayoutAction): ChartLayout 
       if (unchanged) return state;
       return { ...state, indicators: state.indicators.map((i) => (i.id === a.id ? next : i)) };
     }
-    case 'removeIndicator':
-      return state.indicators.some((i) => i.id === a.id)
-        ? { ...state, indicators: state.indicators.filter((i) => i.id !== a.id) }
-        : state;
+    case 'removeIndicator': {
+      if (!state.indicators.some((i) => i.id === a.id)) return state;
+      // Its pane goes with it, and so does the height it was given.
+      const { [a.id]: _gone, ...paneHeights } = state.paneHeights;
+      return { ...state, indicators: state.indicators.filter((i) => i.id !== a.id), paneHeights };
+    }
     case 'setCompare':
       return sameList(a.symbols, state.compare) ? state : { ...state, compare: a.symbols.slice() };
-    case 'setPaneHeight':
-      return state.paneHeights[a.pane] === a.height ? state : { ...state, paneHeights: { ...state.paneHeights, [a.pane]: a.height } };
+    case 'setPaneHeights': {
+      const changed = Object.entries(a.heights).some(([id, height]) => state.paneHeights[id] !== height);
+      return changed ? { ...state, paneHeights: { ...state.paneHeights, ...a.heights } } : state;
+    }
     case 'reset':
       return a.layout ?? DEFAULTS.layouts.default;
     default: {

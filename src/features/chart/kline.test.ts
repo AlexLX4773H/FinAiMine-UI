@@ -140,7 +140,7 @@ describe('buildRows', () => {
 describe('buildRows figures for the indicators', () => {
   it('carries the figures the indicators read, and the real volume next to the one the library gets', () => {
     const rows = buildRows([
-      bar('2026-12-08', { volume: null, delivery_spike: true, avg_sentiment: 0.4, news_count: 3, nifty: 24_100 }),
+      bar('2026-12-08', { volume: null, delivery_spike: true, avg_sentiment: 0.4, news_count: 3 }),
       bar('2026-12-09'),
     ]);
     expect(rows[0]).toMatchObject({
@@ -150,9 +150,8 @@ describe('buildRows figures for the indicators', () => {
       delivery_spike: true,
       avg_sentiment: 0.4,
       news_count: 3,
-      nifty: 24_100,
     });
-    expect(rows[1]).toMatchObject({ volume: 1000, volumeValue: 1000, nifty: null });
+    expect(rows[1]).toMatchObject({ volume: 1000, volumeValue: 1000 });
   });
 });
 
@@ -312,6 +311,212 @@ function config(over: Partial<IndicatorConfig> = {}): IndicatorConfig {
   return { id: 'sma', kind: 'sma', params: [50], color: null, width: 1, visible: true, pane: 'price', ...over };
 }
 
+/** Daily bars from 1 Jan 2026, `count` of them: indicators see all of them, the chart is fitted to some. */
+const day = (i: number) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+const history = (count: number) => Array.from({ length: count }, (_, i) => bar(day(i)));
+
+describe('createKlineEngine range window', () => {
+  const settled = () => Promise.resolve().then(() => Promise.resolve());
+  // 800 wide less the right gap, shared by the bars in view and one slot of slack.
+  const spaceFor = (width: number, visible: number) => Math.min(48, Math.floor((width - 8) / (visible + 1)));
+
+  beforeEach(() => {
+    library.actions.clear();
+    library.dom = document.createElement('div');
+    library.width = 800;
+    library.setBarSpace.mockClear();
+    library.resetData.mockClear();
+    library.overrideIndicator.mockClear();
+  });
+
+  it('fits the bars from the chosen date on, and not the whole history', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(120));
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(800, 120));
+    engine.setRange(day(90));
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(800, 30));
+    engine.setRange(null);
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(800, 120));
+  });
+
+  it('never reloads the data when the range changes: the indicators keep their warm-up', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(120));
+    library.resetData.mockClear();
+    engine.setRange(day(100));
+    engine.setRange(day(60));
+    expect(library.resetData).not.toHaveBeenCalled();
+  });
+
+  it('keeps the window when the bars are set again, and when the range was chosen before there were any', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setRange(day(90));
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+    engine.setBars(history(120));
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(800, 30));
+    engine.setBars(history(121));
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(800, 31));
+  });
+
+  it('starts at the first bar on or after the date when the date is not a session', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(120).filter((_, i) => i % 7 !== 6));
+    engine.setRange(day(90));
+    // Bars 90 to 119 with every seventh missing.
+    const inWindow = history(120).filter((_, i) => i % 7 !== 6 && i >= 90).length;
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(800, inWindow));
+  });
+
+  it('refits the chosen range, not the whole history, when the chart is resized', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(120));
+    engine.setRange(day(90));
+    library.width = 1400;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(1400, 30));
+  });
+
+  it('puts the user\u2019s zoom aside when a new range is chosen, and fits it', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(120));
+    engine.zoom(2);
+    engine.setRange(day(90));
+    library.setBarSpace.mockClear();
+    library.width = 1000;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(1000, 30));
+  });
+
+  it('rebases a vs Nifty line to the first bar of the window, and again when the window moves', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.addIndicator(config({ id: 'vs_nifty', kind: 'vs_nifty', params: [], pane: 'own' }));
+    const [created] = library.createIndicator.mock.calls[library.createIndicator.mock.calls.length - 1];
+    expect((created as { extendData: { anchor: number | null } }).extendData.anchor).toBeNull();
+    engine.setRange('2026-03-02');
+    const [first] = library.overrideIndicator.mock.calls[library.overrideIndicator.mock.calls.length - 1];
+    expect(first).toMatchObject({ name: 'FINAI_VS_NIFTY', id: 'vs_nifty', extendData: { anchor: ts('2026-03-02') } });
+    engine.setRange(null);
+    const [second] = library.overrideIndicator.mock.calls[library.overrideIndicator.mock.calls.length - 1];
+    expect((second as { extendData: { anchor: number | null } }).extendData.anchor).toBeNull();
+  });
+
+  it('creates a vs Nifty line that already knows the window and the index', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setRange('2026-03-02');
+    engine.setNifty(new Map([['2026-03-02', 22_000]]));
+    engine.addIndicator(config({ id: 'vs_nifty', kind: 'vs_nifty', params: [], pane: 'own' }));
+    const [created] = library.createIndicator.mock.calls[library.createIndicator.mock.calls.length - 1];
+    const { anchor, nifty } = (created as { extendData: { anchor: number; nifty: Record<number, number> } }).extendData;
+    expect(anchor).toBe(ts('2026-03-02'));
+    expect(nifty[ts('2026-03-02')]).toBe(22_000);
+    // The library clones extendData, and a clone of a Map is empty: the closes must be plain data.
+    expect(Object.getPrototypeOf(nifty)).toBe(Object.prototype);
+    expect(nifty).toEqual(JSON.parse(JSON.stringify(nifty)));
+  });
+
+  it('takes the index without touching the data or the view', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(30));
+    engine.addIndicator(config({ id: 'vs_nifty', kind: 'vs_nifty', params: [], pane: 'own' }));
+    library.resetData.mockClear();
+    library.setBarSpace.mockClear();
+    library.overrideIndicator.mockClear();
+    engine.setNifty(new Map([['2026-01-05', 24_000]]));
+    await settled();
+    expect(library.resetData).not.toHaveBeenCalled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+    const [override] = library.overrideIndicator.mock.calls[0];
+    expect((override as { extendData: { nifty: Record<number, number> } }).extendData.nifty[ts('2026-01-05')]).toBe(24_000);
+  });
+
+  it('only recalculates the lines that read the index', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.addIndicator(config());
+    library.overrideIndicator.mockClear();
+    engine.setNifty(new Map([['2026-01-05', 24_000]]));
+    engine.setRange('2026-02-01');
+    expect(library.overrideIndicator).not.toHaveBeenCalled();
+  });
+});
+
+describe('createKlineEngine fit with indicators', () => {
+  const settled = () => Promise.resolve().then(() => Promise.resolve());
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const spaceFor = (width: number) => Math.min(48, Math.floor((width - 8) / 121));
+
+  beforeEach(() => {
+    library.actions.clear();
+    library.dom = document.createElement('div');
+    library.width = 800;
+    library.setBarSpace.mockClear();
+    library.createIndicator.mockReset();
+    library.overrideIndicator.mockReset();
+    library.removeIndicator.mockReset();
+    library.indicators = [];
+    library.panes = {};
+  });
+
+  it('fits again after a pane changes the width of the plot, and stays fitted', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(120));
+    library.setBarSpace.mockClear();
+    // A wider axis label takes room from the plot, and the library scrolls while it lays the new pane out.
+    library.createIndicator.mockImplementation(() => {
+      library.width = 740;
+      library.actions.get('onScroll')?.({ distance: 12 });
+    });
+    engine.addIndicator(config({ id: 'obv', kind: 'obv', params: [30], pane: 'own' }));
+    await tick();
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(740));
+    // Still fitted: a resize refits.
+    library.width = 1000;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(1000));
+  });
+
+  it('keeps a fitted view fitted when an indicator is updated or removed', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(120));
+    engine.addIndicator(config());
+    await tick();
+    for (const change of [() => engine.updateIndicator(config({ params: [20] })), () => engine.removeIndicator('sma')]) {
+      library.overrideIndicator.mockImplementation(() => library.actions.get('onZoom')?.({ scale: 1 }));
+      library.removeIndicator.mockImplementation(() => library.actions.get('onScroll')?.({ distance: 4 }));
+      library.setBarSpace.mockClear();
+      library.width -= 20;
+      change();
+      await tick();
+      expect(library.setBarSpace).toHaveBeenLastCalledWith(spaceFor(library.width));
+    }
+  });
+
+  it('leaves a view the user zoomed alone when an indicator changes', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(120));
+    engine.zoom(2);
+    library.setBarSpace.mockClear();
+    engine.addIndicator(config());
+    await tick();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+  });
+
+  it('is taken out of the fitted view by the user\u2019s own scroll once the layout has settled', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(120));
+    engine.addIndicator(config());
+    await tick();
+    library.actions.get('onScroll')?.({ distance: 40 });
+    library.setBarSpace.mockClear();
+    library.width = 1000;
+    engine.resize();
+    await settled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+  });
+});
+
 describe('createKlineEngine indicators', () => {
   const days = [bar('2026-12-07'), bar('2026-12-08'), bar('2026-12-09')];
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -424,13 +629,13 @@ describe('createKlineEngine indicators', () => {
       {
         id: 'rsi',
         paneId: 'p1',
-        figures: [{ key: 'rsi1', type: 'line' }],
+        figures: [{ key: 'rsi1', title: 'RSI14: ', type: 'line' }],
         result: [{ rsi1: 40 }, { rsi1: 41 }, { rsi1: 42.5 }],
       },
       {
         id: 'delivery_spikes',
         paneId: 'candle_pane',
-        figures: [{ key: 'spike', type: 'circle' }],
+        figures: [{ key: 'spike', title: 'Spike: ', type: 'circle' }],
         result: [{ spike: null, delivery: null, average: null }, { spike: null, delivery: null, average: null }, { spike: 90, delivery: 80, average: 50 }],
       },
     ];
@@ -442,27 +647,27 @@ describe('createKlineEngine indicators', () => {
     library.dataIndex = 2; // the last session
     (library.actions.get('onCrosshairChange') ?? vi.fn())({ x: 10, y: 10, paneId: 'candle_pane' });
     expect(seen).toHaveLength(1);
-    expect(seen[0].rsi).toEqual([{ key: 'rsi1', type: 'line', value: 42.5 }]);
+    expect(seen[0].rsi).toEqual([{ key: 'rsi1', title: 'RSI14', type: 'line', value: 42.5 }]);
     expect(seen[0].delivery_spikes).toEqual([
-      { key: 'spike', type: 'circle', value: 90 },
-      { key: 'delivery', type: 'extra', value: 80 },
-      { key: 'average', type: 'extra', value: 50 },
+      { key: 'spike', title: 'Spike', type: 'circle', value: 90 },
+      { key: 'delivery', title: 'delivery', type: 'extra', value: 80 },
+      { key: 'average', title: 'average', type: 'extra', value: 50 },
     ]);
   });
 
   it('shows nothing for a session with no prices, where a built-in would be showing a carried value', () => {
     const engine = createKlineEngine(document.createElement('div'));
     engine.setBars([bar('2026-12-07'), bar('2026-12-08', NOTHING)]);
-    library.indicators = [{ id: 'rsi', paneId: 'p1', figures: [{ key: 'rsi1', type: 'line' }], result: [{ rsi1: 40 }, { rsi1: 40 }] }];
+    library.indicators = [{ id: 'rsi', paneId: 'p1', figures: [{ key: 'rsi1', title: 'RSI14: ', type: 'line' }], result: [{ rsi1: 40 }, { rsi1: 40 }] }];
     engine.addIndicator(config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' }));
     const seen: IndicatorReadouts[] = [];
     engine.onIndicators((r) => seen.push(r));
     library.actions.get('onCrosshairChange')?.({ x: 10, y: 10, paneId: 'candle_pane' });
     // The pointer is over the empty session (index 1): the library's 40 there is the held close's, not the session's.
-    expect(last(seen)?.rsi).toEqual([{ key: 'rsi1', type: 'line', value: null }]);
+    expect(last(seen)?.rsi).toEqual([{ key: 'rsi1', title: 'RSI14', type: 'line', value: null }]);
     library.dataIndex = 0;
     library.actions.get('onCrosshairChange')?.({ x: 20, y: 10, paneId: 'candle_pane' });
-    expect(last(seen)?.rsi).toEqual([{ key: 'rsi1', type: 'line', value: 40 }]);
+    expect(last(seen)?.rsi).toEqual([{ key: 'rsi1', title: 'RSI14', type: 'line', value: 40 }]);
   });
 
   it('reports where the panes are once the library has laid them out, and again only when they move', async () => {
@@ -490,14 +695,84 @@ describe('createKlineEngine indicators', () => {
     expect(seen[1][1]).toEqual({ id: 'rsi', top: 301, height: 140 });
   });
 
-  it('tells the workspace when the user drags a pane to a new height', () => {
+  describe('dragging a separator', () => {
+    const resized: Array<Record<string, number>> = [];
+
+    async function twoPanes() {
+      const engine = createKlineEngine(document.createElement('div'));
+      library.indicators = [
+        { id: 'rsi', paneId: 'p1', figures: [], result: [] },
+        { id: 'macd', paneId: 'p2', figures: [], result: [] },
+      ];
+      library.panes = { candle_pane: { top: 0, height: 300 }, p1: { top: 301, height: 120 }, p2: { top: 422, height: 100 } };
+      engine.addIndicator(config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' }));
+      engine.addIndicator(config({ id: 'macd', kind: 'macd', params: [12, 26, 9], pane: 'own' }));
+      await tick(); // the library has laid the panes out, so the heights they start from are known
+      resized.length = 0;
+      engine.onPaneResize((heights) => resized.push(heights));
+      return engine;
+    }
+    // The library says which separator moved, not which pane: it is whichever pane the separator belongs to.
+    const drag = (paneId: string) => library.actions.get('onPaneDrag')?.({ paneId });
+
+    it('tells the workspace of the new height once the pointer is let go, not on every move', async () => {
+      await twoPanes();
+      drag('p1');
+      library.panes.p1 = { top: 301, height: 133.4 };
+      drag('p1');
+      expect(resized).toEqual([]);
+      document.dispatchEvent(new MouseEvent('mouseup'));
+      expect(resized).toEqual([{ rsi: 133 }]);
+      // The release is heard once: the next one has nothing to report.
+      document.dispatchEvent(new MouseEvent('mouseup'));
+      expect(resized).toHaveLength(1);
+    });
+
+    it('reports the panes a drag changed whichever pane the library names, and not the ones it left', async () => {
+      await twoPanes();
+      drag('pane_separator_1'); // not an indicator's pane: it is read from the panes themselves
+      library.panes.p1 = { top: 301, height: 160 };
+      library.panes.p2 = { top: 462, height: 60 };
+      drag('pane_separator_1');
+      document.dispatchEvent(new Event('pointerup'));
+      expect(resized).toEqual([{ rsi: 160, macd: 60 }]);
+    });
+
+    it('reports a drag that moved only the price pane\u2019s edge as the height of the pane next to it', async () => {
+      await twoPanes();
+      drag('candle_pane');
+      library.panes.candle_pane = { top: 0, height: 250 };
+      library.panes.p1 = { top: 251, height: 170 };
+      drag('candle_pane');
+      document.dispatchEvent(new Event('mouseup'));
+      // The price pane takes what is left, so only the indicator pane is saved.
+      expect(resized).toEqual([{ rsi: 170 }]);
+    });
+
+    it('says nothing when the pointer is let go with every pane where it was', async () => {
+      await twoPanes();
+      drag('p1');
+      document.dispatchEvent(new Event('mouseup'));
+      expect(resized).toEqual([]);
+    });
+
+    it('keeps one drag to one report, whichever way the pointer is let go', async () => {
+      await twoPanes();
+      for (const [release, height] of [['pointerup', 140], ['touchend', 150]] as const) {
+        drag('p1');
+        library.panes.p1 = { top: 301, height };
+        drag('p1');
+        document.dispatchEvent(new Event(release));
+      }
+      expect(resized).toEqual([{ rsi: 140 }, { rsi: 150 }]);
+    });
+  });
+
+  it('gives a pane back the height it starts with when asked for none', () => {
     const engine = createKlineEngine(document.createElement('div'));
     library.indicators = [{ id: 'rsi', paneId: 'p1', figures: [], result: [] }];
-    library.panes = { candle_pane: { top: 0, height: 300 }, p1: { top: 301, height: 133.4 } };
     engine.addIndicator(config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' }));
-    const resized: Array<[string, number]> = [];
-    engine.onPaneResize((id, height) => resized.push([id, height]));
-    library.actions.get('onPaneDrag')?.({ paneId: 'p1' });
-    expect(resized).toEqual([['rsi', 133]]);
+    engine.setPaneHeight('rsi', null);
+    expect(library.setPaneOptions).toHaveBeenCalledWith({ id: 'p1', height: 100 });
   });
 });

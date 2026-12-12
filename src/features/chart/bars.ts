@@ -1,6 +1,5 @@
 // Daily bars to weekly and monthly ones, and a range of them. Pure and free of the time zone: a bar's `date` is
 // an IST calendar date written `yyyy-mm-dd`, so every step here is integer arithmetic on that text, never a local `Date`.
-import type { IndexBar } from '../../data/contract';
 import type { Interval, RangeKey } from '../../lib/prefs/schema';
 import { shiftMonths } from '../markets/niftyRange';
 
@@ -15,8 +14,6 @@ export interface Bar {
   delivery_spike: boolean;
   avg_sentiment: number | null;
   news_count: number | null;
-  /** The Nifty 50 close for this date, once aligned (`alignNifty`). Absent or `null` when the index has none for it. */
-  nifty?: number | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -94,8 +91,6 @@ function merge(group: readonly Bar[]): Bar {
     delivery_spike: group.some((b) => b.delivery_spike),
     avg_sentiment: meanOrNull(group.map((b) => b.avg_sentiment)),
     news_count: sumOrNull(group.map((b) => b.news_count)),
-    // The period's close is its last session's, so the index is read on the same session.
-    ...(group.some((b) => b.nifty !== undefined) ? { nifty: group[group.length - 1].nifty ?? null } : {}),
   };
 }
 
@@ -170,13 +165,6 @@ export function unavailableReason(bars: Bar[]): string {
   return `Only ${months} ${months === 1 ? 'month' : 'months'} of history`;
 }
 
-/** The Nifty 50 close on each bar's own date. A date the index has no close for gets `null`: nothing is carried over. */
-export function alignNifty(bars: Bar[], nifty: readonly IndexBar[] | undefined): Bar[] {
-  if (nifty === undefined) return bars;
-  const byDate = new Map(nifty.map((b) => [b.date, b.close]));
-  return bars.map((b) => ({ ...b, nifty: byDate.get(b.date) ?? null }));
-}
-
 const FIELDS: ReadonlyArray<keyof Bar> = [
   'date',
   'open',
@@ -188,7 +176,6 @@ const FIELDS: ReadonlyArray<keyof Bar> = [
   'delivery_spike',
   'avg_sentiment',
   'news_count',
-  'nifty',
 ];
 
 /** Whether two lists hold the same figures, so a refetch that changed nothing is not mistaken for new data. */
@@ -196,4 +183,13 @@ export function sameBars(a: readonly Bar[], b: readonly Bar[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   return a.every((bar, i) => FIELDS.every((field) => (bar[field] ?? null) === (b[i][field] ?? null)));
+}
+
+/**
+ * The date the "vs Nifty" line is rebased to 100 at: the first bar of the window that has a close and a Nifty close to
+ * compare it with. It is the first bar of the range unless that bar has no index close. `null` when none has both.
+ */
+export function niftyAnchorDate(window: readonly Bar[], nifty: ReadonlyMap<string, number>): string | null {
+  const both = (b: Bar) => b.open !== null && b.high !== null && b.low !== null && b.close !== null && (nifty.get(b.date) ?? 0) > 0;
+  return window.find(both)?.date ?? null;
 }

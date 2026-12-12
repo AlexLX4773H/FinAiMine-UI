@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, alignNifty, historyMonths, sameBars, rangeAvailable, sliceRange, unavailableReason, type Bar } from './bars';
+import { aggregate, historyMonths, niftyAnchorDate, sameBars, rangeAvailable, sliceRange, unavailableReason, type Bar } from './bars';
 
 function bar(date: string, over: Partial<Bar> = {}): Bar {
   return {
@@ -191,35 +191,25 @@ describe('the reason a range is unavailable', () => {
   });
 });
 
-describe('alignNifty', () => {
-  it('puts the Nifty close on the bar with the same date, and null where the index has none', () => {
-    const bars = [bar('2026-12-07'), bar('2026-12-08'), bar('2026-12-09')];
-    const out = alignNifty(bars, [
-      { date: '2026-12-07', close: 24_000 },
-      { date: '2026-12-08', close: null },
-      { date: '2026-12-10', close: 24_200 },
-    ]);
-    expect(out.map((b) => b.nifty)).toEqual([24_000, null, null]);
-    // The input is left alone.
-    expect(bars[0].nifty).toBeUndefined();
+describe('niftyAnchorDate', () => {
+  const closes = new Map([
+    ['2026-12-07', 24_000],
+    ['2026-12-08', 24_100],
+  ]);
+
+  it('is the first bar of the window when it has a close and an index close', () => {
+    expect(niftyAnchorDate([bar('2026-12-07'), bar('2026-12-08')], closes)).toBe('2026-12-07');
   });
 
-  it('returns the same bars while the index has not loaded', () => {
-    const bars = [bar('2026-12-07')];
-    expect(alignNifty(bars, undefined)).toBe(bars);
+  it('skips a first bar with no close of its own, or no index close', () => {
+    expect(niftyAnchorDate([bar('2026-12-07', { close: null }), bar('2026-12-08')], closes)).toBe('2026-12-08');
+    expect(niftyAnchorDate([bar('2026-12-04'), bar('2026-12-08')], closes)).toBe('2026-12-08');
   });
 
-  it('takes the Nifty close of the last session in a week', () => {
-    const week = alignNifty(
-      [bar('2026-12-07'), bar('2026-12-08'), bar('2026-12-09')],
-      [
-        { date: '2026-12-07', close: 24_000 },
-        { date: '2026-12-08', close: 24_100 },
-        { date: '2026-12-09', close: null },
-      ],
-    );
-    expect(aggregate(week, 'W')[0].nifty).toBeNull();
-    expect(aggregate(week.slice(0, 2), 'W')[0].nifty).toBe(24_100);
+  it('skips a bar with no open, high or low, as the chart does, and says nothing when no bar has both', () => {
+    expect(niftyAnchorDate([bar('2026-12-07', { high: null }), bar('2026-12-08')], closes)).toBe('2026-12-08');
+    expect(niftyAnchorDate([bar('2026-12-04')], closes)).toBeNull();
+    expect(niftyAnchorDate([], closes)).toBeNull();
   });
 });
 
@@ -235,10 +225,5 @@ describe('sameBars', () => {
     expect(sameBars(bars, bars.slice(0, 1))).toBe(false);
     expect(sameBars(bars, [bars[0], bar('2026-12-09')])).toBe(false);
     expect(sameBars(bars, [bars[0], bar('2026-12-08', { close: 106 })])).toBe(false);
-    expect(sameBars(bars, [bars[0], bar('2026-12-08', { nifty: 24_000 })])).toBe(false);
-  });
-
-  it('treats a missing nifty and a null one as the same', () => {
-    expect(sameBars([bar('2026-12-07')], [bar('2026-12-07', { nifty: null })])).toBe(true);
   });
 });

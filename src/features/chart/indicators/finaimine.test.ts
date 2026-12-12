@@ -16,10 +16,11 @@ import {
 
 vi.mock('klinecharts', () => ({ registerIndicator: vi.fn() }));
 
-type TestRow = FinaiFields & { open: number; high: number; low: number; close: number };
+type TestRow = FinaiFields & { timestamp: number; open: number; high: number; low: number; close: number };
 
 function row(over: Partial<TestRow> = {}): TestRow {
   return {
+    timestamp: 0,
     open: 100,
     high: 110,
     low: 90,
@@ -31,7 +32,6 @@ function row(over: Partial<TestRow> = {}): TestRow {
     delivery_spike: false,
     avg_sentiment: null,
     news_count: null,
-    nifty: null,
     ...over,
   };
 }
@@ -61,6 +61,13 @@ describe('delivery %', () => {
     expect(out[24]).toEqual({ delivery: 25, average: 15.5 });
   });
 
+  it('has no figure for a session with no prices, even if the warehouse has one, and does not average it in', () => {
+    const rows = many(21, () => ({ delivery_pct: 40 }));
+    rows[20] = gap({ delivery_pct: 90 });
+    const out = deliveryCalc(rows);
+    expect(out[20]).toEqual({ delivery: null, average: 40 });
+  });
+
   it('leaves a session with no delivery empty, never zero', () => {
     const out = deliveryCalc(many(22, (i) => (i === 21 ? { delivery_pct: null } : { delivery_pct: 40 })));
     expect(out[21].delivery).toBeNull();
@@ -81,6 +88,10 @@ describe('delivery spikes', () => {
     expect(early[0]).toEqual({ spike: 90, delivery: 90, average: null });
     expect(spikesCalc([gap({ delivery_spike: true })])[0].spike).toBeNull();
   });
+
+  it('quotes no figures for a flagged session with no prices', () => {
+    expect(spikesCalc([gap({ delivery_spike: true, delivery_pct: 90 })])[0]).toEqual({ spike: null, delivery: null, average: null });
+  });
 });
 
 describe('news sentiment', () => {
@@ -91,34 +102,54 @@ describe('news sentiment', () => {
       { score: null, count: null },
     ]);
   });
+
+  it('has neither on a session with no prices, even if the warehouse has news for it', () => {
+    expect(sentimentCalc([gap({ avg_sentiment: 0.4, news_count: 3 })])).toEqual([{ score: null, count: null }]);
+  });
 });
 
 describe('vs Nifty', () => {
+  /** Sessions one day apart, with the index's closes by timestamp. */
+  const DAY = 86_400_000;
+  const at = (i: number, over: Partial<TestRow> = {}) => row({ timestamp: i * DAY, ...over });
+  const index = (...closes: Array<number | undefined>) =>
+    Object.fromEntries(closes.flatMap((c, i) => (c === undefined ? [] : [[i * DAY, c] as [number, number]])));
+
   it('is the stock over the Nifty, rebased to 100 at the first session with both', () => {
-    const out = versusNiftyCalc([
-      row({ closeValue: 100, nifty: null }),
-      row({ closeValue: 200, nifty: 20_000 }),
-      row({ closeValue: 220, nifty: 20_000 }),
-      row({ closeValue: 220, nifty: 22_000 }),
-    ]);
+    const out = versusNiftyCalc(
+      [at(0, { closeValue: 100 }), at(1, { closeValue: 200 }), at(2, { closeValue: 220 }), at(3, { closeValue: 220 })],
+      index(undefined, 20_000, 20_000, 22_000),
+    );
     expect(out[0].ratio).toBeNull();
     expect(out[1].ratio).toBe(100);
     expect(out[2].ratio).toBeCloseTo(110, 9);
     expect(out[3].ratio).toBeCloseTo(100, 9);
   });
 
+  it('rebases to the first session of the window it is given, and leaves the sessions before it on the same scale', () => {
+    const rows = [at(0, { closeValue: 100 }), at(1, { closeValue: 110 }), at(2, { closeValue: 132 }), at(3, { closeValue: 121 })];
+    const nifty = index(1000, 1000, 1100, 1100);
+    expect(versusNiftyCalc(rows, nifty, 2 * DAY).map((r) => r.ratio?.toFixed(2))).toEqual(['83.33', '91.67', '100.00', '91.67']);
+    expect(versusNiftyCalc(rows, nifty, null).map((r) => r.ratio?.toFixed(2))).toEqual(['100.00', '110.00', '120.00', '110.00']);
+  });
+
+  it('starts from the first session at or after the window that has both closes', () => {
+    const rows = [at(0, { closeValue: 100 }), at(1, { closeValue: 110 }), at(2, { closeValue: 120 })];
+    // The window opens on session 1, which the index has no close for: the next session is the base.
+    const out = versusNiftyCalc(rows, index(1000, undefined, 1000), DAY);
+    expect(out.map((r) => r.ratio?.toFixed(2) ?? null)).toEqual(['83.33', null, '100.00']);
+  });
+
   it('gives null, not a held value, where the Nifty or the stock has no close', () => {
-    const out = versusNiftyCalc([
-      row({ closeValue: 200, nifty: 20_000 }),
-      row({ closeValue: 210, nifty: null }),
-      gap({ nifty: 20_100 }),
-      row({ closeValue: 210, nifty: 21_000 }),
-    ]);
+    const out = versusNiftyCalc(
+      [at(0, { closeValue: 200 }), at(1, { closeValue: 210 }), gap({ timestamp: 2 * DAY }), at(3, { closeValue: 210 })],
+      index(20_000, undefined, 20_100, 21_000),
+    );
     expect(out.map((r) => r.ratio)).toEqual([100, null, null, 100]);
   });
 
   it('has nothing to draw when no session has both', () => {
-    expect(versusNiftyCalc([row({ nifty: null }), row({ nifty: null })]).map((r) => r.ratio)).toEqual([null, null]);
+    expect(versusNiftyCalc([at(0), at(1)], index()).map((r) => r.ratio)).toEqual([null, null]);
   });
 });
 

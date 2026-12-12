@@ -47,6 +47,8 @@ const AREA_ALPHA = 0.14;
 const INDICATOR_PRECISION = 2;
 /** After the library has had a turn to calculate and lay out. */
 const LAYOUT_SETTLE_MS = 0;
+/** The height the library gives a pane it makes (its own default), which a saved height replaces and an undo gives back. */
+const DEFAULT_PANE_HEIGHT = 100;
 
 /** `null` is a tool the library has no overlay for: registered by the drawing task. */
 const OVERLAY_FOR_TOOL: Readonly<Record<DrawingTool, string | null>> = {
@@ -145,28 +147,34 @@ export function buildRows(bars: readonly Bar[]): Row[] {
       delivery_spike: b.delivery_spike,
       avg_sentiment: b.avg_sentiment,
       news_count: b.news_count,
-      nifty: b.nifty ?? null,
     };
   });
 }
 
+/** The most lines any built-in draws (CR has five); each gets a colour. */
+const MAX_LINES = 6;
+
 /** A built-in indicator's lines: the chosen colour for the first, the series palette for the rest, at the chosen width. */
 function indicatorStyles(cfg: IndicatorConfig, colors: ChartColors) {
   return {
-    lines: lineColors(cfg.color, colors.series.length, colors.series).map((color) => ({ color, size: cfg.width })),
+    lines: lineColors(cfg.color, MAX_LINES, colors.series).map((color) => ({ color, size: cfg.width })),
   };
 }
 
 /** What a FinAiMine indicator paints with. It reaches the library as the indicator's `extendData`. */
-function finaiStyle(cfg: IndicatorConfig, colors: ChartColors): FinaiStyle {
+function finaiStyle(cfg: IndicatorConfig, colors: ChartColors, anchor: number | null, nifty: Readonly<Record<number, number>>): FinaiStyle {
   return {
-    color: cfg.color,
+    // An indicator with no colour of its own to choose ignores one a saved layout may still hold.
+    color: catalogEntry(cfg.kind)?.colorable ? cfg.color : null,
+    anchor,
+    nifty,
     width: cfg.width,
     up: colors.up,
     down: colors.down,
     flat: colors.flat,
     gold: colors.gold,
     platinum: colors.platinum,
+    silver: colors.silver,
     silverDim: colors.silverDim,
     upSoft: withAlpha(colors.up, BAR_ALPHA),
     downSoft: withAlpha(colors.down, BAR_ALPHA),
@@ -235,17 +243,27 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   let selectedDrawing: string | null = null;
   let restoring = false;
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  // The first bar of the chosen range: the chart is fitted to the bars from here, and rebased lines start here.
+  let windowFrom: string | null = null;
+  // The Nifty 50's closes by session timestamp, for the indicators that compare with it.
+  let niftyCloses: Readonly<Record<number, number>> = {};
 
   const crosshairListeners = new Set<(p: CrosshairPoint | null) => void>();
   const drawingListeners = new Set<() => void>();
   const rangeListeners = new Set<(r: VisibleRange) => void>();
   const readoutListeners = new Set<(r: IndicatorReadouts) => void>();
   const paneListeners = new Set<(panes: PaneBox[]) => void>();
-  const paneResizeListeners = new Set<(id: string, height: number) => void>();
+  const paneResizeListeners = new Set<(heights: Record<string, number>) => void>();
   // The indicators on the chart, by saved id, with where each one is drawn.
   const added = new Map<string, IndicatorConfig>();
   let lastPanes = '';
   let layoutTimer: ReturnType<typeof setTimeout> | null = null;
+  // Whether the view was fitted when an indicator change began, until the layout that change causes has settled.
+  let fitBefore: boolean | null = null;
+  // Where the indicator panes were when a drag began, and the height of each as last laid out.
+  let dragStart: Map<string, number> | null = null;
+  const settledHeights = new Map<string, number>();
+  let releasing = false;
 
   const chart: Chart | null = init(container, {
     timezone: 'UTC',
@@ -315,13 +333,17 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       const indicator = chart.getIndicators({ id })[0];
       if (!indicator) return;
       const result = (indicator.result[index] ?? {}) as Record<string, unknown>;
-      const figures = indicator.figures.map((f): { key: string; type: string } => ({ key: f.key, type: f.type ?? 'line' }));
+      const figures = indicator.figures.map((f): { key: string; title: string; type: string } => ({
+        key: f.key,
+        title: (f.title ?? f.key).replace(/:\s*$/, ''),
+        type: f.type ?? 'line',
+      }));
       const known = new Set(figures.map((f) => f.key));
       const extras = Object.keys(result)
         .filter((key) => !known.has(key) && typeof result[key] !== 'object')
-        .map((key) => ({ key, type: 'extra' }));
+        .map((key) => ({ key, title: key, type: 'extra' }));
       readouts[id] = [...figures, ...extras].map(
-        ({ key, type }): IndicatorValue => ({ key, type, value: !held.gap && isNumber(result[key]) ? result[key] : null }),
+        ({ key, title, type }): IndicatorValue => ({ key, title, type, value: !held.gap && isNumber(result[key]) ? result[key] : null }),
       );
     });
     return readouts;
@@ -346,8 +368,9 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     return boxes;
   };
   const emitPanes = () => {
-    if (paneListeners.size === 0) return;
     const boxes = paneBoxes();
+    boxes.forEach((b) => b.id !== 'price' && settledHeights.set(b.id, b.height));
+    if (paneListeners.size === 0) return;
     // Only a change is news: a pane that has not moved should not redraw the legends.
     const key = JSON.stringify(boxes);
     if (key === lastPanes) return;
@@ -360,15 +383,45 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     layoutTimer = setTimeout(() => {
       layoutTimer = null;
       if (destroyed) return;
+      // A pane that came or went can change the width of the plot (the axis is as wide as its widest label), and the
+      // library scrolls while it lays out. A view that was fitted is fitted again, to the plot as it is now.
+      const refit = fitBefore;
+      fitBefore = null;
+      if (refit) fit();
       emitPanes();
       emitReadouts();
     }, LAYOUT_SETTLE_MS);
   };
-  const onPaneDrag = (data?: unknown) => {
-    const paneId = (data as { paneId?: string } | undefined)?.paneId;
-    const owner = [...added.keys()].find((id) => paneIdOf(id) === paneId);
-    const box = paneId ? chart.getSize(paneId, 'root') : null;
-    if (owner && box) paneResizeListeners.forEach((cb) => cb(owner, Math.round(box.height)));
+  /** Runs a change that makes the library lay its panes out again, and keeps a fitted view fitted. */
+  const changeLayout = (change: () => void) => {
+    fitBefore ??= fitted;
+    // The timer is set first: the library reports the scroll or zoom of its own layout while the change runs.
+    settleLayout();
+    change();
+  };
+
+  // A drag on a pane's edge is reported as it goes (the legends follow it), and kept when the pointer is let go.
+  const RELEASE_EVENTS = ['pointerup', 'pointercancel', 'mouseup', 'touchend', 'touchcancel'] as const;
+  const endDrag = () => {
+    RELEASE_EVENTS.forEach((type) => container.ownerDocument.removeEventListener(type, endDrag, true));
+    releasing = false;
+    const start = dragStart;
+    dragStart = null;
+    if (!start || destroyed) return;
+    // A separator moves the two panes either side of it, and the event does not say which is which: what changed is
+    // read from the panes themselves. The price pane takes what is left, so it is never saved.
+    const changed: Record<string, number> = {};
+    paneBoxes().forEach((b) => {
+      if (b.id !== 'price' && Math.abs((start.get(b.id) ?? -1) - b.height) > 0.5) changed[b.id] = Math.round(b.height);
+    });
+    if (Object.keys(changed).length > 0) paneResizeListeners.forEach((cb) => cb(changed));
+  };
+  const onPaneDrag = () => {
+    if (!releasing) {
+      releasing = true;
+      dragStart = new Map(settledHeights);
+      RELEASE_EVENTS.forEach((type) => container.ownerDocument.addEventListener(type, endDrag, true));
+    }
     emitPanes();
   };
   chart.subscribeAction('onPaneDrag', onPaneDrag);
@@ -436,15 +489,25 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   let fitting = false;
   // The library reports a zoom or a scroll whoever asked for it, and does so before the call returns.
   const leaveFitted = () => {
-    if (!fitting) fitted = false;
+    // Nor does the scroll the library makes while it lays out the panes of an indicator that was just changed.
+    if (!fitting && fitBefore !== true) fitted = false;
   };
   chart.subscribeAction('onZoom', leaveFitted);
   chart.subscribeAction('onScroll', leaveFitted);
 
+  /** How many of the bars, counted from the latest, the chosen range shows. */
+  const windowSize = () => {
+    if (windowFrom === null) return rows.length;
+    const start = toTimestamp(windowFrom);
+    const first = rows.findIndex((r) => r.timestamp >= start);
+    return first < 0 ? rows.length : rows.length - first;
+  };
+
+  /** Fits the chosen range to the plot and scrolls to the latest bar. The bars before the range are there to scroll back to. */
   const fit = () => {
     const size = chart.getSize(PRICE_PANE, 'main');
     if (!size || rows.length === 0) return;
-    const space = Math.min(MAX_FIT_BAR_SPACE, Math.max(MIN_BAR_SPACE, (size.width - RIGHT_OFFSET_PX) / (rows.length + 1)));
+    const space = Math.min(MAX_FIT_BAR_SPACE, Math.max(MIN_BAR_SPACE, (size.width - RIGHT_OFFSET_PX) / (windowSize() + 1)));
     fitting = true;
     try {
       // A whole number of pixels keeps one-pixel candle outlines on the pixel grid, where they stay crisp.
@@ -454,6 +517,17 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       fitting = false;
     }
     fitted = true;
+  };
+
+  const anchor = () => (windowFrom === null ? null : toTimestamp(windowFrom));
+  const styleOf = (cfg: IndicatorConfig) => finaiStyle(cfg, colors, anchor(), niftyCloses);
+  /** What a `vs Nifty` line is calculated from changed: it is recalculated in place, and the view is not touched. */
+  const refreshNiftyLines = () => {
+    added.forEach((cfg) => {
+      const spec = catalogEntry(cfg.kind);
+      if (spec?.kind === 'vs_nifty') chart.overrideIndicator({ name: spec.engineName, id: cfg.id, extendData: styleOf(cfg) });
+    });
+    settleLayout();
   };
 
   const pointerAt = (index: number) => {
@@ -480,6 +554,21 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       fit();
       scheduleRange();
       settleLayout();
+    },
+
+    setRange(from) {
+      windowFrom = from;
+      // The line that is rebased to the window's first bar starts from the new one.
+      refreshNiftyLines();
+      if (rows.length === 0) return;
+      fit();
+      scheduleRange();
+      settleLayout();
+    },
+
+    setNifty(closes) {
+      niftyCloses = Object.fromEntries([...closes].map(([date, close]) => [toTimestamp(date), close]));
+      refreshNiftyLines();
     },
 
     setType(type: ChartType) {
@@ -511,21 +600,22 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       added.set(cfg.id, cfg);
       const own = spec.pane === 'price' ? { paneId: PRICE_PANE } : {};
       const params = cfg.params.length > 0 ? { calcParams: cfg.params } : {};
-      chart.createIndicator(
-        spec.source === 'custom'
-          ? { name: spec.engineName, id: cfg.id, visible: cfg.visible, extendData: finaiStyle(cfg, colors), ...params, ...own }
-          : {
-              name: spec.engineName,
-              id: cfg.id,
-              visible: cfg.visible,
-              precision: INDICATOR_PRECISION,
-              styles: indicatorStyles(cfg, colors),
-              ...params,
-              ...own,
-            },
-        spec.pane === 'price',
+      changeLayout(() =>
+        chart.createIndicator(
+          spec.source === 'custom'
+            ? { name: spec.engineName, id: cfg.id, visible: cfg.visible, extendData: styleOf(cfg), ...params, ...own }
+            : {
+                name: spec.engineName,
+                id: cfg.id,
+                visible: cfg.visible,
+                precision: INDICATOR_PRECISION,
+                styles: indicatorStyles(cfg, colors),
+                ...params,
+                ...own,
+              },
+          spec.pane === 'price',
+        ),
       );
-      settleLayout();
     },
 
     updateIndicator(cfg: IndicatorConfig) {
@@ -533,24 +623,23 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       if (!spec) return;
       added.set(cfg.id, cfg);
       const params = cfg.params.length > 0 ? { calcParams: cfg.params } : {};
-      chart.overrideIndicator(
-        spec.source === 'custom'
-          ? { name: spec.engineName, id: cfg.id, visible: cfg.visible, extendData: finaiStyle(cfg, colors), ...params }
-          : { name: spec.engineName, id: cfg.id, visible: cfg.visible, styles: indicatorStyles(cfg, colors), ...params },
+      changeLayout(() =>
+        chart.overrideIndicator(
+          spec.source === 'custom'
+            ? { name: spec.engineName, id: cfg.id, visible: cfg.visible, extendData: styleOf(cfg), ...params }
+            : { name: spec.engineName, id: cfg.id, visible: cfg.visible, styles: indicatorStyles(cfg, colors), ...params },
+        ),
       );
-      settleLayout();
     },
 
     removeIndicator(id) {
       added.delete(id);
-      chart.removeIndicator({ id });
-      settleLayout();
+      changeLayout(() => chart.removeIndicator({ id }));
     },
 
     setPaneHeight(id, height) {
       const paneId = paneIdOf(id);
-      if (paneId) chart.setPaneOptions({ id: paneId, height });
-      settleLayout();
+      if (paneId) changeLayout(() => chart.setPaneOptions({ id: paneId, height: height ?? DEFAULT_PANE_HEIGHT }));
     },
 
     setCompare(series: CompareSeries[]) {
@@ -690,6 +779,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       if (settleTimer !== null) clearTimeout(settleTimer);
       if (layoutTimer !== null) clearTimeout(layoutTimer);
       dom?.removeEventListener('mouseleave', onPointerLeave);
+      RELEASE_EVENTS.forEach((type) => container.ownerDocument.removeEventListener(type, endDrag, true));
       chart.unsubscribeAction('onCrosshairChange', onCrosshairChange);
       chart.unsubscribeAction('onVisibleRangeChange', scheduleRange);
       chart.unsubscribeAction('onZoom', leaveFitted);

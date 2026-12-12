@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Activity, Check, Search } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import menu from '../../components/menu.module.css';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndicatorConfig } from '../../lib/prefs/schema';
@@ -17,6 +17,8 @@ interface IndicatorMenuProps {
   /** Bumped to pull focus back to the search box while the menu is open (the `/` key). */
   focusSignal: number;
   container: HTMLElement | null | undefined;
+  /** Where focus goes when the menu closes, when it was not opened from its own button (the `/` key). The ref is emptied once used. */
+  returnFocus: MutableRefObject<HTMLElement | null>;
 }
 
 function matches(entry: CatalogEntry, query: string): boolean {
@@ -34,11 +36,14 @@ function grouped(query: string): Array<{ group: IndicatorGroup; entries: Catalog
 }
 
 /** Adds an indicator to the chart: a search box over the catalog, in groups, with a full keyboard path. */
-export function IndicatorMenu({ indicators, onAdd, open, onOpenChange, focusSignal, container }: IndicatorMenuProps) {
+export function IndicatorMenu({ indicators, onAdd, open, onOpenChange, focusSignal, container, returnFocus }: IndicatorMenuProps) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [added, setAdded] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
+  // Read when the library hands focus back after a close, which can be after the menu has been opened again.
+  const openRef = useRef(open);
+  openRef.current = open;
   const listId = useId();
   const optionId = (kind: string) => `${listId}-${kind}`;
 
@@ -116,6 +121,17 @@ export function IndicatorMenu({ indicators, onAdd, open, onOpenChange, focusSign
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             searchRef.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            const back = returnFocus.current;
+            returnFocus.current = null;
+            if (openRef.current) {
+              // Opened again before focus could go back: it belongs in the search box.
+              event.preventDefault();
+            } else if (back?.isConnected) {
+              event.preventDefault();
+              back.focus();
+            }
           }}
         >
           <div className={styles.search}>

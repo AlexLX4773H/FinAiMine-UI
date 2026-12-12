@@ -15,8 +15,6 @@ export interface FinaiFields {
   delivery_spike: boolean;
   avg_sentiment: number | null;
   news_count: number | null;
-  /** The Nifty 50 close for this date, or `null` when the index has none. Never a value from another date. */
-  nifty: number | null;
 }
 
 export type FinaiRow = KLineData & FinaiFields;
@@ -31,7 +29,15 @@ export interface FinaiStyle {
   flat: string;
   gold: string;
   platinum: string;
+  silver: string;
   silverDim: string;
+  /** When the window the chart shows starts (a timestamp), for the line that is rebased to it. `null`: the first bar. */
+  anchor: number | null;
+  /**
+   * The Nifty 50's closes by session timestamp. A session the index has no close for is not in it. A plain object, not a
+   * `Map`: the library clones `extendData`, and a clone of a `Map` is empty.
+   */
+  nifty: Readonly<Record<number, number>>;
   /** The up and down colours at the opacity of a bar, so a histogram sits behind the lines. */
   upSoft: string;
   downSoft: string;
@@ -63,9 +69,9 @@ export interface DeliveryResult {
   average: Num;
 }
 
-/** Delivery % per session, and its mean over the last 20. */
+/** Delivery % per session, and its mean over the last 20. A session with no prices has neither. */
 export function deliveryCalc(rows: readonly FinaiFields[]): DeliveryResult[] {
-  const values = rows.map((r) => r.delivery_pct);
+  const values = rows.map((r) => (r.gap ? null : r.delivery_pct));
   return rows.map((_, i) => ({ delivery: values[i], average: windowMean(values, i, DELIVERY_WINDOW) }));
 }
 
@@ -78,11 +84,11 @@ export interface SpikeResult {
 
 /** A marker on each session the warehouse flags as a delivery spike, with the figures for its tooltip. */
 export function spikesCalc(rows: readonly (FinaiFields & Pick<KLineData, 'low'>)[]): SpikeResult[] {
-  const values = rows.map((r) => r.delivery_pct);
+  const values = rows.map((r) => (r.gap ? null : r.delivery_pct));
   return rows.map((r, i) => ({
     spike: r.delivery_spike && !r.gap ? r.low : null,
-    delivery: r.delivery_spike ? values[i] : null,
-    average: r.delivery_spike ? windowMean(values, i, DELIVERY_WINDOW) : null,
+    delivery: r.delivery_spike && !r.gap ? values[i] : null,
+    average: r.delivery_spike && !r.gap ? windowMean(values, i, DELIVERY_WINDOW) : null,
   }));
 }
 
@@ -91,21 +97,32 @@ export interface SentimentResult {
   count: Num;
 }
 
-/** The day's average news score, with the number of articles behind it. */
+/** The day's average news score, with the number of articles behind it. A session with no prices has neither. */
 export function sentimentCalc(rows: readonly FinaiFields[]): SentimentResult[] {
-  return rows.map((r) => ({ score: r.avg_sentiment, count: r.news_count }));
+  return rows.map((r) => (r.gap ? { score: null, count: null } : { score: r.avg_sentiment, count: r.news_count }));
 }
 
 export interface VersusNiftyResult {
   ratio: Num;
 }
 
-/** The stock's close over the Nifty's, rebased to 100 at the first session that has both. */
-export function versusNiftyCalc(rows: readonly FinaiFields[]): VersusNiftyResult[] {
-  const both = (r: FinaiFields) => !r.gap && r.closeValue !== null && r.nifty !== null && r.nifty > 0;
-  const first = rows.find(both);
-  const base = first ? (first.closeValue as number) / (first.nifty as number) : null;
-  return rows.map((r) => ({ ratio: base !== null && both(r) ? (((r.closeValue as number) / (r.nifty as number)) / base) * 100 : null }));
+/**
+ * The stock's close over the Nifty's, rebased to 100 at the first session from `anchor` on that has both (the first
+ * session of the window the chart shows; `null` is the first of all). Sessions before it are on the same scale.
+ */
+export function versusNiftyCalc(
+  rows: readonly (FinaiFields & Pick<KLineData, 'timestamp'>)[],
+  nifty: Readonly<Record<number, number>>,
+  anchor: number | null = null,
+): VersusNiftyResult[] {
+  const ratioOf = (r: FinaiFields & Pick<KLineData, 'timestamp'>): Num => {
+    const index: number | undefined = nifty[r.timestamp];
+    return r.gap || r.closeValue === null || index === undefined || index <= 0 ? null : r.closeValue / index;
+  };
+  const ratios = rows.map(ratioOf);
+  const first = rows.findIndex((r, i) => (anchor === null || r.timestamp >= anchor) && ratios[i] !== null);
+  const base = first < 0 ? null : ratios[first];
+  return ratios.map((ratio) => ({ ratio: base !== null && ratio !== null ? (ratio / base) * 100 : null }));
 }
 
 export interface AtrResult {
@@ -184,6 +201,9 @@ const state = { done: false };
 function style(indicator: { extendData: unknown }): FinaiStyle {
   return indicator.extendData as FinaiStyle;
 }
+
+/** The level the "vs Nifty" line is rebased to, and where its reference line is drawn. */
+export const REBASE_LEVEL = 100;
 
 function lineStyle(colour: (s: FinaiStyle) => string, size?: (s: FinaiStyle) => number) {
   return ({ indicator }: { indicator: { extendData: unknown } }) => {
@@ -277,8 +297,26 @@ export function registerFinAiMineIndicators(): void {
     shortName: 'vs Nifty',
     series: 'normal',
     precision: 1,
-    figures: [{ key: 'ratio', title: 'vs Nifty: ', type: 'line', styles: lineStyle((s) => s.color ?? s.platinum) }],
-    calc: (list) => versusNiftyCalc(rowsOf(list)),
+    figures: [{ key: 'ratio', title: 'vs Nifty: ', type: 'line', styles: lineStyle((s) => s.color ?? s.silver) }],
+    calc: (list, indicator) => {
+      const { anchor = null, nifty = {} } = (indicator.extendData ?? {}) as Partial<FinaiStyle>;
+      return versusNiftyCalc(rowsOf(list), nifty, anchor);
+    },
+    // The level it was rebased to: above the line the stock has done better than the index since the window began.
+    draw: ({ ctx, bounding, yAxis, indicator }) => {
+      const y = yAxis.convertToPixel(REBASE_LEVEL);
+      if (y < 0 || y > bounding.height) return false;
+      ctx.save();
+      ctx.strokeStyle = style(indicator).silverDim;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(y) + 0.5);
+      ctx.lineTo(bounding.width, Math.round(y) + 0.5);
+      ctx.stroke();
+      ctx.restore();
+      return false;
+    },
   });
 
   registerIndicator<AtrResult, number, FinaiStyle>({

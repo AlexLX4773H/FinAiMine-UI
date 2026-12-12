@@ -13,6 +13,7 @@ import {
   sessionDate,
   shares,
   shortDate,
+  fullDate,
   signed,
   weekdayDate,
 } from './format';
@@ -247,6 +248,18 @@ describe('sessionDate', () => {
       expect(sessionDate(bad)).toBe('\u2014');
       expect(shortDate(bad)).toBe('\u2014');
     }
+  });
+});
+
+describe('fullDate', () => {
+  it('writes the day, the month and the year, without the weekday', () => {
+    expect(fullDate('2026-12-09')).toBe('9 Dec 2026');
+    expect(fullDate('2026-01-03')).toBe('3 Jan 2026');
+  });
+
+  it('is a dash for a missing or malformed date', () => {
+    expect(fullDate(null)).toBe('\u2014');
+    expect(fullDate('2026-13-40')).toBe('\u2014');
   });
 });
 

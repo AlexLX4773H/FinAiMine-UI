@@ -1,23 +1,22 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS, type ChartLayout } from '../../lib/prefs/schema';
-import '../../styles/tokens.css';
 import { catalogEntry } from './indicators/catalog';
-import { chartColors } from './theme';
 import { HISTORY_LIMIT, layoutReducer, useUndoableLayout } from './layoutReducer';
 
 const BASE: ChartLayout = DEFAULTS.layouts.default;
-const series = chartColors().series;
+// The reducer is given the colour, so it never reads the design tokens: any strings will do.
+const series = ['colour-1', 'colour-2', 'colour-3'];
 
-function add(state: ChartLayout, kind: string): ChartLayout {
-  return layoutReducer(state, { type: 'addIndicator', kind });
+function add(state: ChartLayout, kind: string, color: string | null = series[0]): ChartLayout {
+  return layoutReducer(state, { type: 'addIndicator', kind, color });
 }
 
 describe('layoutReducer', () => {
-  it('addIndicator assigns next palette colour and unique id', () => {
-    const a = add(BASE, 'sma');
-    const b = add(a, 'sma');
-    const c = add(b, 'rsi');
+  it('addIndicator gives the colour it is handed and a unique id', () => {
+    const a = add(BASE, 'sma', series[0]);
+    const b = add(a, 'sma', series[1]);
+    const c = add(b, 'rsi', series[2]);
     const added = c.indicators.slice(BASE.indicators.length);
     expect(added.map((i) => i.color)).toEqual([series[0], series[1], series[2]]);
     const ids = c.indicators.map((i) => i.id);
@@ -54,6 +53,18 @@ describe('layoutReducer', () => {
     expect(layoutReducer(gone, { type: 'removeIndicator', id: 'x' })).toBe(gone);
   });
 
+  it('takes the height of an indicator\u2019s pane away with the indicator, and leaves the others', () => {
+    let s = add(add(BASE, 'rsi'), 'macd');
+    s = layoutReducer(s, { type: 'setPaneHeights', heights: { rsi: 150, macd: 90 } });
+    const gone = layoutReducer(s, { type: 'removeIndicator', id: 'rsi' });
+    expect(gone.paneHeights).toEqual({ macd: 90 });
+  });
+
+  it('does not read the design tokens: the colour is the caller\u2019s', () => {
+    expect(add(BASE, 'sma', 'any-colour').indicators[2].color).toBe('any-colour');
+    expect(add(BASE, 'delivery_spikes', null).indicators[2].color).toBeNull();
+  });
+
   it('reuses the id of a removed indicator, so undo and redo agree on ids', () => {
     const one = add(BASE, 'sma');
     const none = layoutReducer(one, { type: 'removeIndicator', id: 'sma' });
@@ -66,11 +77,11 @@ describe('layoutReducer', () => {
     s = layoutReducer(s, { type: 'setRange', value: '1Y' });
     s = layoutReducer(s, { type: 'setInterval', value: 'W' });
     s = layoutReducer(s, { type: 'setCompare', symbols: ['TCS'] });
-    s = layoutReducer(s, { type: 'setPaneHeight', pane: 'delivery_pct', height: 120 });
+    s = layoutReducer(s, { type: 'setPaneHeights', heights: { delivery_pct: 120 } });
     expect(s).toMatchObject({ type: 'line', range: '1Y', interval: 'W', compare: ['TCS'], paneHeights: { delivery_pct: 120 } });
     // The same value again is not a change.
     expect(layoutReducer(s, { type: 'setType', value: 'line' })).toBe(s);
-    expect(layoutReducer(s, { type: 'setPaneHeight', pane: 'delivery_pct', height: 120 })).toBe(s);
+    expect(layoutReducer(s, { type: 'setPaneHeights', heights: { delivery_pct: 120 } })).toBe(s);
   });
 
   it('reset returns default layout', () => {
@@ -87,7 +98,7 @@ describe('useUndoableLayout', () => {
     expect(result.current.canUndo).toBe(false);
     expect(result.current.canRedo).toBe(false);
 
-    act(() => result.current.dispatch({ type: 'addIndicator', kind: 'sma' }));
+    act(() => result.current.dispatch({ type: 'addIndicator', kind: 'sma', color: series[0] }));
     act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
     expect(result.current.layout.range).toBe('1Y');
     expect(result.current.layout.indicators).toHaveLength(3);
@@ -160,7 +171,7 @@ describe('useUndoableLayout', () => {
 
   it('can be reset and the reset undone', () => {
     const { result } = renderHook(() => useUndoableLayout(BASE));
-    act(() => result.current.dispatch({ type: 'addIndicator', kind: 'rsi' }));
+    act(() => result.current.dispatch({ type: 'addIndicator', kind: 'rsi', color: series[0] }));
     act(() => result.current.dispatch({ type: 'reset' }));
     expect(result.current.layout).toEqual(BASE);
     act(() => result.current.undo());

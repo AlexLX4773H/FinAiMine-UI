@@ -33,6 +33,8 @@ export interface CrosshairPoint {
 /** One figure of an indicator at a bar: `key` is the library's, `type` is how it is drawn (`line`, `bar`, ...) or `extra` for a figure only the legend shows. `null` where there is no value. */
 export interface IndicatorValue {
   key: string;
+  /** The library's name for the figure (`DIF`, `UP`, `K`), without the trailing colon. The key for an extra. */
+  title: string;
   type: string;
   value: number | null;
 }
@@ -54,14 +56,30 @@ export interface VisibleRange {
 }
 
 export interface ChartEngine {
+  /**
+   * The whole history, oldest first, at the bar size shown. Indicators are calculated over all of it, so they have their
+   * warm-up. New bars fit the chart to the current range again and drop the user's zoom, so send them only when they
+   * really changed. Where the chart looks is `setRange`'s.
+   */
   setBars(bars: Bar[]): void;
+  /**
+   * Fits the chart to the bars from this date on (`yyyy-mm-dd`, the first bar of the chosen range; `null` for all of
+   * them) and scrolls to the latest. It never touches the data. A resize re-fits to the same window until the user zooms
+   * or pans, and the indicators that read the window's first bar (`vs Nifty`) are rebased to it.
+   */
+  setRange(from: string | null): void;
+  /**
+   * The Nifty 50 closes by date (`yyyy-mm-dd`), for the indicators that compare with it. A date the index has no close
+   * for is simply absent: nothing is carried over. It is not part of the bars, so it arriving never refits the chart.
+   */
+  setNifty(closes: ReadonlyMap<string, number>): void;
   setType(t: ChartType): void;
 
   addIndicator(cfg: IndicatorConfig): void;
   updateIndicator(cfg: IndicatorConfig): void;
   removeIndicator(id: string): void;
-  /** Sets the height of the pane an indicator owns. */
-  setPaneHeight(id: string, height: number): void;
+  /** Sets the height of the pane an indicator owns; `null` is the height a pane starts with. */
+  setPaneHeight(id: string, height: number | null): void;
   /** A non-empty list switches the price axis to percent change from the first visible bar. */
   setCompare(series: CompareSeries[]): void;
 
@@ -81,8 +99,8 @@ export interface ChartEngine {
   onIndicators(cb: (readouts: IndicatorReadouts) => void): () => void;
   /** Called with where the panes are, after indicators are added or removed, the chart is resized or a pane is dragged. */
   onPanes(cb: (panes: PaneBox[]) => void): () => void;
-  /** Called when the user drags a pane to a new height. */
-  onPaneResize(cb: (id: string, height: number) => void): () => void;
+  /** Called when the user lets go of a separator they dragged, with the new height of each indicator pane it changed. */
+  onPaneResize(cb: (heights: Record<string, number>) => void): () => void;
   /** Called once the visible range settles after a zoom or a pan, and after new bars load. */
   onVisibleRange(cb: (r: VisibleRange) => void): () => void;
 

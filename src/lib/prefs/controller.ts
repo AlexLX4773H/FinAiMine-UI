@@ -11,6 +11,9 @@ export interface PrefSnapshot<K extends StateKey> {
 
 export const DEBOUNCE_MS = 500;
 
+/** A key that waits longer for its pause: a chart layout changes in bursts (a drag, a run of keystrokes), and the spec saves it after 1 s (section 9.5). */
+export const KEY_DEBOUNCE_MS: Partial<Record<StateKey, number>> = { layouts: 1000 };
+
 type AnyUpdater = (prev: unknown) => unknown;
 
 interface Entry {
@@ -59,7 +62,7 @@ const apply = (value: unknown, fn: AnyUpdater) => fn(value);
  * One shared copy of each saved key, so every `usePref` on the same key sees the same value. Updates apply at once,
  * and a burst of them becomes one put. Nothing here throws: a failed save sets status "error" and keeps the value.
  */
-export function createPrefsController(store: PrefsStore, debounceMs = DEBOUNCE_MS): PrefsController {
+export function createPrefsController(store: PrefsStore, debounceMs?: number): PrefsController {
   const entries = new Map<StateKey, Entry>();
   let disposed = false;
 
@@ -103,7 +106,7 @@ export function createPrefsController(store: PrefsStore, debounceMs = DEBOUNCE_M
     entry.timer = setTimeout(() => {
       entry.timer = null;
       request(key, entry, false);
-    }, debounceMs);
+    }, debounceMs ?? KEY_DEBOUNCE_MS[key] ?? DEBOUNCE_MS);
   }
 
   /** Saves now, or right after the request in flight. */

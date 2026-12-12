@@ -4,6 +4,7 @@ import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../styles/tokens.css';
 import { lastArg, makeFake, sessions, type Fake } from '../../test/chartFakes';
+import { fullDate } from '../../lib/format';
 import { Harness } from '../../test/harness';
 import type { Bar } from './bars';
 import { ChartWorkspace } from './ChartWorkspace';
@@ -200,8 +201,8 @@ describe('the legends', () => {
     mount({ initial: { indicators: [config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' }), config()] } });
     act(() =>
       fakes[0].readouts[0]({
-        rsi: [{ key: 'rsi1', type: 'line', value: 71.234 }],
-        sma: [{ key: 'ma1', type: 'line', value: null }],
+        rsi: [{ key: 'rsi1', title: 'rsi1', type: 'line', value: 71.234 }],
+        sma: [{ key: 'ma1', title: 'ma1', type: 'line', value: null }],
       }),
     );
     expect(within(screen.getByRole('group', { name: 'RSI 14' })).getByText('71.23')).toBeInTheDocument();
@@ -214,9 +215,9 @@ describe('the legends', () => {
     act(() =>
       fakes[0].readouts[0]({
         delivery_spikes: [
-          { key: 'spike', type: 'circle', value: 1280 },
-          { key: 'delivery', type: 'extra', value: 78.44 },
-          { key: 'average', type: 'extra', value: 41.2 },
+          { key: 'spike', title: 'spike', type: 'circle', value: 1280 },
+          { key: 'delivery', title: 'delivery', type: 'extra', value: 78.44 },
+          { key: 'average', title: 'average', type: 'extra', value: 41.2 },
         ],
       }),
     );
@@ -228,8 +229,8 @@ describe('the legends', () => {
     act(() =>
       fakes[0].readouts[0]({
         delivery_pct: [
-          { key: 'delivery', type: 'bar', value: 35.94 },
-          { key: 'average', type: 'line', value: 28.4 },
+          { key: 'delivery', title: 'delivery', type: 'bar', value: 35.94 },
+          { key: 'average', title: 'average', type: 'line', value: 28.4 },
         ],
       }),
     );
@@ -244,9 +245,9 @@ describe('the legends', () => {
     act(() =>
       fakes[0].readouts[0]({
         delivery_spikes: [
-          { key: 'spike', type: 'circle', value: null },
-          { key: 'delivery', type: 'extra', value: null },
-          { key: 'average', type: 'extra', value: null },
+          { key: 'spike', title: 'spike', type: 'circle', value: null },
+          { key: 'delivery', title: 'delivery', type: 'extra', value: null },
+          { key: 'average', title: 'average', type: 'extra', value: null },
         ],
       }),
     );
@@ -469,20 +470,58 @@ describe('feeding the chart bars', () => {
     expect(fakes[fakes.length - 1].engine.setBars).toHaveBeenCalled();
   });
 
-  it('puts the Nifty close on the bar with the same date, and nothing where the index has none', () => {
+  it('gives the chart all of the history, and tells it where the range starts', () => {
+    mount({ initial: { range: '1M', indicators: [] } });
+    expect(lastArg<Bar[]>(engine().setBars)).toHaveLength(HISTORY.length);
+    const from = lastArg<string>(engine().setRange);
+    // About a month of sessions, counted back from the last bar.
+    const inRange = HISTORY.filter((b) => b.date >= from);
+    expect(inRange.length).toBeGreaterThan(15);
+    expect(inRange.length).toBeLessThan(25);
+    expect(from).toBe(inRange[0].date);
+  });
+
+  it('moves the view when the range changes, and never sends bars', async () => {
+    mount({ initial: { indicators: [] } });
+    const before = calls(engine().setBars).length;
+    await userEvent.click(screen.getByRole('radio', { name: '1M' }));
+    const month = lastArg<string>(engine().setRange);
+    await userEvent.click(screen.getByRole('radio', { name: '1Y' }));
+    const year = lastArg<string>(engine().setRange);
+    expect(year < month).toBe(true);
+    await userEvent.click(screen.getByRole('radio', { name: 'All' }));
+    expect(lastArg<string>(engine().setRange)).toBe(HISTORY[0].date);
+    expect(calls(engine().setBars)).toHaveLength(before);
+  });
+
+  it('gives the chart all of the history at the chosen bar size', async () => {
+    mount({ initial: { indicators: [] } });
+    await userEvent.click(screen.getByRole('radio', { name: 'Weekly' }));
+    const weekly = lastArg<Bar[]>(engine().setBars);
+    expect(weekly.length).toBeGreaterThan(50);
+    expect(weekly.length).toBeLessThan(HISTORY.length / 4);
+    expect(weekly[0].date <= HISTORY[6].date).toBe(true);
+  });
+
+  it('hands the Nifty closes to the chart by date, and leaves them out of the bars', () => {
     const last = HISTORY[HISTORY.length - 1].date;
     const before = HISTORY[HISTORY.length - 2].date;
     mount({ nifty: [{ date: last, close: 24_100 }, { date: before, close: null }] });
-    const shown = lastArg<Bar[]>(engine().setBars);
-    expect(shown[shown.length - 1].nifty).toBe(24_100);
-    expect(shown[shown.length - 2].nifty).toBeNull();
-    expect(shown[0].nifty).toBeNull();
+    const closes = lastArg<Map<string, number>>(engine().setNifty);
+    expect(closes.get(last)).toBe(24_100);
+    expect(closes.has(before)).toBe(false);
+    expect(lastArg<Bar[]>(engine().setBars)[0]).not.toHaveProperty('nifty');
   });
 
-  it('sends the bars again once the Nifty arrives, because the figures did change', () => {
+  it('does not reload the bars or move the view when the Nifty arrives or is fetched again', () => {
     const view = mount();
+    const bars = calls(engine().setBars).length;
+    const ranges = calls(engine().setRange).length;
     view.rerenderWith({ nifty: [{ date: HISTORY[HISTORY.length - 1].date, close: 24_100 }] });
-    expect(engine().setBars).toHaveBeenCalledTimes(2);
+    view.rerenderWith({ nifty: [{ date: HISTORY[HISTORY.length - 1].date, close: 24_150 }] });
+    expect(calls(engine().setBars)).toHaveLength(bars);
+    expect(calls(engine().setRange)).toHaveLength(ranges);
+    expect(lastArg<Map<string, number>>(engine().setNifty).get(HISTORY[HISTORY.length - 1].date)).toBe(24_150);
   });
 });
 
@@ -522,9 +561,289 @@ describe('saving the layout', () => {
       initial: { indicators: [config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' })], paneHeights: { rsi: 140 } },
     });
     expect(engine().setPaneHeight).toHaveBeenCalledWith('rsi', 140);
-    act(() => fakes[0].resize[0]('rsi', 180));
+    act(() => fakes[0].resize[0]({ rsi: 180 }));
     expect(lastArg<ChartLayout>(onLayoutChange).paneHeights).toEqual({ rsi: 180 });
     // What the chart reported is not sent back to it.
     expect(engine().setPaneHeight).toHaveBeenCalledTimes(1);
+  });
+});
+
+const macd = () => config({ id: 'macd', kind: 'macd', params: [12, 26, 9], pane: 'own' });
+
+describe('the legends after a review', () => {
+  it('has the warm-up of the whole history, whatever range is chosen', () => {
+    mount({ initial: { range: '1M', indicators: [config()] } });
+    expect(within(screen.getByRole('group', { name: 'SMA 50' })).queryByText(/needs/)).toBeNull();
+  });
+
+  it('counts the sessions it needs against all of them at the chosen bar size', () => {
+    // 400 daily sessions are about 80 weeks: an SMA 100 has its warm-up in daily bars and not in weekly ones.
+    mount({ initial: { interval: 'W', indicators: [config({ params: [100] })] } });
+    expect(within(screen.getByRole('group', { name: 'SMA 100' })).getByText('needs 100 sessions')).toBeInTheDocument();
+  });
+
+  it('shows the day\u2019s delivery from the first session and makes only its average wait', () => {
+    mount({ bars: sessions('2026-10-01', 10), initial: { range: 'All' } });
+    act(() =>
+      fakes[0].readouts[0]({
+        delivery_pct: [
+          { key: 'delivery', title: 'Delivery %', type: 'bar', value: 35.94 },
+          { key: 'average', title: '20-day average', type: 'line', value: null },
+        ],
+      }),
+    );
+    const row = within(screen.getByRole('group', { name: 'Delivery %' }));
+    expect(row.getByText('35.9%')).toBeInTheDocument();
+    expect(row.getByText('20-day avg')).toBeInTheDocument();
+    expect(row.getByText('needs 20 sessions')).toBeInTheDocument();
+    expect(row.queryByText(/Not available/)).toBeNull();
+  });
+
+  it('names each line of a multi-line indicator, so none is told apart by colour alone', () => {
+    mount({ initial: { indicators: [macd(), config({ id: 'bollinger', kind: 'bollinger', params: [20, 2] }), config()] } });
+    act(() =>
+      fakes[0].readouts[0]({
+        macd: [
+          { key: 'dif', title: 'DIF', type: 'line', value: 0.52 },
+          { key: 'dea', title: 'DEA', type: 'line', value: 0.31 },
+          { key: 'macd', title: 'MACD', type: 'bar', value: 0.42 },
+        ],
+        bollinger: [
+          { key: 'up', title: 'UP', type: 'line', value: 2_510 },
+          { key: 'mid', title: 'MID', type: 'line', value: 2_400 },
+          { key: 'dn', title: 'DN', type: 'line', value: 2_290 },
+        ],
+        sma: [{ key: 'ma1', title: 'MA50', type: 'line', value: 2_380 }],
+      }),
+    );
+    const m = within(screen.getByRole('group', { name: 'MACD 12, 26, 9' }));
+    expect(['DIF', 'DEA'].map((t) => m.getByText(t).textContent)).toEqual(['DIF', 'DEA']);
+    // The histogram is called MACD too: once in the indicator's name and once for the figure.
+    expect(m.getAllByText('MACD')).toHaveLength(2);
+    const b = within(screen.getByRole('group', { name: 'Bollinger Bands 20, 2' }));
+    expect(['Upper', 'Middle', 'Lower'].map((t) => b.getByText(t).textContent)).toEqual(['Upper', 'Middle', 'Lower']);
+    // A single line has nothing to be told apart from.
+    expect(within(screen.getByRole('group', { name: 'SMA 50' })).queryByText('MA50')).toBeNull();
+  });
+
+  it('gives its second line the colour of neither the first nor itself twice', () => {
+    mount({ initial: { indicators: [config({ id: 'macd', kind: 'macd', params: [12, 26, 9], pane: 'own', color: series[2] })] } });
+    act(() =>
+      fakes[0].readouts[0]({
+        macd: [
+          { key: 'dif', title: 'DIF', type: 'line', value: 0.52 },
+          { key: 'dea', title: 'DEA', type: 'line', value: 0.31 },
+        ],
+      }),
+    );
+    const dots = Array.from(screen.getByRole('group', { name: 'MACD 12, 26, 9' }).querySelectorAll<HTMLElement>('span[aria-hidden="true"]'))
+      .map((d) => d.style.background)
+      .filter(Boolean);
+    expect(dots).toHaveLength(2);
+    expect(new Set(dots).size).toBe(2);
+  });
+
+  it('says what the vs Nifty line was rebased to', () => {
+    const vs = config({ id: 'vs_nifty', kind: 'vs_nifty', params: [], pane: 'own' });
+    mount({ nifty: HISTORY.map((b) => ({ date: b.date, close: 24_000 })), initial: { range: '1M', indicators: [vs] } });
+    act(() => fakes[0].readouts[0]({ vs_nifty: [{ key: 'ratio', title: 'vs Nifty', type: 'line', value: 103.4 }] }));
+    const from = lastArg<string>(engine().setRange);
+    expect(within(screen.getByRole('group', { name: 'vs Nifty' })).getByText(`Rebased to 100 at ${fullDate(from)}`)).toBeInTheDocument();
+  });
+
+  it('says it from the first bar of the new range when the range changes', async () => {
+    const vs = config({ id: 'vs_nifty', kind: 'vs_nifty', params: [], pane: 'own' });
+    mount({ nifty: HISTORY.map((b) => ({ date: b.date, close: 24_000 })), initial: { range: '1M', indicators: [vs] } });
+    const month = lastArg<string>(engine().setRange);
+    await userEvent.click(screen.getByRole('radio', { name: '1Y' }));
+    const year = lastArg<string>(engine().setRange);
+    expect(year).not.toBe(month);
+    const row = within(screen.getByRole('group', { name: 'vs Nifty' }));
+    expect(row.getByText(`Rebased to 100 at ${fullDate(year)}`)).toBeInTheDocument();
+  });
+
+  it('starts from the first bar that has an index close, not the first bar', () => {
+    const vs = config({ id: 'vs_nifty', kind: 'vs_nifty', params: [], pane: 'own' });
+    const [, second] = HISTORY.slice(-3);
+    mount({
+      nifty: [{ date: second.date, close: 24_000 }, { date: HISTORY[HISTORY.length - 1].date, close: 24_100 }],
+      initial: { range: '1M', indicators: [vs] },
+    });
+    const row = within(screen.getByRole('group', { name: 'vs Nifty' }));
+    expect(row.getByText(`Rebased to 100 at ${fullDate(second.date)}`)).toBeInTheDocument();
+  });
+
+  it('has nothing to say about a rebase until the index has loaded', () => {
+    const vs = config({ id: 'vs_nifty', kind: 'vs_nifty', params: [], pane: 'own' });
+    mount({ initial: { indicators: [vs] } });
+    expect(screen.queryByText(/Rebased to 100/)).toBeNull();
+  });
+});
+
+describe('the announcement', () => {
+  function moveTo(values: Record<string, Parameters<Fake['readouts'][number]>[0][string]>) {
+    (engine().moveCrosshair as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      fakes[0].crosshair.forEach((cb) =>
+        cb({ date: '2026-12-09', values: { open: 1, high: 2, low: 1, close: 1285.13, volume: 1, delivery_pct: null } }),
+      );
+      fakes[0].readouts.forEach((cb) => cb(values));
+    });
+  }
+
+  it('says the visible indicators\u2019 values after the date and close, with their short labels', async () => {
+    mount({ initial: { indicators: [config(), macd(), config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own', visible: false })] } });
+    moveTo({
+      sma: [{ key: 'ma1', title: 'MA50', type: 'line', value: 1_250.5 }],
+      macd: [
+        { key: 'dif', title: 'DIF', type: 'line', value: 0.52 },
+        { key: 'dea', title: 'DEA', type: 'line', value: null },
+        { key: 'macd', title: 'MACD', type: 'bar', value: 0.42 },
+      ],
+      rsi: [{ key: 'rsi1', title: 'RSI14', type: 'line', value: 61 }],
+    });
+    stage().focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    const said = screen.getByRole('status').textContent ?? '';
+    expect(said).toContain('Wed 9 Dec 2026, close \u20B91,285.13');
+    expect(said).toContain('SMA 50 1,250.50');
+    expect(said).toContain('MACD 12, 26, 9 DIF 0.52, DEA no value, MACD 0.42');
+    // A hidden indicator is not on screen, so it is not said.
+    expect(said).not.toContain('RSI');
+  });
+
+  it('says how many sessions an indicator is still waiting for, and a spike in the design\u2019s words', async () => {
+    mount({ bars: sessions('2026-10-01', 30), initial: { range: 'All', indicators: [config(), config({ id: 'delivery_spikes', kind: 'delivery_spikes', params: [], pane: 'price' })] } });
+    moveTo({
+      sma: [{ key: 'ma1', title: 'MA50', type: 'line', value: null }],
+      delivery_spikes: [
+        { key: 'spike', title: 'Spike', type: 'circle', value: 1280 },
+        { key: 'delivery', title: 'delivery', type: 'extra', value: 78.44 },
+        { key: 'average', title: 'average', type: 'extra', value: 41.2 },
+      ],
+    });
+    stage().focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    const said = screen.getByRole('status').textContent ?? '';
+    expect(said).toContain('SMA 50 needs 50 sessions');
+    expect(said).toContain('Delivery spikes: Delivery 78.4% vs 20-day average 41.2%');
+  });
+
+  it('says only the session when no indicator has anything to add, and does not announce a pointer move', () => {
+    mount({ initial: { indicators: [] } });
+    act(() => fakes[0].crosshair[0]({ date: '2026-12-09', values: { open: 1, high: 2, low: 1, close: 5, volume: 1, delivery_pct: null } }));
+    expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+});
+
+describe('pane heights and undo', () => {
+  const rsi = () => config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' });
+
+  it('gives the pane its starting height back when the first drag is undone', async () => {
+    mount({ initial: { indicators: [rsi()] } });
+    act(() => fakes[0].resize[0]({ rsi: 180 }));
+    expect(engine().setPaneHeight).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(engine().setPaneHeight).toHaveBeenLastCalledWith('rsi', null);
+    await userEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(engine().setPaneHeight).toHaveBeenLastCalledWith('rsi', 180);
+  });
+
+  it('makes two separate drags two steps', async () => {
+    mount({ initial: { indicators: [rsi()] } });
+    act(() => fakes[0].resize[0]({ rsi: 180 }));
+    act(() => fakes[0].resize[0]({ rsi: 120 }));
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(engine().setPaneHeight).toHaveBeenLastCalledWith('rsi', 180);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(engine().setPaneHeight).toHaveBeenLastCalledWith('rsi', null);
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('forgets a pane\u2019s height when its indicator is removed, and has it again when the removal is undone', async () => {
+    const onLayoutChange = vi.fn();
+    mount({ onLayoutChange, initial: { indicators: [rsi()], paneHeights: { rsi: 140 } } });
+    await userEvent.click(screen.getByRole('button', { name: 'Remove RSI 14' }));
+    expect(lastArg<ChartLayout>(onLayoutChange).paneHeights).toEqual({});
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(lastArg<ChartLayout>(onLayoutChange).paneHeights).toEqual({ rsi: 140 });
+    // The pane comes back with the height it had.
+    expect(engine().setPaneHeight).toHaveBeenLastCalledWith('rsi', 140);
+  });
+});
+
+describe('what a new indicator is given', () => {
+  async function add(search: string) {
+    await userEvent.click(screen.getByRole('button', { name: 'Indicators' }));
+    await userEvent.keyboard(`${search}{Enter}{Escape}`);
+    return lastArg<IndicatorConfig>(engine().addIndicator);
+  }
+
+  it('is the next palette colour, but none for an indicator that has no colour to choose', async () => {
+    mount({ initial: { indicators: [] } });
+    expect((await add('sma')).color).toBe(series[0]);
+    expect((await add('ema')).color).toBe(series[1]);
+    expect((await add('delivery spikes')).color).toBeNull();
+    expect((await add('news sentiment')).color).toBeNull();
+  });
+
+  it('is silver for the comparison with the index, until a colour is chosen', async () => {
+    mount({ initial: { indicators: [] } });
+    expect((await add('vs nifty')).color).toBeNull();
+    // It did not use up a palette colour: the next series still gets the first.
+    expect((await add('sma')).color).toBe(series[0]);
+  });
+});
+
+describe('focus', () => {
+  it('goes back to the chart when Escape closes a menu that / opened there', async () => {
+    mount();
+    stage().focus();
+    await userEvent.keyboard('/');
+    expect(screen.getByRole('combobox', { name: 'Search indicators' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(stage()).toHaveFocus();
+  });
+
+  it('goes back to the button when the menu was opened from it', async () => {
+    mount();
+    const button = screen.getByRole('button', { name: 'Indicators' });
+    await userEvent.click(button);
+    await userEvent.keyboard('{Escape}');
+    expect(button).toHaveFocus();
+  });
+
+  it('names the settings dialog for the indicator it is for', async () => {
+    mount({ initial: { indicators: [config()] } });
+    await userEvent.click(screen.getByRole('button', { name: 'Settings for SMA 50' }));
+    expect(screen.getByRole('dialog', { name: 'Settings for SMA 50' })).toBeInTheDocument();
+  });
+});
+
+describe('settings that depend on each other', () => {
+  async function openMacd() {
+    mount({ initial: { indicators: [macd()] } });
+    await userEvent.click(screen.getByRole('button', { name: 'Settings for MACD 12, 26, 9' }));
+    return screen.getByRole('group', { name: 'MACD 12, 26, 9 settings' });
+  }
+
+  it('names the rule when the fast average is not shorter than the slow one, and does not apply it', async () => {
+    const settings = await openMacd();
+    const fast = within(settings).getByLabelText('Fast');
+    await userEvent.clear(fast);
+    await userEvent.type(fast, '30');
+    expect(await within(settings).findByRole('alert')).toHaveTextContent('Fast must be less than Slow (26)');
+    expect(fast).toHaveAttribute('aria-invalid', 'true');
+    const applied = calls(engine().updateIndicator).map(([c]) => (c as IndicatorConfig).params);
+    expect(applied.every(([f, sl]) => f < sl)).toBe(true);
+    expect(applied).not.toContainEqual([30, 26, 9]);
+  });
+
+  it('applies the set again once it is in order', async () => {
+    const settings = await openMacd();
+    const slow = within(settings).getByLabelText('Slow');
+    await userEvent.clear(slow);
+    await userEvent.type(slow, '40');
+    expect(lastArg<IndicatorConfig>(engine().updateIndicator)).toMatchObject({ params: [12, 40, 9] });
+    expect(within(settings).queryByRole('alert')).toBeNull();
   });
 });

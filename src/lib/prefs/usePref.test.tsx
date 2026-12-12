@@ -110,6 +110,43 @@ describe('usePref', () => {
     expect(result.current[2]).toBe('ready');
   });
 
+  it('waits 1 s for a chart layout, which changes in bursts, and still 500 ms for the rest', async () => {
+    const server = createFakeStateServer();
+    server.seed('watchlist', watch('X'), 1);
+    server.seed('layouts', DEFAULTS.layouts, 1);
+    const { wrapper } = setup(server);
+    const list = renderHook(() => usePref('watchlist'), { wrapper });
+    const layouts = renderHook(() => usePref('layouts'), { wrapper });
+    await settle();
+
+    act(() => list.result.current[1](add('A')));
+    act(() => layouts.result.current[1]((prev) => ({ ...prev, perSymbol: { ...prev.perSymbol, TCS: DEFAULTS.layouts.default } })));
+    await settle(500);
+    expect(server.puts().map((r) => r.url)).toEqual([`${API}/api/me/state/watchlist`]);
+    await settle(499);
+    expect(server.puts()).toHaveLength(1);
+    await settle(1);
+    expect(server.puts()).toHaveLength(2);
+    expect(server.puts()[1].url).toBe(`${API}/api/me/state/layouts`);
+  });
+
+  it('sends a layout that is still waiting when the page is flushed, without waiting for the second', async () => {
+    const server = createFakeStateServer();
+    server.seed('layouts', DEFAULTS.layouts, 1);
+    const { wrapper } = setup(server);
+    const { result } = renderHook(() => ({ pref: usePref('layouts'), flush: usePrefsFlush() }), { wrapper });
+    await settle();
+
+    act(() => result.current.pref[1]((prev) => ({ ...prev, perSymbol: { ...prev.perSymbol, TCS: DEFAULTS.layouts.default } })));
+    await settle(600);
+    expect(server.puts()).toHaveLength(0);
+    await act(async () => {
+      await result.current.flush();
+    });
+    expect(server.puts()).toHaveLength(1);
+    expect(server.puts()[0].init.keepalive).toBe(true);
+  });
+
   it('re-applies the update after a 409', async () => {
     const server = createFakeStateServer();
     server.seed('watchlist', watch(), 1);

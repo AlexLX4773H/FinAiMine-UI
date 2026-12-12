@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import '../../../styles/tokens.css';
 import { chartColors } from '../theme';
-import { CATALOG, GROUPS, catalogEntry, indicatorTitle, lineColors, nextSeriesColor, paramError } from './catalog';
+import { CATALOG, GROUPS, catalogEntry, colorForNew, indicatorTitle, lineColors, nextSeriesColor, paramError, paramErrors } from './catalog';
 
 describe('catalog', () => {
   it('kinds are unique and every FinAiMine kind is custom', () => {
@@ -43,11 +43,46 @@ describe('catalog', () => {
     expect(at('nope')).toBeUndefined();
   });
 
-  it('says how many sessions an indicator needs', () => {
-    expect(catalogEntry('sma')?.warmup([50])).toBe(50);
-    expect(catalogEntry('rsi')?.warmup([14])).toBe(15);
-    expect(catalogEntry('macd')?.warmup([12, 26, 9])).toBe(34);
-    expect(catalogEntry('delivery_pct')?.warmup([])).toBe(20);
+  it('says how many sessions an indicator needs before every line of it has a value', () => {
+    const needs = (kind: string, params: number[]) => catalogEntry(kind)?.warmup(params);
+    expect(needs('sma', [50])).toBe(50);
+    expect(needs('ema', [20])).toBe(20); // the first value is the average of the first 20 closes
+    expect(needs('rsi', [14])).toBe(15); // 14 changes need 15 closes
+    expect(needs('macd', [12, 26, 9])).toBe(34); // the signal line averages 9 differences, the first at session 26
+    expect(needs('macd', [26, 12, 9])).toBe(34);
+    expect(needs('atr', [14])).toBe(14); // the first average is of the first 14 true ranges
+    expect(needs('trix', [12, 9])).toBe(42); // three smoothings of 12, then an average of 9
+    expect(needs('dmi', [14, 6])).toBe(32); // ADX at 27, then ADXR averages it over 6
+    expect(needs('dma', [10, 50, 10])).toBe(59);
+    expect(needs('mtm', [12, 6])).toBe(18);
+    expect(needs('psy', [12, 6])).toBe(17);
+    expect(needs('vr', [26, 6])).toBe(31);
+    expect(needs('emv', [14, 9])).toBe(15);
+    expect(needs('cr', [26, 10, 20, 40, 60])).toBe(85);
+    expect(needs('bollinger', [20, 2])).toBe(20);
+    expect(needs('cci', [20])).toBe(20);
+    expect(needs('wr', [6, 10, 14])).toBe(14);
+  });
+
+  it('lets the delivery figure show from the first session and makes only its 20-day average wait', () => {
+    const delivery = catalogEntry('delivery_pct');
+    expect(delivery?.warmup([])).toBe(1);
+    expect(delivery?.figureWarmup.average([])).toBe(20);
+    expect(delivery?.figureWarmup.delivery).toBeUndefined();
+  });
+
+  it('names the lines of a multi-line indicator in words the chart library does not use', () => {
+    expect(catalogEntry('bollinger')?.figureLabels).toEqual({ up: 'Upper', mid: 'Middle', dn: 'Lower' });
+  });
+
+  it('gives no colour to an indicator that has none to choose, and none to a comparison line until it is asked', () => {
+    const palette = ['steel', 'copper'];
+    const color = (kind: string) => colorForNew(catalogEntry(kind)!, [], palette);
+    expect(color('sma')).toBe('steel');
+    expect(color('delivery_spikes')).toBeNull();
+    expect(color('news_sentiment')).toBeNull();
+    expect(color('vs_nifty')).toBeNull();
+    expect(colorForNew(catalogEntry('sma')!, ['steel'], palette)).toBe('copper');
   });
 
   it('names an indicator with its parameters', () => {
@@ -87,10 +122,46 @@ describe('series palette', () => {
     }
   });
 
-  it('colours an indicator\'s lines: the chosen colour first, the palette after it', () => {
-    const [steel, copper, orchid] = colors.series;
+  it('colours an indicator\'s lines: the chosen colour first, the rest of the palette after it', () => {
+    const [steel, copper, orchid, ice] = colors.series;
     expect(lineColors(null, 3)).toEqual([steel, copper, orchid]);
-    expect(lineColors(orchid, 3)).toEqual([orchid, copper, orchid]);
+    expect(lineColors(orchid, 3)).toEqual([orchid, steel, copper]);
+    expect(lineColors(copper, 4)).toEqual([copper, steel, orchid, ice]);
+  });
+
+  it('never gives two lines of one indicator the same colour while the palette lasts', () => {
+    for (const chosen of [null, ...colors.series]) {
+      const four = lineColors(chosen, colors.series.length);
+      expect(new Set(four.map((c) => c.toLowerCase())).size).toBe(colors.series.length);
+    }
+  });
+
+  it('takes a colour outside the palette as it is, and starts the palette from its beginning after it', () => {
+    const [steel, copper, orchid] = colors.series;
+    expect(lineColors('custom', 3, colors.series)).toEqual(['custom', steel, copper]);
+    expect(lineColors(null, 1, [orchid])).toEqual([orchid]);
+  });
+});
+
+describe('paramErrors', () => {
+  const macd = catalogEntry('macd')!;
+
+  it('says nothing about a set of parameters that is in order', () => {
+    expect(paramErrors(macd, [12, 26, 9])).toEqual([null, null, null]);
+  });
+
+  it('names the rule when the fast average is not shorter than the slow one', () => {
+    expect(paramErrors(macd, [30, 26, 9])).toEqual(['Fast must be less than Slow (26)', null, null]);
+    expect(paramErrors(macd, [26, 26, 9])[0]).toBe('Fast must be less than Slow (26)');
+    expect(paramErrors(catalogEntry('ao')!, [34, 5])).toEqual(['Short must be less than Long (5)', null]);
+  });
+
+  it('puts a bound before a rule, and one parameter\u2019s error does not hide another\u2019s', () => {
+    expect(paramErrors(macd, [0, 26, 501])).toEqual(['Enter a whole number from 1 to 500', null, 'Enter a whole number from 1 to 500']);
+  });
+
+  it('has no rule for an indicator that has none', () => {
+    expect(paramErrors(catalogEntry('rsi')!, [14])).toEqual([null]);
   });
 });
 

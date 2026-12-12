@@ -4,20 +4,23 @@ import { type CSSProperties } from 'react';
 import { Tip } from '../../app/layout/Tip';
 import { Missing } from '../../components/Missing';
 import { SpikeMark } from '../../components/SpikeMark';
-import { num, shares, signed } from '../../lib/format';
+import { fullDate } from '../../lib/format';
 import type { IndicatorConfig } from '../../lib/prefs/schema';
 import { Explain } from '../glossary/Explain';
 import type { IndicatorReadouts, IndicatorValue } from './engine';
 import { IndicatorSettings } from './IndicatorSettings';
 import { catalogEntry, indicatorTitle, lineColors, type CatalogEntry } from './indicators/catalog';
+import { figureReadouts, spikeLine } from './indicators/readout';
 import styles from './Legend.module.css';
 import type { LayoutAction } from './layoutReducer';
 
 interface PaneLegendProps {
   indicators: IndicatorConfig[];
   readouts: IndicatorReadouts;
-  /** How many bars are on the chart: an indicator that needs more has no value yet. */
+  /** How many bars are on the chart, all of the history: an indicator that needs more has no value yet. */
   bars: number;
+  /** The date a rebased line (vs Nifty) starts from: the first bar of the chosen range that has both closes. */
+  rebasedAt: string | null;
   /** Where tooltips and settings are drawn: the workspace root, so they show in fullscreen. */
   container: HTMLElement | null;
   dispatch: (action: LayoutAction, mergeKey?: string) => void;
@@ -26,79 +29,64 @@ interface PaneLegendProps {
 }
 
 const NO_VALUE = 'Not available for this session';
-const KEY_OF_SPIKE = 'spike';
 
 function sameParams(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
-/** One figure for the legend, in the unit it is measured in. */
-function formatFigure(kind: string, key: string, value: number): string {
-  switch (kind) {
-    case 'volume':
-    case 'obv':
-      return shares(value);
-    case 'delivery_pct':
-      return `${num(value, 1)}%`;
-    case 'news_sentiment':
-      return key === 'count' ? `${num(value, 0)} ${value === 1 ? 'article' : 'articles'}` : signed(value, 2);
-    case 'vs_nifty':
-      return num(value, 1);
-    default:
-      return num(value, 2);
-  }
-}
-
-/** What a second figure on the same line is, so two numbers side by side are never a guess. */
-function figureLabel(kind: string, key: string): string | null {
-  if (key !== 'average') return null;
-  return kind === 'delivery_pct' ? '20-day avg' : 'avg';
-}
-
-/** The tooltip for a delivery spike, in the words the design gives. */
-export function spikeText(delivery: number, average: number | null): string {
-  return average === null ? `Delivery ${num(delivery, 1)}%` : `Delivery ${num(delivery, 1)}% vs 20-day average ${num(average, 1)}%`;
-}
-
-function Values({ config, spec, values, container }: { config: IndicatorConfig; spec: CatalogEntry; values: IndicatorValue[]; container: HTMLElement | null }) {
+function Values({
+  config,
+  spec,
+  values,
+  bars,
+  container,
+}: {
+  config: IndicatorConfig;
+  spec: CatalogEntry;
+  values: IndicatorValue[];
+  bars: number;
+  container: HTMLElement | null;
+}) {
   if (config.kind === 'delivery_spikes') {
-    const get = (key: string) => values.find((v) => v.key === key)?.value ?? null;
-    const delivery = get('delivery');
-    // A spike is on this session when it has a marker; the tooltip's figures are only there then.
-    if (get(KEY_OF_SPIKE) === null || delivery === null) return null;
+    const text = spikeLine(values);
+    if (text === null) return null;
     return (
       <span className={styles.spike}>
         <SpikeMark label={false} />
-        <span>{spikeText(delivery, get('average'))}</span>
+        <span>{text}</span>
       </span>
     );
   }
-  const lines = values.filter((v) => v.type === 'line');
+  const figures = figureReadouts(config, spec, values, bars);
+  const lines = figures.filter((f) => f.type === 'line');
   const colors = spec.source === 'builtin' ? lineColors(config.color, lines.length) : [];
   return (
     <>
-      {values
-        .filter((v) => v.type !== 'extra' || config.kind === 'news_sentiment')
-        .map((v) => {
-          const dot = v.type === 'line' ? colors[lines.indexOf(v)] : undefined;
-          const label = spec.source === 'custom' ? figureLabel(config.kind, v.key) : null;
-          return (
-            <span key={v.key} className={styles.value}>
-              {dot !== undefined && <span className={styles.dot} style={{ background: dot }} aria-hidden="true" />}
-              {label !== null && <span className={styles.figureLabel}>{label}</span>}
-              {v.value === null ? <Missing reason={NO_VALUE} focusable={false} container={container} /> : formatFigure(config.kind, v.key, v.value)}
-            </span>
-          );
-        })}
+      {figures.map((f) => {
+        const dot = f.type === 'line' ? colors[lines.indexOf(f)] : undefined;
+        return (
+          <span key={f.key} className={styles.value}>
+            {dot !== undefined && <span className={styles.dot} style={{ background: dot }} aria-hidden="true" />}
+            {f.label !== null && <span className={styles.figureLabel}>{f.label}</span>}
+            {f.needs !== null ? (
+              <span className={styles.warm}>needs {f.needs} sessions</span>
+            ) : f.text === null ? (
+              <Missing reason={NO_VALUE} focusable={false} container={container} />
+            ) : (
+              f.text
+            )}
+          </span>
+        );
+      })}
     </>
   );
 }
 
-interface RowProps extends Pick<PaneLegendProps, 'readouts' | 'bars' | 'container' | 'dispatch'> {
+interface RowProps extends Pick<PaneLegendProps, 'readouts' | 'bars' | 'rebasedAt' | 'container' | 'dispatch'> {
   config: IndicatorConfig;
 }
 
-function LegendRow({ config, readouts, bars, container, dispatch }: RowProps) {
+function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: RowProps) {
   const spec = catalogEntry(config.kind);
   if (!spec) return null;
   const title = indicatorTitle(spec.label, config.params);
@@ -115,9 +103,12 @@ function LegendRow({ config, readouts, bars, container, dispatch }: RowProps) {
         <span className={styles.warm}>needs {needs} sessions</span>
       ) : config.visible ? (
         <span className={styles.values}>
-          <Values config={config} spec={spec} values={values} container={container} />
+          <Values config={config} spec={spec} values={values} bars={bars} container={container} />
         </span>
       ) : null}
+      {config.kind === 'vs_nifty' && rebasedAt !== null && config.visible && !waiting && (
+        <span className={styles.warm}>Rebased to 100 at {fullDate(rebasedAt)}</span>
+      )}
       <span className={styles.actions}>
         <Tip label={config.visible ? `Hide ${title}` : `Show ${title}`} side="bottom" container={container}>
           <button
@@ -136,7 +127,14 @@ function LegendRow({ config, readouts, bars, container, dispatch }: RowProps) {
             </Popover.Trigger>
           </Tip>
           <Popover.Portal container={container}>
-            <Popover.Content className={styles.popover} side="bottom" align="start" sideOffset={6} collisionPadding={8}>
+            <Popover.Content
+              className={styles.popover}
+              side="bottom"
+              align="start"
+              sideOffset={6}
+              collisionPadding={8}
+              aria-label={`Settings for ${title}`}
+            >
               <IndicatorSettings config={config} spec={spec} dispatch={dispatch} />
             </Popover.Content>
           </Popover.Portal>

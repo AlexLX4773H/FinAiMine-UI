@@ -5,13 +5,16 @@ import type { IndexBar } from '../../data/contract';
 import { inr, num, sessionDate, shares, shortDate, weekdayDate } from '../../lib/format';
 import { isTypingTarget } from '../../lib/keys';
 import { DEFAULTS, type ChartLayout, type IndicatorConfig, type Interval, type RangeKey } from '../../lib/prefs/schema';
-import { aggregate, alignNifty, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
+import { aggregate, niftyAnchorDate, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
 import styles from './ChartWorkspace.module.css';
 import type { ChartEngine, CrosshairPoint, IndicatorReadouts, PaneBox, VisibleRange } from './engine';
 import { IndicatorMenu } from './IndicatorMenu';
+import { catalogEntry, colorForNew } from './indicators/catalog';
+import { announceIndicators } from './indicators/readout';
 import { createKlineEngine } from './kline';
 import { useUndoableLayout } from './layoutReducer';
 import { PaneLegend } from './Legend';
+import { seriesPalette } from './theme';
 import { Toolbar } from './Toolbar';
 
 const START_STEP = -Number.MAX_SAFE_INTEGER;
@@ -77,9 +80,11 @@ function lastPoint(bars: Bar[]): CrosshairPoint | null {
   };
 }
 
-function announcement(point: CrosshairPoint): string {
+/** What the keyboard's move says: the session and its close, then the indicators on view at that bar. */
+function announcement(point: CrosshairPoint, indicators: string): string {
   const close = point.values.close;
-  return close == null ? `${sessionDate(point.date)}, no close` : `${sessionDate(point.date)}, close ${inr(close)}`;
+  const session = close == null ? `${sessionDate(point.date)}, no close` : `${sessionDate(point.date)}, close ${inr(close)}`;
+  return indicators === '' ? session : `${session}. ${indicators}`;
 }
 
 const INTERVAL_WORD: Record<Interval, string> = { D: 'daily', W: 'weekly', M: 'monthly' };
@@ -115,6 +120,8 @@ export function ChartWorkspace({
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [announce, setAnnounce] = useState('');
+  // The bar the keyboard last moved to. What is said about it is made once its indicators' values have arrived too.
+  const [moved, setMoved] = useState<CrosshairPoint | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
 
   // The root is state as well as a ref: menus and tooltips are drawn inside it, which a fullscreen root needs.
@@ -126,6 +133,8 @@ export function ChartWorkspace({
   }, []);
   const chartRef = useRef<HTMLDivElement>(null);
   const keyboardMove = useRef(false);
+  // Where focus was when `/` opened the indicator menu, so closing it puts focus back there and not on the button.
+  const menuReturnFocus = useRef<HTMLElement | null>(null);
   const visibleRangeRef = useRef(onVisibleRange);
   visibleRangeRef.current = onVisibleRange;
   // The pane heights the chart has been given or has reported, so none is sent back to where it came from.
@@ -137,8 +146,16 @@ export function ChartWorkspace({
 
   // A range the history cannot cover shows the longest one it can.
   const range: RangeKey = rangeAvailable(bars, wantedRange) ? wantedRange : 'All';
-  const aligned = useMemo(() => alignNifty(bars, nifty), [bars, nifty]);
-  const shown = useMemo(() => sliceRange(aggregate(aligned, interval), range), [aligned, interval, range]);
+  // The chart is given all of the history, so every indicator has its warm-up; the range only sets which part is in view.
+  const all = useMemo(() => aggregate(bars, interval), [bars, interval]);
+  const shown = useMemo(() => sliceRange(all, range), [all, range]);
+  const windowFrom = shown[0]?.date ?? null;
+  // The index's closes by date. They go to the indicators that read them, never into the bars, so their arrival leaves the view alone.
+  const niftyCloses = useMemo(
+    () => new Map((nifty ?? []).flatMap((b) => (b.close === null ? [] : [[b.date, b.close] as [string, number]]))),
+    [nifty],
+  );
+  const rebasedAt = useMemo(() => niftyAnchorDate(shown, niftyCloses), [shown, niftyCloses]);
 
   // One engine per mount: made here, destroyed in the cleanup. StrictMode runs this twice and the first is torn down.
   useEffect(() => {
@@ -149,15 +166,16 @@ export function ChartWorkspace({
     watcher.observe(element);
     const stopCrosshair = made.onCrosshair((p) => {
       setPoint(p);
-      if (keyboardMove.current && p) setAnnounce(announcement(p));
+      if (keyboardMove.current && p) setMoved(p);
     });
     const stopRange = made.onVisibleRange((r) => visibleRangeRef.current?.(r));
     const stopReadouts = made.onIndicators(setReadouts);
     const stopPanes = made.onPanes(setPanes);
-    // A pane the user dragged is the height to keep. It is noted as applied, so it is not sent back to the chart.
-    const stopResize = made.onPaneResize((id, height) => {
-      appliedHeights.current.set(id, height);
-      dispatch({ type: 'setPaneHeight', pane: id, height }, `pane:${id}`);
+    // A pane the user dragged is the height to keep, once they let go: one drag is one step. It is noted as applied, so
+    // it is not sent back to the chart.
+    const stopResize = made.onPaneResize((heights) => {
+      Object.entries(heights).forEach(([id, height]) => appliedHeights.current.set(id, height));
+      dispatch({ type: 'setPaneHeights', heights });
     });
     setEngine(made);
     return () => {
@@ -174,16 +192,21 @@ export function ChartWorkspace({
 
   useEffect(() => engine?.setType(type), [engine, type]);
 
+  // The range is a window onto the bars, so choosing one moves the view and never sends bars. It comes before the bars:
+  // new ones fit the view to the window that is set.
+  useEffect(() => engine?.setRange(windowFrom), [engine, windowFrom]);
+  useEffect(() => engine?.setNifty(niftyCloses), [engine, niftyCloses]);
+
   // New bars re-fit the view, which would throw away the user's zoom, so only bars that really changed are sent: a
-  // refetch with the same figures, or an indicator change, leaves the chart as it is.
+  // refetch with the same figures, a range, or an indicator change leaves the chart as it is.
   const sentBars = useRef<{ engine: ChartEngine; bars: Bar[] } | null>(null);
   useEffect(() => {
     if (!engine) return;
     const sent = sentBars.current;
-    if (sent && sent.engine === engine && sameBars(sent.bars, shown)) return;
-    sentBars.current = { engine, bars: shown };
-    engine.setBars(shown);
-  }, [engine, shown]);
+    if (sent && sent.engine === engine && sameBars(sent.bars, all)) return;
+    sentBars.current = { engine, bars: all };
+    engine.setBars(all);
+  }, [engine, all]);
 
   // The chart follows the layout: what was added is created, what changed is updated, what is gone is removed.
   const syncedIndicators = useRef<{ engine: ChartEngine; byId: Map<string, IndicatorConfig> } | null>(null);
@@ -206,16 +229,25 @@ export function ChartWorkspace({
     });
   }, [engine, indicators]);
 
-  // A saved pane height is applied when its pane exists, and again when an undo changes it.
+  // A saved pane height is applied when its pane exists, and again when an undo changes it. A pane with no height saved
+  // (the first drag undone) goes back to the height it starts with.
   useEffect(() => {
     if (!engine) return;
     indicators.forEach(({ id }) => {
       const height = layout.paneHeights[id];
-      if (height === undefined || appliedHeights.current.get(id) === height) return;
-      appliedHeights.current.set(id, height);
-      engine.setPaneHeight(id, height);
+      if (appliedHeights.current.get(id) === height) return;
+      if (height === undefined) appliedHeights.current.delete(id);
+      else appliedHeights.current.set(id, height);
+      engine.setPaneHeight(id, height ?? null);
     });
   }, [engine, indicators, layout.paneHeights]);
+
+  // What the keyboard's move says is made when its bar's indicator values are in: the same render has both.
+  const spoken = useRef({ indicators, readouts, bars: all.length });
+  spoken.current = { indicators, readouts, bars: all.length };
+  useEffect(() => {
+    if (moved) setAnnounce(announcement(moved, announceIndicators(spoken.current.indicators, spoken.current.readouts, spoken.current.bars)));
+  }, [moved]);
 
   // Each change the user makes goes on to be saved. The layout it started from is not a change.
   const savedLayout = useRef(layout);
@@ -301,6 +333,7 @@ export function ChartWorkspace({
       redo();
     } else if (!mod && event.key === '/') {
       event.preventDefault();
+      menuReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setMenuOpen(true);
       setSearchFocus((n) => n + 1);
     }
@@ -309,6 +342,12 @@ export function ChartWorkspace({
   const pricePane = indicators.filter((i) => i.pane === 'price');
   const ownPanes = indicators.filter((i) => i.pane === 'own');
   const topOf = (id: string) => panes.find((p) => p.id === id)?.top ?? 0;
+  const addIndicator = (kind: string) => {
+    const spec = catalogEntry(kind);
+    if (!spec) return;
+    const used = indicators.flatMap((i) => (i.color === null ? [] : [i.color]));
+    dispatch({ type: 'addIndicator', kind, color: colorForNew(spec, used, seriesPalette()) });
+  };
 
   return (
     <div className={styles.root} ref={setRootElement} onKeyDown={onRootKeyDown}>
@@ -330,9 +369,14 @@ export function ChartWorkspace({
         indicators={
           <IndicatorMenu
             indicators={indicators}
-            onAdd={(kind) => dispatch({ type: 'addIndicator', kind })}
+            onAdd={addIndicator}
             open={menuOpen}
-            onOpenChange={setMenuOpen}
+            onOpenChange={(open) => {
+              // Opened from its button, closing returns to the button.
+              if (open && !menuOpen) menuReturnFocus.current = null;
+              setMenuOpen(open);
+            }}
+            returnFocus={menuReturnFocus}
             focusSignal={searchFocus}
             container={root}
           />
@@ -352,9 +396,9 @@ export function ChartWorkspace({
         <div className={styles.plot}>
           <div className={styles.canvas} ref={chartRef} />
           <div className={styles.legends}>
-            <PaneLegend indicators={pricePane} top={topOf('price')} readouts={readouts} bars={shown.length} container={root} dispatch={dispatch} />
+            <PaneLegend indicators={pricePane} top={topOf('price')} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
             {ownPanes.map((cfg) => (
-              <PaneLegend key={cfg.id} indicators={[cfg]} top={topOf(cfg.id)} readouts={readouts} bars={shown.length} container={root} dispatch={dispatch} />
+              <PaneLegend key={cfg.id} indicators={[cfg]} top={topOf(cfg.id)} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
             ))}
           </div>
         </div>

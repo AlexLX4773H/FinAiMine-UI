@@ -211,6 +211,13 @@ export function shortDate(input: string | null | undefined): string {
   return `${c.day} ${MONTHS[c.month - 1]}`;
 }
 
+/** `9 Dec 2026`: a date with its year and no weekday. */
+export function fullDate(input: string | null | undefined): string {
+  const c = toCalendarDate(input);
+  if (!c) return MISSING;
+  return `${c.day} ${MONTHS[c.month - 1]} ${c.year}`;
+}
+
 /** `Wed 9 Dec`: a session date without the year, for the top bar. */
 export function weekdayDate(input: string | null | undefined): string {
   const c = toCalendarDate(input);

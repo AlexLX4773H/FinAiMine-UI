@@ -24,7 +24,7 @@ interface PrefsProviderProps {
  * Picks the store for the signed-in user. Until `useMe` answers, every `usePref` reports "loading" with defaults.
  * In server mode the user's local state moves to the server first (once per sign-in), then reads begin.
  *
- * Leaving the page: changes still waiting for their 500 ms pause are sent when the page is hidden or closing
+ * Leaving the page: changes still waiting for their pause (500 ms, or 1 s for `layouts`) are sent when the page is hidden or closing
  * (`visibilitychange`, `pagehide`; those puts use `keepalive`). A deliberate exit such as sign-out should
  * `await usePrefsFlush()()` first.
  *
