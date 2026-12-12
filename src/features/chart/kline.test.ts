@@ -1068,6 +1068,24 @@ describe('createKlineEngine compare', () => {
     expect(readout.series.nifty50.pct).toBeCloseTo(((1200 - 1120) / 1120) * 100, 10);
   });
 
+  it('with no crosshair reads the last bar of the range, as the price legend does, and still after a pan', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    const heard: CompareReadout[] = [];
+    engine.onCompare((r) => heard.push(r));
+    // Panned back: the screen ends at bar 19 and starts at bar 6, but the last bar of the range is bar 29.
+    library.visible = { from: 5, to: 20 };
+    library.edge = 6;
+    library.actions.get('onVisibleRangeChange')?.({ from: 5, to: 20 });
+    const readout = heard[heard.length - 1];
+    expect(readout.date).toBe(day(29));
+    expect(readout.base).toBe(day(6));
+    // Bar 29 against the base bar on screen.
+    expect(readout.main).toBeCloseTo(((129 - 106) / 106) * 100, 10);
+    expect(readout.series.nifty50.pct).toBeCloseTo(((1580 - 1120) / 1120) * 100, 10);
+  });
+
   it('says nothing again for a pan that leaves the figures as they were', () => {
     const engine = createKlineEngine(document.createElement('div'));
     engine.setBars(stock(30));
@@ -1088,7 +1106,6 @@ describe('createKlineEngine compare', () => {
 
     const drawn = () => {
       const points: Array<{ i: number; y: number; move: boolean }> = [];
-      let move = false;
       const ctx = {
         save: vi.fn(),
         restore: vi.fn(),
@@ -1096,7 +1113,7 @@ describe('createKlineEngine compare', () => {
         stroke: () => undefined,
         setLineDash: vi.fn(),
         moveTo: (x: number, y: number) => points.push({ i: x / 10, y, move: true }),
-        lineTo: (x: number, y: number) => points.push({ i: x / 10, y, move: move && false }),
+        lineTo: (x: number, y: number) => points.push({ i: x / 10, y, move: false }),
       };
       // The y axis here is the price itself, so what is drawn at a bar is the price the axis puts that bar at.
       expect(

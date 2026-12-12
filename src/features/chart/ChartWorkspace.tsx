@@ -145,7 +145,10 @@ export function ChartWorkspace({
   const [point, setPoint] = useState<CrosshairPoint | null>(null);
   const [readouts, setReadouts] = useState<IndicatorReadouts>({});
   const [panes, setPanes] = useState<PaneBox[]>([]);
-  const [compareReadout, setCompareReadout] = useState<CompareReadout | null>(null);
+  // What the engine last read for the compared series, with the series it read them for: the legend trusts figures only
+  // for the series now on the chart, so it never shows what was true before a series' closes arrived.
+  const [compareState, setCompareState] = useState<{ readout: CompareReadout; series: CompareSeries[] } | null>(null);
+  const sentSeries = useRef<CompareSeries[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [announce, setAnnounce] = useState('');
@@ -213,7 +216,7 @@ export function ChartWorkspace({
     const stopRange = made.onVisibleRange((r) => visibleRangeRef.current?.(r));
     const stopReadouts = made.onIndicators(setReadouts);
     const stopPanes = made.onPanes(setPanes);
-    const stopCompare = made.onCompare(setCompareReadout);
+    const stopCompare = made.onCompare((readout) => setCompareState({ readout, series: sentSeries.current }));
     // A pane the user dragged is the height to keep, once they let go: one drag is one step. It is noted as applied, so
     // it is not sent back to the chart.
     const stopResize = made.onPaneResize((heights) => {
@@ -316,11 +319,14 @@ export function ChartWorkspace({
   const fundNames = useFundNames(compareIds.some((id) => compareTarget(id).kind === 'fund'));
   // A series keeps its colour while it stays on the chart, so taking one off never repaints the rest.
   const colorsRef = useRef(new Map<string, string>());
+  // The colours on the price pane are shared: a compare line avoids an indicator's colour, and a new indicator a line's.
+  const priceColors = indicators.flatMap((i) => (i.pane === 'price' && i.color !== null ? [i.color] : []));
+  const priceColorsKey = priceColors.join('|');
   const compareColors = useMemo(() => {
-    const next = assignColors(compareIds, colorsRef.current, palette, silver);
+    const next = assignColors(compareIds, colorsRef.current, palette, silver, priceColorsKey === '' ? [] : priceColorsKey.split('|'));
     colorsRef.current = next;
     return next;
-  }, [compareIds, palette, silver]);
+  }, [compareIds, palette, silver, priceColorsKey]);
   const compareSeries = useMemo(
     () =>
       compareIds.map((id): CompareSeries => {
@@ -337,10 +343,16 @@ export function ChartWorkspace({
     [compareIds, compareColors, loads, fundNames, silver],
   );
   useEffect(() => {
+    sentSeries.current = compareSeries;
     engine?.setCompare(compareSeries);
-    if (compareSeries.length === 0) setCompareReadout(null);
+    if (compareSeries.length === 0) setCompareState(null);
   }, [engine, compareSeries]);
-  const compareView = useMemo(() => compareRows(symbol, compareSeries, loads, compareReadout), [symbol, compareSeries, loads, compareReadout]);
+  const compareReadout = compareState?.readout ?? null;
+  const compareFresh = compareState?.series === compareSeries;
+  const compareView = useMemo(
+    () => compareRows(symbol, compareSeries, loads, compareReadout, compareFresh),
+    [symbol, compareSeries, loads, compareReadout, compareFresh],
+  );
   const chips = useMemo(
     () => compareSeries.map(({ id, label, color, dashed }): CompareChip => ({ id, label, color, dashed })),
     [compareSeries],
@@ -525,7 +537,7 @@ export function ChartWorkspace({
   const addIndicator = (kind: string) => {
     const spec = catalogEntry(kind);
     if (!spec) return;
-    const used = indicators.flatMap((i) => (i.color === null ? [] : [i.color]));
+    const used = [...indicators.flatMap((i) => (i.color === null ? [] : [i.color])), ...compareColors.values()];
     dispatch({ type: 'addIndicator', kind, color: colorForNew(spec, used, seriesPalette()) });
   };
 
@@ -576,7 +588,7 @@ export function ChartWorkspace({
         onBlur={onBlur}
       >
         <Legend symbol={symbol} interval={interval} point={point ?? lastPoint(shown)} />
-        {compareSeries.length > 0 && <CompareLegend rows={compareView} base={compareReadout?.base ?? null} container={root} />}
+        {compareSeries.length > 0 && <CompareLegend rows={compareView} base={compareReadout?.base ?? null} date={compareReadout?.date ?? null} container={root} />}
         <div className={styles.body}>
           {toolsShown && (
             <DrawingBar

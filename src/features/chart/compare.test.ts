@@ -147,6 +147,14 @@ describe('assignColors', () => {
     expect([...colors.values()]).toEqual(PALETTE);
   });
 
+  it('keeps clear of the colours already on the price pane', () => {
+    const colors = assignColors(['A', 'B'], new Map(), PALETTE, SILVER, [PALETTE[0], PALETTE[1]]);
+    expect([...colors.values()]).toEqual([PALETTE[2], PALETTE[3]]);
+    // Once every colour is taken it starts again at the least used, as the palette does.
+    const crowded = assignColors(['A'], new Map(), PALETTE, SILVER, PALETTE);
+    expect(PALETTE).toContain(crowded.get('A'));
+  });
+
   it('keeps the colour of a series that stays when another is taken off', () => {
     const first = assignColors(['A', 'B', 'C'], new Map(), PALETTE, SILVER);
     const second = assignColors(['A', 'C'], first, PALETTE, SILVER);

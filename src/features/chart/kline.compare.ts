@@ -19,6 +19,7 @@ import {
 import { pct } from '../../lib/format';
 import type { CompareReadout, CompareSeries } from './engine';
 import { alignToBars, firstVisibleIndex, pctChange, referenceIndex } from './compare';
+import { toIso } from './kline.dates';
 
 export const COMPARE_INDICATOR = 'FINAI_COMPARE';
 export const COMPARE_ID = 'finai_compare';
@@ -192,13 +193,11 @@ export interface Compare {
   set(series: readonly CompareSeries[], rows: readonly CompareRow[]): void;
   /** The same series matched to new rows (the bar size or the bars changed). */
   refresh(rows: readonly CompareRow[]): void;
-  /** The series' % at a bar (the last on screen when `null`), or `null` when none is compared or nothing is on screen. */
+  /** The series' % at a bar (the last bar of the range when `null`, as the price legend reads), or `null` when none is compared or nothing is on screen. */
   readout(index: number | null): CompareReadout | null;
   /** Whether any series is compared. */
   active(): boolean;
 }
-
-const toIso = (timestamp: number): string => new Date(timestamp).toISOString().slice(0, 10);
 
 /** The compare state of one chart: what is compared, matched to the bars, and what the legend reads. */
 export function createCompare(chart: Chart): Compare {
@@ -261,7 +260,8 @@ export function createCompare(chart: Chart): Compare {
       if (series.length === 0 || rows.length === 0) return null;
       const frame = compareFrame(chart);
       if (!frame) return null;
-      const at = Math.min(Math.max(index ?? frame.to - 1, 0), rows.length - 1);
+      // No crosshair: the last bar of the range, the one the price legend shows, read against the base on screen.
+      const at = Math.min(Math.max(index ?? rows.length - 1, 0), rows.length - 1);
       const row = rows[at];
       const result: CompareReadout['series'] = {};
       series.forEach((s) => {

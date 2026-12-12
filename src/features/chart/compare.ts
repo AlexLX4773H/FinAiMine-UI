@@ -122,16 +122,18 @@ export function alignToBars(dates: readonly string[], points: readonly ClosePoin
 
 /**
  * Each id's colour. The Nifty is always silver. Another series keeps the colour it had (`previous`) while it stays on the
- * chart, so taking one off never repaints the rest; a new one takes the next free colour of the series palette.
+ * chart, so taking one off never repaints the rest; a new one takes the next free colour of the series palette, one that
+ * is not in `taken` (the colours of the indicators on the price pane, which share the plot with the lines) while there is one.
  */
 export function assignColors(
   ids: readonly string[],
   previous: ReadonlyMap<string, string>,
   palette: readonly string[],
   silver: string,
+  taken: readonly string[] = [],
 ): Map<string, string> {
   const colors = new Map<string, string>();
-  const used: string[] = [];
+  const used: string[] = [...taken];
   ids.forEach((id) => {
     const kept = previous.get(id);
     if (id === NIFTY_ID) colors.set(id, silver);

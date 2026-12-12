@@ -78,6 +78,7 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
   const [said, setSaid] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
+  const fullId = `${listId}-full`;
   const optionId = (id: string) => `${listId}-${id}`;
   const ids = chips.map((c) => c.id);
   const idsKey = ids.join('|');
@@ -93,21 +94,27 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
   const failed = text !== '' && settled && found.isError;
 
   const options = useMemo(() => {
-    if (text === '' || !settled || !found.data) return [];
+    // Nothing is offered while four are on the chart, so there is nothing to highlight or to point a screen reader at.
+    if (full || text === '' || !settled || !found.data) return [];
     const own = symbol.toUpperCase();
     return found.data.results
       .map((result) => optionOf(instrumentFromResult(result)))
       .filter((option) => option.id !== own && !ids.includes(option.id));
     // `ids` is rebuilt every render from `chips`: its content is what matters.
-  }, [text, settled, found.data, symbol, idsKey]);
+  }, [full, text, settled, found.data, symbol, idsKey]);
   const groups = ORDER.map((kind) => ({ kind, options: options.filter((o) => o.kind === kind) })).filter((g) => g.options.length > 0);
   const flat = groups.flatMap((g) => g.options);
   const current = flat[Math.min(active, flat.length - 1)];
+  const resultsKey = flat.map((o) => o.id).join('|');
   const noMatch = text !== '' && settled && !searching && !failed && found.data !== undefined && flat.length === 0;
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+  // Results that arrive (or change) after a key was pressed start from the top.
+  useEffect(() => {
+    setActive(0);
+  }, [resultsKey]);
   useEffect(() => {
     if (current) document.getElementById(optionId(current.id))?.scrollIntoView?.({ block: 'nearest' });
   }, [current?.id]);
@@ -118,7 +125,7 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
       return;
     }
     onChange([...ids, id]);
-    setSaid(`Added ${label}`);
+    setSaid(ids.length + 1 >= MAX_COMPARE ? `Added ${label}. ${MAX_COMPARE} of ${MAX_COMPARE}. Remove one to add another.` : `Added ${label}`);
     setQuery('');
     setActive(0);
     inputRef.current?.focus();
@@ -134,7 +141,7 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
-        setActive((i) => Math.min(i + 1, flat.length - 1));
+        setActive((i) => Math.max(Math.min(i + 1, flat.length - 1), 0));
         break;
       case 'ArrowUp':
         event.preventDefault();
@@ -149,7 +156,7 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
       case 'End':
         if (event.ctrlKey) {
           event.preventDefault();
-          setActive(flat.length - 1);
+          setActive(Math.max(flat.length - 1, 0));
         }
         break;
       case 'Enter':
@@ -215,10 +222,11 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
             className={`${search.input} ${styles.input}`}
             type="search"
             role="combobox"
-            aria-expanded="true"
+            aria-expanded={flat.length > 0}
             aria-controls={listId}
             aria-activedescendant={current ? optionId(current.id) : undefined}
             aria-disabled={full ? true : undefined}
+            aria-describedby={full ? fullId : undefined}
             // Nothing can be added, so nothing is typed; it stays focusable so the reason is reachable.
             readOnly={full}
             aria-label="Search stocks and funds to compare"
@@ -234,7 +242,11 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
           />
         </Tip>
       </div>
-      {full && <p className={styles.full}>{FULL_REASON}</p>}
+      {full && (
+        <p id={fullId} className={styles.full}>
+          {FULL_REASON}
+        </p>
+      )}
       <div id={listId} role="listbox" aria-label="Results" className={search.list}>
         {!full &&
           groups.map(({ kind, options: group }) => (

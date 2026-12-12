@@ -1,6 +1,6 @@
 import { Missing } from '../../components/Missing';
 import type { CompareReadout } from './engine';
-import { fullDate, pct } from '../../lib/format';
+import { fullDate, pct, shortDate } from '../../lib/format';
 import styles from './CompareLegend.module.css';
 import type { CompareLoad } from './useCompareData';
 
@@ -38,6 +38,11 @@ export function compareRows(
   series: readonly SeriesView[],
   loads: Readonly<Record<string, CompareLoad | undefined>>,
   readout: CompareReadout | null,
+  /**
+   * Whether `readout` was read for these very series. A series' figures from before its closes arrived say it has no data,
+   * so until the engine has read the series now on the chart they are shown as loading.
+   */
+  fresh = true,
 ): CompareRowView[] {
   const stock: CompareRowView = {
     id: '',
@@ -48,7 +53,7 @@ export function compareRows(
   };
   const others = series.map((s): CompareRowView => {
     const load = loads[s.id];
-    const read = readout?.series[s.id];
+    const read = fresh ? readout?.series[s.id] : undefined;
     const state: CompareRowView['state'] =
       load?.status === 'error'
         ? { kind: 'failed' }
@@ -117,14 +122,21 @@ interface CompareLegendProps {
   rows: CompareRowView[];
   /** The bar the % are measured from, or `null` before the chart has one. */
   base: string | null;
+  /** The bar the figures are read at. */
+  date: string | null;
   container: HTMLElement | null;
 }
 
 /** Each compared series' % change at the crosshair, from the one bar the axis starts at. Named, so no line is told apart by colour alone. */
-export function CompareLegend({ rows, base, container }: CompareLegendProps) {
+export function CompareLegend({ rows, base, date, container }: CompareLegendProps) {
   return (
     <div className={styles.legend} role="group" aria-label="Percent change of the compared series" data-testid="compare-legend">
-      {base !== null && <span className={styles.basis}>% change from {fullDate(base)}</span>}
+      {base !== null && (
+        <span className={styles.basis}>
+          % change from {fullDate(base)}
+          {date !== null && ` to ${shortDate(date)}`}
+        </span>
+      )}
       {rows.map((row) => (
         <span key={row.id} className={styles.item} role="group" aria-label={rowText(row)}>
           {row.color !== null && <Swatch color={row.color} dashed={row.dashed} />}

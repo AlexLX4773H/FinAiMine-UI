@@ -56,7 +56,7 @@ export interface CompareSeries {
 export interface CompareReadout {
   /** `yyyy-mm-dd` of the first bar on screen: the 0% the axis and every line are measured from. */
   base: string;
-  /** The bar these figures are read at: the one under the crosshair, or the last on screen when there is none. */
+  /** The bar these figures are read at: the one under the crosshair, or the last bar of the range when there is none (the bar the price legend shows). */
   date: string;
   /** The stock itself. `null` where it has no close that session. */
   main: number | null;

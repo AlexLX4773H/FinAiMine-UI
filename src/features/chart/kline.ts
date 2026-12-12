@@ -16,6 +16,7 @@ import type {
 import { catalogEntry, lineColors } from './indicators/catalog';
 import { registerFinAiMineIndicators, type FinaiFields, type FinaiStyle } from './indicators/finaimine';
 import { createCompare, registerCompare } from './kline.compare';
+import { toIso, toTimestamp } from './kline.dates';
 import { createDrawings } from './kline.drawings';
 import { registerDrawingOverlays } from './overlays';
 import { candleColors, chartColors, chartStyles, hiddenCandle, withAlpha, BAR_ALPHA, type ChartColors } from './theme';
@@ -52,19 +53,6 @@ const PERIODS: Readonly<Record<Interval, Period>> = {
   W: { type: 'week', span: 1 },
   M: { type: 'month', span: 1 },
 };
-
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** `yyyy-mm-dd` to a UTC midnight: the chart runs in UTC, so a date can never slide to its neighbour. */
-function toTimestamp(date: string): number {
-  const m = ISO_DATE.exec(date);
-  if (!m) throw new Error(`Not a yyyy-mm-dd date: ${date}`);
-  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-}
-
-function toIso(timestamp: number): string {
-  return new Date(timestamp).toISOString().slice(0, 10);
-}
 
 const GROUPED = /^([−-]?)(\d+)(\.\d+)?(.*)$/;
 const indian = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });

@@ -184,6 +184,17 @@ describe('the Compare popover', () => {
     await waitFor(() => expect(lastSeries().map((s) => s.id)).toEqual(['INFY']));
   });
 
+  it('highlights the first result when it arrives after an arrow key was pressed on the empty list', async () => {
+    await mount();
+    const dialog = await openCompare();
+    await userEvent.keyboard('t{ArrowDown}{ArrowDown}{Control>}{End}{/Control}');
+    const options = await within(dialog).findAllByRole('option');
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).getByRole('combobox')).toHaveAttribute('aria-activedescendant', options[0].id);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(lastSeries().map((s) => s.id)).toEqual(['nifty50']));
+  });
+
   it('puts the popover inside the workspace, so it shows in fullscreen', async () => {
     await mount();
     const dialog = await openCompare();
@@ -258,6 +269,26 @@ describe('the Compare popover', () => {
   });
 });
 
+describe('colours shared with the price pane', () => {
+  const sma = (color: string) => ({ id: 'sma', kind: 'sma', params: [50], color, width: 1 as const, visible: true, pane: 'price' as const });
+
+  it('gives a compare series a colour no price-pane indicator has', async () => {
+    await mount({ initial: { ...layoutWith(['TCS', 'INFY']), indicators: [sma(palette[0])] } });
+    await waitFor(() => expect(lastSeries()).toHaveLength(2));
+    expect(lastSeries().map((s) => s.color)).toEqual([palette[1], palette[2]]);
+  });
+
+  it('gives a new indicator a colour no compare series has', async () => {
+    await mount({ initial: layoutWith(['TCS']) });
+    await waitFor(() => expect(lastSeries()).toHaveLength(1));
+    expect(lastSeries()[0].color).toBe(palette[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Indicators' }));
+    await userEvent.keyboard('sma{Enter}');
+    const added = (engine().addIndicator as ReturnType<typeof vi.fn>).mock.calls.map(([c]) => c as { kind: string; color: string | null });
+    expect(added[added.length - 1]).toMatchObject({ kind: 'sma', color: palette[1] });
+  });
+});
+
 describe('the fifth compare series', () => {
   const FOUR = ['nifty50', 'TCS', 'INFY', 'fund:120503'];
 
@@ -277,6 +308,30 @@ describe('the fifth compare series', () => {
     expect(lastSeries()).toHaveLength(4);
     expect(onLayoutChange).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('status')).toHaveTextContent(FULL_REASON);
+  });
+
+  it('lets a screen reader reach the reason on the search box, and says so when the count reaches four', async () => {
+    await mount({ initial: layoutWith(['nifty50', 'TCS', 'INFY']) });
+    await waitFor(() => expect(lastSeries()).toHaveLength(3));
+    const dialog = await openCompare();
+    const search = within(dialog).getByRole('combobox');
+    await userEvent.keyboard('a');
+    await userEvent.click(await within(dialog).findByRole('option', { name: /Aditya Birla/ }));
+    await waitFor(() => expect(lastSeries()).toHaveLength(4));
+    expect(within(dialog).getByRole('status')).toHaveTextContent(/^Added .*\. 4 of 4\. Remove one to add another\.$/);
+    // The tooltip's own id may be in the list too: the reason paragraph is one of them.
+    const described = (search.getAttribute('aria-describedby') ?? '').split(/\s+/).map((id) => document.getElementById(id));
+    expect(described.some((el) => el?.tagName === 'P' && el.textContent === FULL_REASON)).toBe(true);
+  });
+
+  it('says the list is open only while results are showing', async () => {
+    await mount();
+    const dialog = await openCompare();
+    const search = within(dialog).getByRole('combobox');
+    expect(search).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.keyboard('t');
+    await within(dialog).findAllByRole('option');
+    expect(search).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('shows the one-click chip off when four are on and the Nifty is not one of them', async () => {
@@ -370,6 +425,28 @@ describe('the compare legend', () => {
     stage().focus();
     await userEvent.keyboard('{ArrowRight}');
     expect(within(stage()).getByRole('status')).toHaveTextContent(`RELIANCE +3.20%, Nifty 50 ${MINUS}1.10%`);
+  });
+
+  it('names the bar its figures are read at, next to the base', async () => {
+    await mount({ initial: layoutWith(['nifty50']) });
+    await waitFor(() => expect(lastSeries()[0].points.length).toBeGreaterThan(0));
+    await emit(readout({ date: '2025-09-18' }));
+    expect(screen.getByTestId('compare-legend')).toHaveTextContent('% change from 2 Jun 2025 to 18 Sep');
+  });
+
+  it('shows Loading until the engine has read the new series, not a stale "no data" from before its closes arrived', async () => {
+    let release!: (h: StockHistory) => void;
+    source.stockHistory.mockImplementation(() => new Promise<StockHistory>((resolve) => (release = resolve)));
+    await mount({ initial: layoutWith(['TCS']) });
+    // What the engine said while the series had no closes.
+    await emit(readout({ series: { TCS: { pct: null, inRange: false } } }));
+    await act(async () => release(stockHistory('TCS')));
+    await waitFor(() => expect(lastSeries()[0].points.length).toBe(HISTORY.length));
+    // The closes are in, and the engine has not yet read them.
+    expect(screen.getByTestId('compare-legend')).not.toHaveTextContent('No data in this range');
+    expect(screen.getByTestId('compare-legend')).toHaveTextContent('Loading');
+    await emit(readout({ series: { TCS: { pct: 4.5, inRange: true } } }));
+    expect(screen.getByTestId('compare-legend')).toHaveTextContent('TCS+4.50%');
   });
 
   it('is not shown, and the engine hears nothing, while nothing is compared', async () => {
