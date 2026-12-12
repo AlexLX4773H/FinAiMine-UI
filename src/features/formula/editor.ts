@@ -125,6 +125,17 @@ export function normalizeName(name: string): string {
   return name.trim().replace(/\s+/g, ' ');
 }
 
+/** The longest a name made from an expression is: the full expression stays in the formula, the label is only what the legend says. */
+export const MAX_LABEL_LENGTH = 40;
+
+/** What a formula is called on the chart: its name, or when it has none, the expression cut to a length a legend can hold. */
+export function formulaLabel(name: string, expr: string): string {
+  const named = normalizeName(name);
+  if (named !== '') return named;
+  const flat = normalizeName(expr);
+  return flat.length <= MAX_LABEL_LENGTH ? flat : `${flat.slice(0, MAX_LABEL_LENGTH - 1).trimEnd()}…`;
+}
+
 const sameName = (a: string, b: string) => normalizeName(a).toLowerCase() === normalizeName(b).toLowerCase();
 
 /** The saved formula that already has this name: case and the spaces in it do not make a different one. */

@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Eye, EyeOff, Lock, LockOpen, Magnet, MousePointer2, Trash2, type LucideProps } from 'lucide-react';
-import { useId, useRef, useState, type ComponentType, type KeyboardEvent } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from 'react';
 import { Tip } from '../../app/layout/Tip';
 import styles from './DrawingBar.module.css';
 import { TOOLS, toolTitle } from './drawingTools';
@@ -54,6 +54,24 @@ export function DrawingBar({
   portalContainer,
 }: DrawingBarProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const barRef = useRef<HTMLDivElement>(null);
+  // On a short chart (the formula editor is open, a phone) the bar scrolls: which way there is more is said by a fade at that edge.
+  const [overflow, setOverflow] = useState<'above' | 'below' | 'both' | null>(null);
+  const measure = useCallback(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const above = el.scrollTop > 1;
+    const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    setOverflow(above && below ? 'both' : above ? 'above' : below ? 'below' : null);
+  }, []);
+  useLayoutEffect(() => {
+    measure();
+    const el = barRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [measure]);
   const [stop, setStop] = useState(0);
   const [confirming, setConfirming] = useState(false);
   const confirmId = useId();
@@ -116,7 +134,17 @@ export function DrawingBar({
   const removeIndex = base + 3;
 
   return (
-    <div className={styles.bar} role="toolbar" aria-label="Drawing tools" aria-orientation="vertical" data-drawing-ui onKeyDown={onKeyDown}>
+    <div
+      ref={barRef}
+      className={styles.bar}
+      role="toolbar"
+      aria-label="Drawing tools"
+      aria-orientation="vertical"
+      data-drawing-ui
+      data-overflow={overflow ?? undefined}
+      onKeyDown={onKeyDown}
+      onScroll={measure}
+    >
       {button({
         index: 0,
         label: 'Cursor (Esc)',

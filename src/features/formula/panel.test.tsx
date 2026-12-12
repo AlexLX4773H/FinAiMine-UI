@@ -198,9 +198,74 @@ describe('the formula panel', () => {
     expect(preview).not.toHaveBeenCalledWith(expect.objectContaining({ expr: EXAMPLE }));
     await waitFor(() => expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ expr: EXAMPLE, plotIn: 'own', style: 'line', width: 1 })));
     expect(performance.now() - typedAt).toBeGreaterThanOrEqual(240);
-    // What does not compile is not on the chart.
+  });
+
+  it('keeps the last good preview while the text is wrong mid-typing, and takes it away when the box is emptied', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount();
+    await user.click(opener());
+    const preview = engine().previewFormula as ReturnType<typeof vi.fn>;
+    await user.type(expression(), EXAMPLE);
+    await waitFor(() => expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ expr: EXAMPLE })));
+    // What does not compile yet says why under the input, and the chart does not blink: it still shows the last good one.
     await user.type(expression(), ' +');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Expected a value');
+    expect(preview).not.toHaveBeenCalledWith(null);
+    expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ expr: EXAMPLE }));
+    await user.clear(expression());
     await waitFor(() => expect(preview).toHaveBeenLastCalledWith(null));
+  });
+
+  it('follows the name after the pause too, not on each key', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount();
+    await user.click(opener());
+    const preview = engine().previewFormula as ReturnType<typeof vi.fn>;
+    await user.type(expression(), 'close');
+    await waitFor(() => expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'close' })));
+    const calls = preview.mock.calls.length;
+    await user.type(nameField(), 'Gap');
+    expect(preview.mock.calls.length).toBe(calls);
+    await waitFor(() => expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Gap' })));
+    expect(preview.mock.calls.length).toBe(calls + 1);
+  });
+
+  it('names Apply once after what is in the box now, even when it is clicked before the pause is over', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount();
+    await write(user, 'close');
+    await user.click(screen.getByRole('button', { name: 'Apply once' }));
+    expect(lastArg(engine().addIndicator)).toMatchObject({ kind: 'formula:close', formula: { expr: 'close' } });
+    expect(screen.getByRole('group', { name: 'close' })).toBeInTheDocument();
+  });
+
+  it('names Apply once after the edit, not after what the preview last showed', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount();
+    await write(user, 'close');
+    await waitFor(() => expect(engine().previewFormula).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'close' })));
+    await user.type(expression(), ' + open');
+    await user.click(screen.getByRole('button', { name: 'Apply once' }));
+    expect(lastArg(engine().addIndicator)).toMatchObject({ kind: 'formula:close + open', formula: { expr: 'close + open' } });
+  });
+
+  it('cuts a long label short, and keeps the whole expression', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount();
+    const long = 'close + close + close + close + close + close + close';
+    await write(user, long);
+    await user.click(screen.getByRole('button', { name: 'Apply once' }));
+    const config = lastArg<IndicatorConfig>(engine().addIndicator);
+    expect(config.formula?.expr).toBe(long);
+    expect(config.kind.length).toBeLessThanOrEqual('formula:'.length + 40);
+    expect(config.kind.endsWith('…')).toBe(true);
+  });
+
+  it('takes as long an expression as the compiler does', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount();
+    await user.click(opener());
+    expect(expression()).toHaveAttribute('maxlength', '500');
   });
 
   it('makes no history entry for a preview, one for Apply once, and takes the preview away', async () => {
@@ -442,5 +507,44 @@ describe('a formula on the chart', () => {
     act(() => fakes[0].readouts[0]({ formula: [{ key: 'v', title: 'Formula', type: 'line', value: null }] }));
     expect(within(row).queryByText('0.00')).toBeNull();
     expect(within(row).getByText(/Not available/)).toBeInTheDocument();
+  });
+});
+
+describe('the preview on the chart', () => {
+  const PREVIEW = 'finai_formula_preview';
+
+  it('has a legend row with its name and its value, marked as a preview, and none of the layout’s controls', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount();
+    await write(user, 'close - sma(close, 5)', 'Gap');
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Gap (preview)' })).toBeInTheDocument());
+    const row = screen.getByRole('group', { name: 'Gap (preview)' });
+    expect(row).toHaveTextContent('Gap');
+    expect(row).toHaveTextContent('Preview');
+    expect(within(row).queryByRole('button')).toBeNull();
+    act(() => fakes[0].readouts[0]({ [PREVIEW]: [{ key: 'v', title: 'Formula', type: 'line', value: 2.5 }] }));
+    expect(within(row).getByText('2.50')).toBeInTheDocument();
+    act(() => fakes[0].readouts[0]({ [PREVIEW]: [{ key: 'v', title: 'Formula', type: 'line', value: null }] }));
+    expect(within(row).getByText(/Not available/)).toBeInTheDocument();
+    // It is not in the layout: nothing to undo, nothing added.
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+    expect(engine().addIndicator).toHaveBeenCalledTimes(2);
+  });
+
+  it('is named after the expression when the formula has no name, and is gone when the panel closes', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount();
+    await write(user, 'close');
+    expect(await screen.findByRole('group', { name: 'close (preview)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close formula editor' }));
+    expect(screen.queryByRole('group', { name: /preview/ })).toBeNull();
+  });
+
+  it('is not shown for text that does not compile and has had no good preview', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount();
+    await write(user, 'clse');
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('group', { name: /preview/ })).toBeNull();
   });
 });

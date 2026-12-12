@@ -24,10 +24,12 @@ import { usePref } from '../../lib/prefs/usePref';
 import { SERIES_NAMES as COLOUR_NAMES } from '../chart/indicators/catalog';
 import { seriesPalette } from '../chart/theme';
 import { compile } from './compile';
+import { MAX_FORMULA_LENGTH } from './errors';
 import {
   applySuggestion,
   duplicateOf,
   errorSnippet,
+  formulaLabel,
   highlight,
   normalizeName,
   suggestionsAt,
@@ -112,6 +114,7 @@ function Mirror({ parts, errorAt }: { parts: Part[]; errorAt: number | null }): 
 }
 
 interface Settled {
+  name: string;
   expr: string;
   plotIn: SavedFormula['plotIn'];
   style: SavedFormula['style'];
@@ -137,7 +140,7 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
   const [nameError, setNameError] = useState<string | null>(null);
   // Set once someone tries to plot: an empty box is only a problem then.
   const [tried, setTried] = useState(false);
-  const live: Settled = { expr, plotIn, style, color, width };
+  const live: Settled = { name, expr, plotIn, style, color, width };
   const [settled, setSettled] = useState<Settled>(live);
 
   const nameRef = useRef<HTMLInputElement>(null);
@@ -147,6 +150,8 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
   const drag = useRef<{ y: number; height: number } | null>(null);
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
+  // What the chart last drew: it stays while the text is wrong, and is drawn again on a chart that was rebuilt.
+  const drawn = useRef<SavedFormula | null>(null);
 
   const nameId = useId();
   const nameErrorId = useId();
@@ -157,22 +162,34 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
 
   // The chart and the error follow the typing after a pause, not on every key.
   useEffect(() => {
-    const timer = setTimeout(() => setSettled({ expr, plotIn, style, color, width }), PREVIEW_DELAY_MS);
+    const timer = setTimeout(() => setSettled({ name, expr, plotIn, style, color, width }), PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [expr, plotIn, style, color, width]);
+  }, [name, expr, plotIn, style, color, width]);
 
   const checked = useMemo(() => (settled.expr.trim() === '' ? null : compile(settled.expr)), [settled.expr]);
-  const label = normalizeName(name) || normalizeName(settled.expr);
 
-  // Only a formula that parses is drawn. What does not is not on the chart, so it never shows something other than the box.
-  // A new `onPreview` is a rebuilt chart, which is told again what to draw.
+  // Only a formula that parses is drawn. While the text is wrong (mid-typing) the last good one stays, and the error
+  // says what is wrong; an empty box has nothing to show.
   useEffect(() => {
     if (checked?.ok) {
-      onPreview({ name: label, expr: settled.expr, plotIn: settled.plotIn, color: settled.color, width: settled.width, style: settled.style });
-    } else {
+      drawn.current = {
+        name: formulaLabel(settled.name, settled.expr),
+        expr: settled.expr,
+        plotIn: settled.plotIn,
+        color: settled.color,
+        width: settled.width,
+        style: settled.style,
+      };
+      onPreview(drawn.current);
+    } else if (checked === null && drawn.current) {
+      drawn.current = null;
       onPreview(null);
     }
-  }, [checked, settled, label, onPreview]);
+  }, [checked, settled, onPreview]);
+  // A new `onPreview` is a rebuilt chart, which is told again what to draw.
+  useEffect(() => {
+    if (drawn.current) onPreview(drawn.current);
+  }, [onPreview]);
   // Closing the panel takes the preview with it.
   useEffect(() => () => previewRef.current(null), []);
 
@@ -255,7 +272,8 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
       boxRef.current?.focus();
       return null;
     }
-    return { name: label, expr, plotIn, color, width, style };
+    // Named from the box as it is now, not as it was when the preview last settled.
+    return { name: formulaLabel(name, expr), expr, plotIn, color, width, style };
   };
 
   const applyOnce = () => {
@@ -391,7 +409,7 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
                 autoCapitalize="off"
                 autoCorrect="off"
                 spellCheck={false}
-                maxLength={600}
+                maxLength={MAX_FORMULA_LENGTH}
                 value={expr}
                 onChange={onChange}
                 onSelect={onSelect}

@@ -10,7 +10,7 @@ import { compile } from '../formula/compile';
 import { Explain } from '../glossary/Explain';
 import type { IndicatorReadouts, IndicatorValue } from './engine';
 import { IndicatorSettings } from './IndicatorSettings';
-import { indicatorTitle, isFormulaKind, lineColors, specFor, type CatalogEntry } from './indicators/catalog';
+import { FORMULA_PREVIEW_ID, indicatorTitle, isFormulaKind, lineColors, specFor, type CatalogEntry } from './indicators/catalog';
 import { figureReadouts, spikeLine } from './indicators/readout';
 import styles from './Legend.module.css';
 import type { LayoutAction } from './layoutReducer';
@@ -101,6 +101,8 @@ function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: R
   const expr = config.formula?.expr;
   const broken = useMemo(() => formulaProblem(config.kind, expr), [config.kind, expr]);
   if (!spec) return null;
+  // The formula being written: named and valued like the others, marked as a preview, and with nothing to hide, set or remove.
+  const preview = config.id === FORMULA_PREVIEW_ID;
   const title = indicatorTitle(spec.label, config.params);
   const needs = spec.warmup(config.params);
   const waiting = bars < needs;
@@ -108,7 +110,7 @@ function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: R
   const name = spec.term && sameParams(config.params, spec.defaults) ? <Explain term={spec.term} container={container}>{spec.label}</Explain> : spec.label;
 
   return (
-    <div className={styles.row} role="group" aria-label={title} data-hidden={config.visible ? undefined : 'true'}>
+    <div className={styles.row} role="group" aria-label={preview ? `${title} (preview)` : title} data-preview={preview ? 'true' : undefined} data-hidden={config.visible ? undefined : 'true'}>
       {isFormulaKind(config.kind) ? (
         <span className={`${styles.name} ${styles.clip}`} title={title}>
           {name}
@@ -116,6 +118,7 @@ function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: R
       ) : (
         <span className={styles.name}>{name}</span>
       )}
+      {preview && <span className={styles.previewTag}>Preview</span>}
       {config.params.length > 0 && <span className={styles.params}>{config.params.join(', ')}</span>}
       {broken !== null ? (
         <span className={styles.broken} title={broken}>
@@ -131,47 +134,49 @@ function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: R
       {config.kind === 'vs_nifty' && rebasedAt !== null && config.visible && !waiting && (
         <span className={styles.warm}>Rebased to 100 at {fullDate(rebasedAt)}</span>
       )}
-      <span className={styles.actions}>
-        <Tip label={config.visible ? `Hide ${title}` : `Show ${title}`} side="bottom" container={container}>
-          <button
-            type="button"
-            className={styles.button}
-            aria-label={config.visible ? `Hide ${title}` : `Show ${title}`}
-            onClick={() => dispatch({ type: 'updateIndicator', id: config.id, patch: { visible: !config.visible } })}
-          >
-            {config.visible ? <Eye size={14} strokeWidth={1.5} aria-hidden /> : <EyeOff size={14} strokeWidth={1.5} aria-hidden />}
-          </button>
-        </Tip>
-        <Popover.Root>
-          <Tip label={`Settings for ${title}`} side="bottom" container={container}>
-            <Popover.Trigger className={styles.button} aria-label={`Settings for ${title}`}>
-              <Settings size={14} strokeWidth={1.5} aria-hidden />
-            </Popover.Trigger>
-          </Tip>
-          <Popover.Portal container={container}>
-            <Popover.Content
-              className={styles.popover}
-              side="bottom"
-              align="start"
-              sideOffset={6}
-              collisionPadding={8}
-              aria-label={`Settings for ${title}`}
+      {!preview && (
+        <span className={styles.actions}>
+          <Tip label={config.visible ? `Hide ${title}` : `Show ${title}`} side="bottom" container={container}>
+            <button
+              type="button"
+              className={styles.button}
+              aria-label={config.visible ? `Hide ${title}` : `Show ${title}`}
+              onClick={() => dispatch({ type: 'updateIndicator', id: config.id, patch: { visible: !config.visible } })}
             >
-              <IndicatorSettings config={config} spec={spec} dispatch={dispatch} />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-        <Tip label={`Remove ${title}`} side="bottom" container={container}>
-          <button
-            type="button"
-            className={styles.button}
-            aria-label={`Remove ${title}`}
-            onClick={() => dispatch({ type: 'removeIndicator', id: config.id })}
-          >
-            <X size={14} strokeWidth={1.5} aria-hidden />
-          </button>
-        </Tip>
-      </span>
+              {config.visible ? <Eye size={14} strokeWidth={1.5} aria-hidden /> : <EyeOff size={14} strokeWidth={1.5} aria-hidden />}
+            </button>
+          </Tip>
+          <Popover.Root>
+            <Tip label={`Settings for ${title}`} side="bottom" container={container}>
+              <Popover.Trigger className={styles.button} aria-label={`Settings for ${title}`}>
+                <Settings size={14} strokeWidth={1.5} aria-hidden />
+              </Popover.Trigger>
+            </Tip>
+            <Popover.Portal container={container}>
+              <Popover.Content
+                className={styles.popover}
+                side="bottom"
+                align="start"
+                sideOffset={6}
+                collisionPadding={8}
+                aria-label={`Settings for ${title}`}
+              >
+                <IndicatorSettings config={config} spec={spec} dispatch={dispatch} />
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+          <Tip label={`Remove ${title}`} side="bottom" container={container}>
+            <button
+              type="button"
+              className={styles.button}
+              aria-label={`Remove ${title}`}
+              onClick={() => dispatch({ type: 'removeIndicator', id: config.id })}
+            >
+              <X size={14} strokeWidth={1.5} aria-hidden />
+            </button>
+          </Tip>
+        </span>
+      )}
     </div>
   );
 }

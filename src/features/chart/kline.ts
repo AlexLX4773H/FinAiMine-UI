@@ -14,7 +14,7 @@ import type {
   PaneBox,
   VisibleRange,
 } from './engine';
-import { formulaKind, isFormulaKind, lineColors, specFor } from './indicators/catalog';
+import { FORMULA_PREVIEW_ID, formulaKind, isFormulaKind, lineColors, specFor } from './indicators/catalog';
 import { registerFinAiMineIndicators, type FinaiFields, type FinaiStyle } from './indicators/finaimine';
 import { createCompare, registerCompare } from './kline.compare';
 import { toIso, toTimestamp } from './kline.dates';
@@ -47,8 +47,13 @@ const INDICATOR_PRECISION = 2;
 const LAYOUT_SETTLE_MS = 0;
 /** The height the library gives a pane it makes (its own default), which a saved height replaces and an undo gives back. */
 const DEFAULT_PANE_HEIGHT = 100;
-/** The id of the formula being written. It is never in the layout, so nothing else knows it. */
-const PREVIEW_ID = 'finai_formula_preview';
+/** The least the candle pane keeps while indicator panes share the chart with it: room for candles to be read. */
+const PRICE_FLOOR = 200;
+/** The least an indicator pane is squeezed to, to give the candle pane its floor. */
+const PANE_FLOOR = 56;
+/** What the chart's height holds that no pane's height does: the time axis, and a hairline between panes. */
+const AXIS_ALLOWANCE = 40;
+const SEPARATOR_ALLOWANCE = 2;
 
 /** What one bar is, as the library's period: it extrapolates a time past the last bar, and the measure names its unit, by it. */
 const PERIODS: Readonly<Record<Interval, Period>> = {
@@ -236,6 +241,14 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   const paneResizeListeners = new Set<(heights: Record<string, number>) => void>();
   // The indicators on the chart, by saved id, with where each one is drawn.
   const added = new Map<string, IndicatorConfig>();
+  // The formula being written: drawn like one of the layout's, but kept out of `added` (no layout, no history). It has
+  // a pane box and readouts, so its legend row can name it and show its value; its height is never saved.
+  let preview: IndicatorConfig | null = null;
+  // The height each own-pane indicator asked for: the one it starts with, a saved one, or one the user dragged to.
+  // A short chart squeezes the panes below it so the candles keep room, and gives it back when there is room again.
+  const wanted = new Map<string, number>();
+  // The height last asked of each pane by the squeeze, so a pane the library will not make that tall is not asked forever.
+  const squeezedTo = new Map<string, number>();
   let lastPanes = '';
   let layoutTimer: ReturnType<typeof setTimeout> | null = null;
   // Whether the view was fitted when an indicator change began, until the layout that change causes has settled.
@@ -329,7 +342,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     const readouts: IndicatorReadouts = {};
     const held = rows[index];
     if (index < 0 || !held) return readouts;
-    added.forEach((_, id) => {
+    [...added.keys(), ...(preview ? [FORMULA_PREVIEW_ID] : [])].forEach((id) => {
       const indicator = chart.getIndicators({ id })[0];
       if (!indicator) return;
       const result = (indicator.result[index] ?? {}) as Record<string, unknown>;
@@ -355,21 +368,55 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   };
 
   const paneIdOf = (id: string) => chart.getIndicators({ id })[0]?.paneId;
+  /** Every indicator that has a pane of its own, the preview last. */
+  const ownPanes = (): IndicatorConfig[] => [...added.values(), ...(preview ? [preview] : [])].filter((cfg) => cfg.pane === 'own');
+  /**
+   * On a short chart the panes under the candles would leave them a few pixels. They are squeezed (each in proportion
+   * to what it asked for, never below a floor) so the candle pane keeps room, and are given back what they asked for
+   * when the chart grows. What a pane asked for is kept, so squeezing is never saved as a height.
+   */
+  const keepPriceRoom = (): boolean => {
+    const panes = ownPanes().flatMap((cfg) => {
+      const paneId = paneIdOf(cfg.id);
+      return paneId ? [{ paneId, ask: wanted.get(cfg.id) ?? DEFAULT_PANE_HEIGHT }] : [];
+    });
+    const total = chart.getSize()?.height;
+    if (panes.length === 0 || !total) return false;
+    const floor = Math.min(PRICE_FLOOR, total / 2);
+    const budget = Math.max(total - AXIS_ALLOWANCE - SEPARATOR_ALLOWANCE * panes.length - floor, 0);
+    const asked = panes.reduce((sum, p) => sum + p.ask, 0);
+    // No pane is squeezed below the floor, unless the chart is so short that they could not all have it (the library's own least is 30).
+    const least = Math.max(30, Math.min(PANE_FLOOR, Math.floor(budget / panes.length)));
+    let changed = false;
+    panes.forEach(({ paneId, ask }) => {
+      const fits = asked <= budget;
+      // A pane that was not squeezed is where the library or the user put it: only a squeeze is undone.
+      if (fits && !squeezedTo.has(paneId)) return;
+      const height = fits ? ask : Math.max(least, Math.floor((ask * budget) / asked));
+      const now = chart.getSize(paneId, 'root')?.height;
+      if (now !== undefined && Math.abs(now - height) <= 1) return;
+      if (squeezedTo.get(paneId) === height) return;
+      if (fits) squeezedTo.delete(paneId);
+      else squeezedTo.set(paneId, height);
+      chart.setPaneOptions({ id: paneId, height });
+      changed = true;
+    });
+    return changed;
+  };
   const paneBoxes = (): PaneBox[] => {
     const boxes: PaneBox[] = [];
     const price = chart.getSize(PRICE_PANE, 'root');
     if (price) boxes.push({ id: 'price', top: price.top, height: price.height });
-    added.forEach((cfg, id) => {
-      if (cfg.pane !== 'own') return;
-      const paneId = paneIdOf(id);
+    ownPanes().forEach((cfg) => {
+      const paneId = paneIdOf(cfg.id);
       const box = paneId ? chart.getSize(paneId, 'root') : null;
-      if (box) boxes.push({ id, top: box.top, height: box.height });
+      if (box) boxes.push({ id: cfg.id, top: box.top, height: box.height });
     });
     return boxes;
   };
   const emitPanes = () => {
     const boxes = paneBoxes();
-    boxes.forEach((b) => b.id !== 'price' && settledHeights.set(b.id, b.height));
+    boxes.forEach((b) => b.id !== 'price' && b.id !== FORMULA_PREVIEW_ID && settledHeights.set(b.id, b.height));
     if (paneListeners.size === 0) return;
     // Only a change is news: a pane that has not moved should not redraw the legends.
     const key = JSON.stringify(boxes);
@@ -388,6 +435,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       const refit = fitBefore;
       fitBefore = null;
       if (refit) fit();
+      // A squeeze changes the panes, so the library lays out once more, and what is read is read after that.
+      if (keepPriceRoom()) {
+        settleLayout();
+        return;
+      }
       emitPanes();
       emitReadouts();
     }, LAYOUT_SETTLE_MS);
@@ -412,7 +464,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     // read from the panes themselves. The price pane takes what is left, so it is never saved.
     const changed: Record<string, number> = {};
     paneBoxes().forEach((b) => {
-      if (b.id !== 'price' && Math.abs((start.get(b.id) ?? -1) - b.height) > 0.5) changed[b.id] = Math.round(b.height);
+      if (b.id === 'price' || b.id === FORMULA_PREVIEW_ID) return;
+      if (Math.abs((start.get(b.id) ?? -1) - b.height) > 0.5) {
+        changed[b.id] = Math.round(b.height);
+        wanted.set(b.id, Math.round(b.height));
+      }
     });
     if (Object.keys(changed).length > 0) paneResizeListeners.forEach((cb) => cb(changed));
   };
@@ -517,8 +573,6 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     isFormulaKind(cfg.kind)
       ? { expr: cfg.formula?.expr ?? '', color: cfg.color ?? colors.series[0], width: cfg.width, nifty: niftyCloses, niftyVersion }
       : finaiStyle(cfg, colors, anchor(), niftyCloses, niftyVersion);
-  // The formula being written: drawn like one of the layout's, but kept out of `added` (no legend, no readout, no pane box).
-  let preview: IndicatorConfig | null = null;
   /** What a `vs Nifty` line is calculated from changed: it is recalculated in place, and the view is not touched. */
   const refreshNiftyLines = () => {
     // The lines that read the index: `vs Nifty`, and every formula (it is cheap to be sure whether or not one names `nifty`).
@@ -649,6 +703,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
 
     removeIndicator(id) {
       added.delete(id);
+      wanted.delete(id);
       changeLayout(() => chart.removeIndicator({ id }));
     },
 
@@ -658,11 +713,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       if (formula === null) {
         if (was === null) return;
         preview = null;
-        changeLayout(() => chart.removeIndicator({ id: PREVIEW_ID }));
+        changeLayout(() => chart.removeIndicator({ id: FORMULA_PREVIEW_ID }));
         return;
       }
       const next: IndicatorConfig = {
-        id: PREVIEW_ID,
+        id: FORMULA_PREVIEW_ID,
         kind: formulaKind(formula.name),
         params: [],
         color: formula.color,
@@ -676,13 +731,13 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       preview = next;
       // The same indicator in the same pane is changed in place; a different pane or drawing is made again where it belongs.
       if (was !== null && specFor(was)?.engineName === spec.engineName && was.pane === next.pane) {
-        changeLayout(() => chart.overrideIndicator({ name: spec.engineName, id: PREVIEW_ID, extendData: styleOf(next) }));
+        changeLayout(() => chart.overrideIndicator({ name: spec.engineName, id: FORMULA_PREVIEW_ID, extendData: styleOf(next) }));
         return;
       }
       changeLayout(() => {
-        if (was !== null) chart.removeIndicator({ id: PREVIEW_ID });
+        if (was !== null) chart.removeIndicator({ id: FORMULA_PREVIEW_ID });
         chart.createIndicator(
-          { name: spec.engineName, id: PREVIEW_ID, extendData: styleOf(next), ...(next.pane === 'price' ? { paneId: PRICE_PANE } : {}) },
+          { name: spec.engineName, id: FORMULA_PREVIEW_ID, extendData: styleOf(next), ...(next.pane === 'price' ? { paneId: PRICE_PANE } : {}) },
           next.pane === 'price',
         );
       });
@@ -690,6 +745,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
 
     setPaneHeight(id, height) {
       const paneId = paneIdOf(id);
+      if (height === null) wanted.delete(id);
+      else wanted.set(id, height);
       if (paneId) changeLayout(() => chart.setPaneOptions({ id: paneId, height: height ?? DEFAULT_PANE_HEIGHT }));
     },
 

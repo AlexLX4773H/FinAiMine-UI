@@ -13,6 +13,8 @@ const library = vi.hoisted(() => ({
   actions: new Map<string, (data?: unknown) => void>(),
   dom: undefined as HTMLElement | undefined,
   width: 800,
+  /** How tall the whole chart is: tall enough, unless a test says otherwise, that no pane is squeezed. */
+  chartHeight: 800,
   /** The bar the pointer is over. */
   dataIndex: 1,
   setBarSpace: vi.fn(),
@@ -48,7 +50,7 @@ vi.mock('klinecharts', () => {
     convertFromPixel: () => [{ dataIndex: library.dataIndex }],
     getSize: (paneId?: string, position?: string) => {
       const pane = position === 'root' && paneId ? library.panes[paneId] : undefined;
-      return { width: library.width, height: pane?.height ?? 400, left: 0, right: library.width, top: pane?.top ?? 0, bottom: 400 };
+      return { width: library.width, height: pane?.height ?? (paneId ? 400 : library.chartHeight), left: 0, right: library.width, top: pane?.top ?? 0, bottom: 400 };
     },
     createIndicator: (...args: unknown[]) => library.createIndicator(...args),
     overrideIndicator: (...args: unknown[]) => library.overrideIndicator(...args),
@@ -1293,6 +1295,7 @@ describe('createKlineEngine compare', () => {
 });
 
 describe('createKlineEngine formulas', () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   const formulaConfig = (over: Partial<IndicatorConfig> = {}): IndicatorConfig =>
     config({
       id: 'formula',
@@ -1423,6 +1426,46 @@ describe('createKlineEngine formulas', () => {
       expect(library.setBarSpace).not.toHaveBeenCalled();
     });
 
+    it('has a pane box and readouts of its own, so the legend can label it, and its height is never saved', async () => {
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.setBars([bar('2026-12-07'), bar('2026-12-08'), bar('2026-12-09')]);
+      library.indicators = [{ id: 'finai_formula_preview', paneId: 'pv', figures: [{ key: 'v', title: 'Formula', type: 'line' }], result: [{ v: 1 }, { v: 2 }, { v: 3 }] }];
+      library.panes = { candle_pane: { top: 0, height: 300 }, pv: { top: 301, height: 100 } };
+      const boxes: PaneBox[][] = [];
+      const readouts: IndicatorReadouts[] = [];
+      engine.onPanes((p) => boxes.push(p));
+      engine.onIndicators((r) => readouts.push(r));
+      const resized: Array<Record<string, number>> = [];
+      engine.onPaneResize((h) => resized.push(h));
+      engine.previewFormula(preview);
+      await tick();
+      expect(last(boxes)).toContainEqual({ id: 'finai_formula_preview', top: 301, height: 100 });
+      expect(last(readouts)?.finai_formula_preview).toEqual([{ key: 'v', title: 'Formula', type: 'line', value: 3 }]);
+      // A drag of its separator is not a saved height: it is not in the layout.
+      library.panes.pv = { top: 301, height: 160 };
+      library.actions.get('onPaneDrag')?.();
+      document.dispatchEvent(new Event('pointerup'));
+      expect(resized).toEqual([]);
+      engine.previewFormula(null);
+      await tick();
+      expect(last(readouts)).not.toHaveProperty('finai_formula_preview');
+    });
+
+    it('in the price pane has readouts and no pane box', async () => {
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.setBars([bar('2026-12-07'), bar('2026-12-08')]);
+      library.indicators = [{ id: 'finai_formula_preview', paneId: 'candle_pane', figures: [{ key: 'v', title: 'Formula', type: 'line' }], result: [{ v: 1 }, { v: 2 }] }];
+      library.panes = { candle_pane: { top: 0, height: 300 } };
+      const boxes: PaneBox[][] = [];
+      const readouts: IndicatorReadouts[] = [];
+      engine.onPanes((p) => boxes.push(p));
+      engine.onIndicators((r) => readouts.push(r));
+      engine.previewFormula({ ...preview, plotIn: 'price' });
+      await tick();
+      expect(last(boxes)?.map((b) => b.id)).toEqual(['price']);
+      expect(last(readouts)?.finai_formula_preview?.[0]?.value).toBe(2);
+    });
+
     it('follows the index like any formula, and goes with the chart', () => {
       const engine = createKlineEngine(document.createElement('div'));
       engine.previewFormula(preview);
@@ -1434,5 +1477,59 @@ describe('createKlineEngine formulas', () => {
       engine.previewFormula(null);
       expect(library.removeIndicator).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('createKlineEngine price pane floor', () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const rsi = config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' });
+  const macd = config({ id: 'macd', kind: 'macd', params: [12, 26, 9], pane: 'own' });
+
+  beforeEach(() => {
+    library.actions.clear();
+    library.dom = document.createElement('div');
+    library.width = 800;
+    library.setPaneOptions.mockClear();
+    library.indicators = [
+      { id: 'rsi', paneId: 'p1', figures: [], result: [] },
+      { id: 'macd', paneId: 'p2', figures: [], result: [] },
+    ];
+    library.panes = { candle_pane: { top: 0, height: 100 }, p1: { top: 101, height: 100 }, p2: { top: 202, height: 100 } };
+  });
+  afterEach(() => {
+    library.chartHeight = 800;
+  });
+
+  it('squeezes the indicator panes so the price pane keeps room for its candles, on a short chart', async () => {
+    library.chartHeight = 300;
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.addIndicator(rsi);
+    engine.addIndicator(macd);
+    await tick();
+    const squeezed = library.setPaneOptions.mock.calls.map(([o]) => o as { id: string; height: number });
+    expect(squeezed.map((o) => o.id).sort()).toEqual(['p1', 'p2']);
+    squeezed.forEach((o) => expect(o.height).toBeLessThan(100));
+    squeezed.forEach((o) => expect(o.height).toBeGreaterThanOrEqual(48));
+  });
+
+  it('leaves them alone when the chart is tall enough, and gives them back what they asked for when it grows', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setPaneHeight('rsi', 140);
+    engine.addIndicator(rsi);
+    engine.addIndicator(macd);
+    await tick();
+    expect(library.setPaneOptions).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'p2' }));
+    library.chartHeight = 300;
+    library.panes.p1 = { top: 101, height: 140 };
+    engine.resize();
+    await tick();
+    const shrunk = library.setPaneOptions.mock.calls.map(([o]) => o as { id: string; height: number }).filter((o) => o.id === 'p1');
+    expect(last(shrunk)?.height).toBeLessThan(140);
+    library.setPaneOptions.mockClear();
+    library.chartHeight = 900;
+    library.panes.p1 = { top: 101, height: last(shrunk)?.height ?? 0 };
+    engine.resize();
+    await tick();
+    expect(library.setPaneOptions).toHaveBeenCalledWith({ id: 'p1', height: 140 });
   });
 });

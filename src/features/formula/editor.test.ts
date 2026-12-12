@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SavedFormula } from '../../lib/prefs/schema';
-import { applySuggestion, duplicateOf, errorSnippet, highlight, normalizeName, suggestionsAt } from './editor';
+import { applySuggestion, duplicateOf, errorSnippet, formulaLabel, highlight, normalizeName, suggestionsAt, MAX_LABEL_LENGTH } from './editor';
 
 describe('highlight', () => {
   it('splits a formula into parts that put back the very same text, whatever it holds', () => {
@@ -114,5 +114,23 @@ describe('names', () => {
   it('finds a formula with the same name, ignoring case and the spaces around and inside it', () => {
     expect(duplicateOf(saved, ' momentum GAP ')?.name).toBe('Momentum  gap');
     expect(duplicateOf(saved, 'Momentum')).toBeUndefined();
+  });
+});
+
+describe('formulaLabel', () => {
+  it('is the name when there is one, and the expression when there is not', () => {
+    expect(formulaLabel('  Gap  to  average ', 'close')).toBe('Gap to average');
+    expect(formulaLabel('', '  close  -  open ')).toBe('close - open');
+    expect(formulaLabel('   ', 'close')).toBe('close');
+  });
+
+  it('cuts a long expression short with an ellipsis, and never a name', () => {
+    const long = 'close + close + close + close + close + close + close';
+    const label = formulaLabel('', long);
+    expect(label.length).toBeLessThanOrEqual(MAX_LABEL_LENGTH);
+    expect(label.endsWith('…')).toBe(true);
+    expect(long.startsWith(label.slice(0, -1))).toBe(true);
+    expect(formulaLabel('x'.repeat(40), long)).toBe('x'.repeat(40));
+    expect(formulaLabel('', 'close + open')).toBe('close + open');
   });
 });

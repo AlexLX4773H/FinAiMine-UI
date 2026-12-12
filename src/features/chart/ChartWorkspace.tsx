@@ -31,7 +31,7 @@ import type {
   VisibleRange,
 } from './engine';
 import { IndicatorMenu } from './IndicatorMenu';
-import { catalogEntry, colorForNew, nextSeriesColor } from './indicators/catalog';
+import { catalogEntry, colorForNew, FORMULA_PREVIEW_ID, formulaKind, nextSeriesColor } from './indicators/catalog';
 import { announceIndicators } from './indicators/readout';
 import { createKlineEngine } from './kline';
 import { useUndoableLayout } from './layoutReducer';
@@ -543,7 +543,7 @@ export function ChartWorkspace({
     if (refocus) stageRef.current?.focus();
   };
 
-  /** Puts a formula on the chart as one step. It is drawn by the shared formula indicators, which are made ready first. */
+  /** Puts a formula on the chart as one step, under the kind `registerFormulaIndicator` answers with (it also makes sure the shared formula indicators are registered). */
   const addFormula = (formula: SavedFormula, saved: boolean) => {
     dispatch({ type: 'addFormula', kind: registerFormulaIndicator(formula), formula });
     // Spoken through the chart's own status, where a keyboard move is.
@@ -556,7 +556,29 @@ export function ChartWorkspace({
     setFormulaOpen(false);
     formulaButtonRef.current?.focus();
   };
-  const previewFormula = useCallback((formula: SavedFormula | null) => engine?.previewFormula(formula), [engine]);
+  // The formula being written is drawn by the chart and labelled by a legend row of its own; it is not in the layout.
+  const [previewing, setPreviewing] = useState<SavedFormula | null>(null);
+  const previewFormula = useCallback(
+    (formula: SavedFormula | null) => {
+      engine?.previewFormula(formula);
+      setPreviewing(formula);
+    },
+    [engine],
+  );
+  const previewConfig = useMemo<IndicatorConfig | null>(
+    () =>
+      previewing && {
+        id: FORMULA_PREVIEW_ID,
+        kind: formulaKind(previewing.name),
+        params: [],
+        color: previewing.color,
+        width: previewing.width,
+        visible: true,
+        pane: previewing.plotIn,
+        formula: { expr: previewing.expr, style: previewing.style },
+      },
+    [previewing],
+  );
 
   const pricePane = indicators.filter((i) => i.pane === 'price');
   const ownPanes = indicators.filter((i) => i.pane === 'own');
@@ -661,10 +683,13 @@ export function ChartWorkspace({
             )}
             {noteEdit && <NoteEditor key={noteEdit.id} edit={noteEdit} onDone={finishNote} />}
             <div className={styles.legends}>
-              <PaneLegend indicators={pricePane} top={topOf('price')} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
+              <PaneLegend indicators={previewConfig?.pane === 'price' ? [...pricePane, previewConfig] : pricePane} top={topOf('price')} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
               {ownPanes.map((cfg) => (
                 <PaneLegend key={cfg.id} indicators={[cfg]} top={topOf(cfg.id)} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
               ))}
+              {previewConfig?.pane === 'own' && (
+                <PaneLegend indicators={[previewConfig]} top={topOf(FORMULA_PREVIEW_ID)} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
+              )}
             </div>
           </div>
         </div>

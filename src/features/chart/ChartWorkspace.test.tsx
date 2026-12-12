@@ -86,12 +86,13 @@ describe('ChartWorkspace engine lifecycle', () => {
 
   it('asks the engine to resize when its element does, and stops watching at unmount', () => {
     const { unmount } = mount();
-    expect(observers).toHaveLength(1);
-    expect(observers[0].observed).toHaveLength(1);
-    observers[0].callback();
+    // The chart's element is watched for the engine, and the drawing bar watches its own height (for the fade where it scrolls).
+    expect(observers).toHaveLength(2);
+    observers.forEach((o) => expect(o.observed).toHaveLength(1));
+    observers.forEach((o) => o.callback());
     expect(fakes[0].engine.resize).toHaveBeenCalledOnce();
     unmount();
-    expect(observers[0].disconnected).toBe(true);
+    observers.forEach((o) => expect(o.disconnected).toBe(true));
   });
 
   it('stops listening to the engine at unmount', () => {

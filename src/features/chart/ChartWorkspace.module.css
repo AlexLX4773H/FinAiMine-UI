@@ -78,3 +78,18 @@
 .root[data-formula-open='true'] .stage {
   min-height: 160px;
 }
+
+/*
+ * On a phone the chart and the editor cannot both fit the screen at once without squeezing the candles away. The chart
+ * keeps room for them, and the page scrolls to the editor (it is under the chart, and takes focus when it opens).
+ */
+@media (max-width: 599px) {
+  .root[data-formula-open='true'] {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .root[data-formula-open='true'] .stage {
+    min-height: 360px;
+  }
+}

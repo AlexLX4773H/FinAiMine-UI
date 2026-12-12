@@ -178,3 +178,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The formula being written says so, in the quiet colour: it is not in the layout and goes when the editor does. */
+.previewTag {
+  color: var(--silver-dim);
+  font-style: italic;
+}

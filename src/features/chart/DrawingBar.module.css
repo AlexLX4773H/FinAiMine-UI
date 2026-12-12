@@ -10,6 +10,22 @@
   border-right: 1px solid var(--border);
   overflow-y: auto;
   overflow-x: hidden;
+  /* A scrollbar in the page's colours, thin enough to leave the buttons their room. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
+}
+
+/* Where there is more, the buttons fade out at that edge: they are cut off by the scroll, not missing. */
+.bar[data-overflow='below'] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+.bar[data-overflow='above'] {
+  mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent);
+}
+
+.bar[data-overflow='both'] {
+  mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
 }
 
 .button {
