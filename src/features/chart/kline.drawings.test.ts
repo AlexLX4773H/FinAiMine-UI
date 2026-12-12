@@ -23,12 +23,30 @@ interface Fake {
   click(overlay: Record<string, any>): void;
   /** What the library does on a right click: the drawing is removed, unless `onRightClick` prevents it. */
   rightClick(overlay: Record<string, any>): void;
+  /** A click on empty plot: the library lets go of the selected drawing. */
+  clickEmpty(): void;
 }
 
-/** The part of the library's overlay store the drawings use: create, find, override, remove (with its `onRemoved`). */
+/**
+ * The part of the library's overlay store the drawings use: create, find, override, remove (with its `onRemoved`), and its
+ * click selection: `onSelected` is only called when the clicked drawing is not the one it already holds.
+ */
 function fakeChart(): Fake {
   const overlays: Array<Record<string, any>> = [];
   let next = 0;
+  let clicked: string | null = null;
+  /** The library's `setClickOverlayInfo`: deselect the one held, select the one given, only when they differ. */
+  const setClick = (
+    overlay: Record<string, any> | null,
+    selected: (o: Record<string, any>) => void,
+    deselected: (o: Record<string, any>) => void,
+  ) => {
+    if ((overlay?.id ?? null) === clicked) return;
+    const held = clicked === null ? undefined : overlays.find((o) => o.id === clicked);
+    clicked = overlay?.id ?? null;
+    if (held) deselected(held);
+    if (overlay) selected(overlay);
+  };
   const matches = (o: Record<string, any>, f?: { id?: string }) => f?.id === undefined || o.id === f.id;
   const merge = (to: Record<string, any>, from: Record<string, any>) => {
     for (const [k, v] of Object.entries(from)) {
@@ -66,7 +84,15 @@ function fakeChart(): Fake {
       return true;
     },
     convertToPixel: () => ({ x: 120, y: 80 }),
+    getChartStore: () => ({
+      getClickOverlayInfo: () => ({ paneId: 'candle_pane' }),
+      setClickOverlayInfo: (info: { overlay: Record<string, any> | null }, selected: (o: Record<string, any>) => void, deselected: (o: Record<string, any>) => void) =>
+        setClick(info.overlay, selected, deselected),
+    }),
   } as unknown as Chart;
+  const asOverlay = (o: Record<string, any>) => o as unknown as Overlay;
+  const selectedCb = (o: Record<string, any>) => o.onSelected?.({ overlay: asOverlay(o), chart });
+  const deselectedCb = (o: Record<string, any>) => o.onDeselected?.({ overlay: asOverlay(o), chart });
   return {
     chart,
     overlays,
@@ -76,11 +102,14 @@ function fakeChart(): Fake {
       o.currentStep = -1;
       o.onDrawEnd?.({ overlay: o as unknown as Overlay, chart });
       // The library selects what has just been drawn.
-      o.onSelected?.({ overlay: o as unknown as Overlay, chart });
+      setClick(o, selectedCb, deselectedCb);
       return o;
     },
     click(o) {
-      o.onSelected?.({ overlay: o as unknown as Overlay, chart });
+      setClick(o, selectedCb, deselectedCb);
+    },
+    clickEmpty() {
+      setClick(null, selectedCb, deselectedCb);
     },
     rightClick(o) {
       let prevented = false;
@@ -464,6 +493,46 @@ describe('a locked drawing', () => {
     expect(fake.overlays[0].styles.point.activeColor).toBe(colors.platinum);
     drawings.setDrawingsLocked(false);
     expect(fake.overlays[0].styles.point.activeColor).toBe(colors.gold);
+  });
+
+  it('is selected again by a click on the same drawing after a lock and an unlock', () => {
+    drawings.startDrawing('trend');
+    fake.place([A, B]); // drawn, and so selected
+    expect(selections[selections.length - 1]?.tool).toBe('trend');
+    drawings.setDrawingsLocked(true);
+    drawings.setDrawingsLocked(false);
+    expect(selections[selections.length - 1]).toBeNull();
+    fake.click(fake.overlays[0]);
+    expect(selections[selections.length - 1]).toMatchObject({ tool: 'trend' });
+    expect(fake.overlays[0].styles.point.color).toBe(colors.gold);
+  });
+
+  it('is selected again by a click on the same drawing after a hide and a show', () => {
+    drawings.setDrawings([{ name: 'segment', points: [A, B] }]);
+    fake.click(fake.overlays[0]);
+    drawings.setDrawingsVisible(false);
+    drawings.setDrawingsVisible(true);
+    fake.click(fake.overlays[0]);
+    expect(selections[selections.length - 1]).toMatchObject({ tool: 'trend' });
+  });
+
+  it('is selected by the next click after a click on it was refused because it was locked', () => {
+    drawings.setDrawings([{ name: 'segment', points: [A, B] }]);
+    drawings.setDrawingsLocked(true);
+    fake.click(fake.overlays[0]);
+    expect(selections.filter((x) => x !== null)).toEqual([]);
+    drawings.setDrawingsLocked(false);
+    fake.click(fake.overlays[0]);
+    expect(selections[selections.length - 1]).toMatchObject({ tool: 'trend' });
+  });
+
+  it('still lets a click on empty plot let go of a selection, and select again after it', () => {
+    drawings.setDrawings([{ name: 'segment', points: [A, B] }]);
+    fake.click(fake.overlays[0]);
+    fake.clickEmpty();
+    expect(selections[selections.length - 1]).toBeNull();
+    fake.click(fake.overlays[0]);
+    expect(selections[selections.length - 1]).toMatchObject({ tool: 'trend' });
   });
 
   it('is selected again once it is unlocked', () => {

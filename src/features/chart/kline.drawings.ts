@@ -12,6 +12,18 @@ const PRICE_PANE = 'candle_pane';
 /** A rectangle's or a measure's fill: it sits behind the candles' own colours, so it is faint. */
 const FILL_ALPHA = 0.12;
 
+/**
+ * The part of the library's chart store that holds which overlay was click-selected. It is not in the public `Chart` type,
+ * but the chart `init` returns has it (`getChartStore`). See KLINE_NOTES.md: it is the only way to forget a click selection.
+ */
+interface ClickStore {
+  getClickOverlayInfo: () => { paneId: string };
+  setClickOverlayInfo: (info: { paneId: string; overlay: null; figureType: 'none'; figureIndex: -1; figure: null }, selected: () => void, deselected: () => void) => void;
+}
+
+const hasClickStore = (store: unknown): store is ClickStore =>
+  typeof store === 'object' && store !== null && 'getClickOverlayInfo' in store && 'setClickOverlayInfo' in store;
+
 export type DrawingsApi = Pick<
   ChartEngine,
   | 'startDrawing'
@@ -124,11 +136,24 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
 
   const restingPoint = () => (locked ? LOCKED_POINT : RESTING_POINT);
 
+  /**
+   * Makes the library forget which drawing was clicked. It only calls `onSelected` when the clicked drawing differs from the
+   * one it holds, so a selection we let go of (a lock, a hide) or refuse (a click on a locked drawing) has to be let go of
+   * there too, or the same drawing could not be selected by a click again until another place was clicked. It is the
+   * library's own "click on nothing", without our callbacks: we have already dealt with the selection ourselves.
+   */
+  const forgetClick = () => {
+    const store = (chart as unknown as { getChartStore?: () => unknown }).getChartStore?.();
+    if (!hasClickStore(store)) return;
+    const nothing = () => undefined;
+    store.setClickOverlayInfo({ paneId: store.getClickOverlayInfo().paneId, overlay: null, figureType: 'none', figureIndex: -1, figure: null }, nothing, nothing);
+  };
+
   /** Lets go of the selection from here: the library keeps the drawing click-selected, so its handles go back to platinum. */
   const deselect = () => {
-    if (selectedId === null) return;
     const id = selectedId;
-    if (find(id)) chart.overrideOverlay({ id, styles: { point: restingPoint() } });
+    if (id !== null && find(id)) chart.overrideOverlay({ id, styles: { point: restingPoint() } });
+    forgetClick();
     select(null);
   };
 
@@ -179,7 +204,10 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
     onRightClick: ({ preventDefault }) => preventDefault?.(),
     onSelected: ({ overlay }) => {
       // The library selects on a click whether or not the drawing is locked: a locked one is left as it is.
-      if (locked || overlay.lock) return;
+      if (locked || overlay.lock) {
+        forgetClick();
+        return;
+      }
       chart.overrideOverlay({ id: overlay.id, styles: { point: SELECTED_POINT } });
       select(overlay.id);
     },
