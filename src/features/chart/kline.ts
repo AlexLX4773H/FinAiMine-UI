@@ -1,7 +1,8 @@
 // The KLineChart adapter: the only module that imports the library. See KLINE_NOTES.md for why each call is what it is.
 import { dispose, init, registerIndicator, type Chart, type Crosshair, type KLineData, type Period } from 'klinecharts';
-import type { ChartType, IndicatorConfig, Interval } from '../../lib/prefs/schema';
+import type { ChartType, IndicatorConfig, Interval, SavedFormula } from '../../lib/prefs/schema';
 import { sessionDate, shares, shortDate } from '../../lib/format';
+import { registerFormulaIndicators, type FormulaStyle } from '../formula/registerFormula';
 import type { Bar } from './bars';
 import type {
   ChartEngine,
@@ -13,7 +14,7 @@ import type {
   PaneBox,
   VisibleRange,
 } from './engine';
-import { catalogEntry, lineColors } from './indicators/catalog';
+import { formulaKind, isFormulaKind, lineColors, specFor } from './indicators/catalog';
 import { registerFinAiMineIndicators, type FinaiFields, type FinaiStyle } from './indicators/finaimine';
 import { createCompare, registerCompare } from './kline.compare';
 import { toIso, toTimestamp } from './kline.dates';
@@ -46,6 +47,8 @@ const INDICATOR_PRECISION = 2;
 const LAYOUT_SETTLE_MS = 0;
 /** The height the library gives a pane it makes (its own default), which a saved height replaces and an undo gives back. */
 const DEFAULT_PANE_HEIGHT = 100;
+/** The id of the formula being written. It is never in the layout, so nothing else knows it. */
+const PREVIEW_ID = 'finai_formula_preview';
 
 /** What one bar is, as the library's period: it extrapolates a time past the last bar, and the measure names its unit, by it. */
 const PERIODS: Readonly<Record<Interval, Period>> = {
@@ -141,7 +144,7 @@ function finaiStyle(
 ): FinaiStyle {
   return {
     // An indicator with no colour of its own to choose ignores one a saved layout may still hold.
-    color: catalogEntry(cfg.kind)?.colorable ? cfg.color : null,
+    color: specFor(cfg)?.colorable ? cfg.color : null,
     anchor,
     nifty,
     niftyVersion,
@@ -207,6 +210,7 @@ function registerCloseLine() {
 export function createKlineEngine(container: HTMLElement): ChartEngine {
   registerCloseLine();
   registerFinAiMineIndicators();
+  registerFormulaIndicators();
   registerCompare();
   registerDrawingOverlays();
   const colors: ChartColors = chartColors();
@@ -509,12 +513,20 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   };
 
   const anchor = () => (windowFrom === null ? null : toTimestamp(windowFrom));
-  const styleOf = (cfg: IndicatorConfig) => finaiStyle(cfg, colors, anchor(), niftyCloses, niftyVersion);
+  const styleOf = (cfg: IndicatorConfig): FinaiStyle | FormulaStyle =>
+    isFormulaKind(cfg.kind)
+      ? { expr: cfg.formula?.expr ?? '', color: cfg.color ?? colors.series[0], width: cfg.width, nifty: niftyCloses, niftyVersion }
+      : finaiStyle(cfg, colors, anchor(), niftyCloses, niftyVersion);
+  // The formula being written: drawn like one of the layout's, but kept out of `added` (no legend, no readout, no pane box).
+  let preview: IndicatorConfig | null = null;
   /** What a `vs Nifty` line is calculated from changed: it is recalculated in place, and the view is not touched. */
   const refreshNiftyLines = () => {
-    added.forEach((cfg) => {
-      const spec = catalogEntry(cfg.kind);
-      if (spec?.kind === 'vs_nifty') chart.overrideIndicator({ name: spec.engineName, id: cfg.id, extendData: styleOf(cfg) });
+    // The lines that read the index: `vs Nifty`, and every formula (it is cheap to be sure whether or not one names `nifty`).
+    [...added.values(), ...(preview ? [preview] : [])].forEach((cfg) => {
+      const spec = specFor(cfg);
+      if (spec && (spec.kind === 'vs_nifty' || isFormulaKind(spec.kind))) {
+        chart.overrideIndicator({ name: spec.engineName, id: cfg.id, extendData: styleOf(cfg) });
+      }
     });
     settleLayout();
   };
@@ -598,7 +610,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     },
 
     addIndicator(cfg: IndicatorConfig) {
-      const spec = catalogEntry(cfg.kind);
+      const spec = specFor(cfg);
       if (!spec) return;
       added.set(cfg.id, cfg);
       const own = spec.pane === 'price' ? { paneId: PRICE_PANE } : {};
@@ -622,7 +634,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     },
 
     updateIndicator(cfg: IndicatorConfig) {
-      const spec = catalogEntry(cfg.kind);
+      const spec = specFor(cfg);
       if (!spec) return;
       added.set(cfg.id, cfg);
       const params = cfg.params.length > 0 ? { calcParams: cfg.params } : {};
@@ -638,6 +650,42 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     removeIndicator(id) {
       added.delete(id);
       changeLayout(() => chart.removeIndicator({ id }));
+    },
+
+    previewFormula(formula: SavedFormula | null) {
+      if (destroyed) return;
+      const was = preview;
+      if (formula === null) {
+        if (was === null) return;
+        preview = null;
+        changeLayout(() => chart.removeIndicator({ id: PREVIEW_ID }));
+        return;
+      }
+      const next: IndicatorConfig = {
+        id: PREVIEW_ID,
+        kind: formulaKind(formula.name),
+        params: [],
+        color: formula.color,
+        width: formula.width,
+        visible: true,
+        pane: formula.plotIn,
+        formula: { expr: formula.expr, style: formula.style },
+      };
+      const spec = specFor(next);
+      if (!spec) return;
+      preview = next;
+      // The same indicator in the same pane is changed in place; a different pane or drawing is made again where it belongs.
+      if (was !== null && specFor(was)?.engineName === spec.engineName && was.pane === next.pane) {
+        changeLayout(() => chart.overrideIndicator({ name: spec.engineName, id: PREVIEW_ID, extendData: styleOf(next) }));
+        return;
+      }
+      changeLayout(() => {
+        if (was !== null) chart.removeIndicator({ id: PREVIEW_ID });
+        chart.createIndicator(
+          { name: spec.engineName, id: PREVIEW_ID, extendData: styleOf(next), ...(next.pane === 'price' ? { paneId: PRICE_PANE } : {}) },
+          next.pane === 'price',
+        );
+      });
     },
 
     setPaneHeight(id, height) {

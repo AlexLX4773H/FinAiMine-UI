@@ -1,0 +1,469 @@
+/* The formula editor: a panel under the chart, not a modal. The chart above it stays in view and keeps working. */
+.panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  /* However tall it is dragged, the chart keeps room. */
+  max-height: 70%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  animation: panel-in var(--dur) var(--ease);
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}
+
+/* The edge to drag, and to arrow-key. A short grip says so; the whole width answers the pointer. */
+.separator {
+  position: relative;
+  flex: none;
+  height: 10px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.separator::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 32px;
+  height: 4px;
+  margin-left: -16px;
+  border-radius: var(--radius-pill);
+  background: var(--border-control);
+  transition: background-color var(--dur) var(--ease);
+}
+
+.separator:hover::before,
+.separator:focus-visible::before {
+  background: var(--platinum);
+}
+
+.separator:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .separator {
+    height: 20px;
+  }
+
+  .separator::before {
+    top: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .separator::before {
+    transition: none;
+  }
+}
+
+/* Anything that does not fit scrolls here, so no control is ever out of reach. */
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  overflow-y: auto;
+}
+
+/* The title and what can be done with the formula stay at the top, so they are in reach however small the screen is. */
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* The optional settings: they wrap, and scroll if the panel is short. */
+.options {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-3);
+}
+
+.title {
+  margin: 0;
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 600;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.label {
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+}
+
+.nameInput {
+  width: 136px;
+  height: 32px;
+  padding: 0 var(--space-2);
+  background: var(--bg);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.nameInput::placeholder {
+  color: var(--silver-dim);
+  opacity: 1;
+}
+
+/* The message says what is wrong; the border only repeats it. */
+.nameInput[aria-invalid='true'] {
+  border-color: var(--down);
+}
+
+.swatches {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  gap: var(--space-2);
+}
+
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  /* The tick sits on a series colour, so it takes the page ground for contrast. */
+  color: var(--bg);
+  cursor: pointer;
+}
+
+.swatch[aria-checked='true'] {
+  border-color: var(--platinum);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.secondary,
+.primary {
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-btn);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.secondary {
+  background: none;
+  border: 1px solid var(--border-control);
+  color: var(--platinum);
+}
+
+.secondary:hover {
+  background: var(--surface-2);
+}
+
+/* Save is the action that keeps the work, so it is the panel's primary one. */
+.primary {
+  background: var(--gold);
+  border: 1px solid var(--gold);
+  color: var(--bg);
+}
+
+.primary:hover:not([aria-disabled='true']) {
+  background: var(--gold-bright);
+  border-color: var(--gold-bright);
+}
+
+.primary[aria-disabled='true'] {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--silver-dim);
+  cursor: not-allowed;
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-btn);
+  color: var(--silver);
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+
+.close:hover {
+  color: var(--platinum);
+  background: var(--surface-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .secondary,
+  .primary,
+  .close {
+    transition: none;
+  }
+}
+
+/*
+ * The input is a plain textarea (the caret, selection and IME are the browser's own) with its text made invisible, and
+ * a coloured copy of the same text sits under it. Both share one box and one font, so each character is where the
+ * other has it. The colour is decoration: nothing is said by it alone.
+ */
+.editor {
+  position: relative;
+  flex: 1 1 52px;
+  min-height: 52px;
+  background: var(--bg);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+}
+
+.editor[data-invalid='true'] {
+  border-color: var(--down);
+}
+
+.mirror,
+.input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 6px var(--space-3);
+  border: 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 400;
+  letter-spacing: normal;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mirror {
+  overflow: hidden;
+  color: var(--platinum);
+  pointer-events: none;
+}
+
+.input {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--platinum);
+  resize: none;
+  overflow-y: auto;
+  /* A scrollbar would narrow one copy of the text and not the other. */
+  scrollbar-width: none;
+}
+
+.input::-webkit-scrollbar {
+  display: none;
+}
+
+.input::placeholder {
+  color: var(--silver-dim);
+  opacity: 1;
+}
+
+/* The selection is a tint over the coloured text beneath, not a block that hides it. */
+.input::selection {
+  background: color-mix(in srgb, var(--gold) 35%, transparent);
+  color: transparent;
+}
+
+.number {
+  color: var(--series-2);
+}
+
+.field {
+  color: var(--series-1);
+}
+
+.function {
+  color: var(--series-4);
+}
+
+.name,
+.other {
+  color: var(--platinum);
+}
+
+.op {
+  color: var(--silver);
+}
+
+.punct {
+  color: var(--silver-dim);
+}
+
+.errorChar {
+  text-decoration: underline wavy var(--down);
+  text-underline-offset: 3px;
+}
+
+.feedback {
+  flex: none;
+  min-height: 16px;
+}
+
+.error {
+  margin: 0;
+  color: var(--down);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.hint {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+/* The part of the formula around the mistake, with a caret under the character the message names. */
+.snippet {
+  margin: 0;
+  overflow: hidden;
+  color: var(--silver);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  white-space: pre;
+}
+
+.snippet [data-testid='formula-caret'] {
+  color: var(--down);
+}
+
+.list {
+  z-index: 50;
+  width: min(440px, calc(100vw - 16px));
+  max-height: min(240px, var(--radix-popover-content-available-height, 240px));
+  padding: var(--space-1);
+  overflow-y: auto;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-overlay);
+  animation: list-in var(--dur) var(--ease);
+}
+
+@keyframes list-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list {
+    animation: none;
+  }
+}
+
+.option {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+  min-height: 32px;
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-input);
+  cursor: pointer;
+}
+
+.option[data-active='true'] {
+  background: var(--border);
+}
+
+.optionName {
+  color: var(--platinum);
+  font-family: var(--font-mono);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.optionKind {
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.optionDetail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.option[data-kind='function'] .optionDetail {
+  font-family: var(--font-mono);
+}
+
+/* On the highlighted row the dimmer text would fall under 4.5:1. */
+.option[data-active='true'] .optionKind,
+.option[data-active='true'] .optionDetail {
+  color: var(--silver);
+}
+
+
+/* A finger needs more than a pointer does. */
+@media (pointer: coarse) {
+  .secondary,
+  .primary,
+  .close {
+    height: 36px;
+  }
+
+  .close {
+    width: 36px;
+  }
+}

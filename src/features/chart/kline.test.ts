@@ -1291,3 +1291,148 @@ describe('createKlineEngine compare', () => {
     expect(registration()?.shouldUpdate?.({}, {})).toEqual({ calc: false, draw: true });
   });
 });
+
+describe('createKlineEngine formulas', () => {
+  const formulaConfig = (over: Partial<IndicatorConfig> = {}): IndicatorConfig =>
+    config({
+      id: 'formula',
+      kind: 'formula:Gap',
+      params: [],
+      color: '#6e9bd1',
+      width: 2,
+      pane: 'own',
+      formula: { expr: '(close - sma(close,50)) / atr(14)', style: 'line' },
+      ...over,
+    });
+  const created = () => last(library.createIndicator.mock.calls) as [Record<string, unknown>, boolean];
+  const overridden = () => last(library.overrideIndicator.mock.calls)?.[0] as Record<string, unknown> & { extendData: Record<string, unknown> };
+
+  beforeEach(() => {
+    library.actions.clear();
+    library.dom = document.createElement('div');
+    library.width = 800;
+    library.createIndicator.mockClear();
+    library.overrideIndicator.mockClear();
+    library.removeIndicator.mockClear();
+    library.resetData.mockClear();
+    library.indicators = [];
+    library.panes = {};
+  });
+
+  it('registers the line and the histogram once for the engine', () => {
+    createKlineEngine(document.createElement('div'));
+    const names = library.registered.map((r) => r.name);
+    expect(names.filter((n) => n === 'FINAI_FORMULA')).toHaveLength(1);
+    expect(names.filter((n) => n === 'FINAI_FORMULA_HIST')).toHaveLength(1);
+  });
+
+  it('draws a formula in its own pane, with the expression, the paint and the index in its extend data', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setNifty(new Map([['2026-01-05', 24_000]]));
+    engine.addIndicator(formulaConfig());
+    const [made, stacked] = created();
+    expect(made).toMatchObject({
+      name: 'FINAI_FORMULA',
+      id: 'formula',
+      visible: true,
+      extendData: { expr: '(close - sma(close,50)) / atr(14)', color: '#6e9bd1', width: 2, niftyVersion: 1 },
+    });
+    expect(made).not.toHaveProperty('paneId');
+    expect(stacked).toBe(false);
+    const { nifty } = made.extendData as { nifty: Record<number, number> };
+    expect(nifty[ts('2026-01-05')]).toBe(24_000);
+    expect(Object.getPrototypeOf(nifty)).toBe(Object.prototype);
+  });
+
+  it('puts one in the price pane when it was asked for there, and draws a histogram as bars', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.addIndicator(formulaConfig({ pane: 'price', formula: { expr: 'sma(close, 20)', style: 'histogram' } }));
+    const [made, stacked] = created();
+    expect(made).toMatchObject({ name: 'FINAI_FORMULA_HIST', paneId: 'candle_pane' });
+    expect(stacked).toBe(true);
+  });
+
+  it('gives a new expression to the same indicator, and says which of the two it is drawn by', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.addIndicator(formulaConfig());
+    engine.updateIndicator(formulaConfig({ formula: { expr: 'close', style: 'line' }, color: '#c97b4e' }));
+    expect(overridden()).toMatchObject({ name: 'FINAI_FORMULA', id: 'formula', extendData: { expr: 'close', color: '#c97b4e' } });
+  });
+
+  it('takes the index to its formulas without touching the data or the view, and counts it', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(30));
+    engine.addIndicator(formulaConfig());
+    library.resetData.mockClear();
+    library.setBarSpace.mockClear();
+    library.overrideIndicator.mockClear();
+    engine.setNifty(new Map([['2026-01-05', 24_000]]));
+    await Promise.resolve();
+    expect(library.resetData).not.toHaveBeenCalled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+    expect(overridden()).toMatchObject({ name: 'FINAI_FORMULA', id: 'formula', extendData: { niftyVersion: 1 } });
+    expect((overridden().extendData.nifty as Record<number, number>)[ts('2026-01-05')]).toBe(24_000);
+  });
+
+  describe('preview', () => {
+    const preview = { name: 'Gap', expr: 'close - sma(close, 5)', plotIn: 'own', color: '#6e9bd1', width: 1, style: 'line' } as const;
+
+    it('draws a temporary formula under its own id, and is not one of the chart\u2019s indicators', () => {
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.previewFormula(preview);
+      const [made] = created();
+      expect(made).toMatchObject({ name: 'FINAI_FORMULA', id: 'finai_formula_preview', extendData: { expr: 'close - sma(close, 5)', color: '#6e9bd1' } });
+      engine.previewFormula(null);
+      expect(library.removeIndicator).toHaveBeenCalledWith({ id: 'finai_formula_preview' });
+    });
+
+    it('updates the one that is there when only the expression or the paint changed', () => {
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.previewFormula(preview);
+      library.createIndicator.mockClear();
+      engine.previewFormula({ ...preview, expr: 'close', color: '#c97b4e' });
+      expect(library.createIndicator).not.toHaveBeenCalled();
+      expect(overridden()).toMatchObject({ name: 'FINAI_FORMULA', id: 'finai_formula_preview', extendData: { expr: 'close', color: '#c97b4e' } });
+    });
+
+    it('draws it again where it belongs when the pane or the style changed', () => {
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.previewFormula(preview);
+      library.removeIndicator.mockClear();
+      library.createIndicator.mockClear();
+      engine.previewFormula({ ...preview, plotIn: 'price' });
+      expect(library.removeIndicator).toHaveBeenCalledWith({ id: 'finai_formula_preview' });
+      expect(created()[0]).toMatchObject({ name: 'FINAI_FORMULA', paneId: 'candle_pane' });
+      engine.previewFormula({ ...preview, plotIn: 'price', style: 'histogram' });
+      expect(created()[0]).toMatchObject({ name: 'FINAI_FORMULA_HIST' });
+    });
+
+    it('takes none away when there is none, and never touches the data or the view', async () => {
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.setBars(history(30));
+      library.resetData.mockClear();
+      library.setBarSpace.mockClear();
+      engine.previewFormula(null);
+      expect(library.removeIndicator).not.toHaveBeenCalled();
+      engine.previewFormula(preview);
+      engine.previewFormula(null);
+      engine.previewFormula(null);
+      await Promise.resolve();
+      expect(library.removeIndicator).toHaveBeenCalledTimes(1);
+      expect(library.resetData).not.toHaveBeenCalled();
+      expect(library.setBarSpace).not.toHaveBeenCalled();
+    });
+
+    it('follows the index like any formula, and goes with the chart', () => {
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.previewFormula(preview);
+      library.overrideIndicator.mockClear();
+      engine.setNifty(new Map([['2026-01-05', 24_000]]));
+      expect(overridden()).toMatchObject({ id: 'finai_formula_preview', extendData: { niftyVersion: 1 } });
+      engine.destroy();
+      library.removeIndicator.mockClear();
+      engine.previewFormula(null);
+      expect(library.removeIndicator).not.toHaveBeenCalled();
+    });
+  });
+});

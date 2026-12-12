@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import '../../../styles/tokens.css';
 import { chartColors } from '../theme';
-import { CATALOG, GROUPS, catalogEntry, colorForNew, indicatorTitle, lineColors, nextSeriesColor, paramError, paramErrors } from './catalog';
+import { CATALOG, GROUPS, catalogEntry, formulaKind, formulaName, isFormulaKind, specFor, colorForNew, indicatorTitle, lineColors, nextSeriesColor, paramError, paramErrors } from './catalog';
 
 describe('catalog', () => {
   it('kinds are unique and every FinAiMine kind is custom', () => {
@@ -176,5 +176,31 @@ describe('paramError', () => {
     const multiplier = { min: 0.1, max: 10, integer: false };
     expect(paramError(multiplier, 2.5)).toBeNull();
     expect(paramError(multiplier, 11)).toBe('Enter a number from 0.1 to 10');
+  });
+});
+
+describe('formulas in the catalog', () => {
+  const base = { id: 'formula', params: [], color: null, width: 1 as const, visible: true, pane: 'own' as const };
+
+  it('names a formula by its kind and back', () => {
+    expect(formulaKind('RSI cross')).toBe('formula:RSI cross');
+    expect(isFormulaKind('formula:RSI cross')).toBe(true);
+    expect(isFormulaKind('rsi')).toBe(false);
+    expect(formulaName('formula:RSI cross')).toBe('RSI cross');
+    // A name may hold a colon.
+    expect(formulaName(formulaKind('a: b'))).toBe('a: b');
+  });
+
+  it('describes a formula for the legend and the chart: its own name, a line or a histogram, its pane', () => {
+    const line = specFor({ ...base, kind: 'formula:Gap', formula: { expr: 'close', style: 'line' } });
+    expect(line).toMatchObject({ label: 'Gap', engineName: 'FINAI_FORMULA', source: 'custom', pane: 'own', colorable: true, widthable: true, defaults: [] });
+    const bars = specFor({ ...base, pane: 'price', kind: 'formula:Gap', formula: { expr: 'close', style: 'histogram' } });
+    expect(bars).toMatchObject({ engineName: 'FINAI_FORMULA_HIST', pane: 'price', widthable: false });
+  });
+
+  it('still answers for a formula saved with no expression, and for a table kind as before', () => {
+    expect(specFor({ ...base, kind: 'formula:Old' })?.engineName).toBe('FINAI_FORMULA');
+    expect(specFor({ ...base, kind: 'rsi' })).toBe(catalogEntry('rsi'));
+    expect(specFor({ ...base, kind: 'from_the_future' })).toBeUndefined();
   });
 });

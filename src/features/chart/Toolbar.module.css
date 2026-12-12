@@ -27,6 +27,7 @@
 }
 
 .trigger:hover,
+.trigger[aria-expanded='true'],
 .trigger[data-state='open'] {
   background: var(--surface-2);
 }

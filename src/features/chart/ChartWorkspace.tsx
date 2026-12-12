@@ -1,11 +1,15 @@
+import { FunctionSquare } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndexBar } from '../../data/contract';
 import { inr, num, sessionDate, shares, shortDate, weekdayDate } from '../../lib/format';
 import { isTypingTarget } from '../../lib/keys';
-import { DEFAULTS, type ChartLayout, type IndicatorConfig, type Interval, type RangeKey } from '../../lib/prefs/schema';
+import { DEFAULTS, type ChartLayout, type IndicatorConfig, type Interval, type RangeKey, type SavedFormula } from '../../lib/prefs/schema';
+import { usePref } from '../../lib/prefs/usePref';
 import { useMinWidth } from '../../lib/useMinWidth';
+import { FormulaPanel } from '../formula/FormulaPanel';
+import { registerFormulaIndicator } from '../formula/registerFormula';
 import { aggregate, niftyAnchorDate, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
 import styles from './ChartWorkspace.module.css';
 import { assignColors, compareTarget, NIFTY_ID, NIFTY_LABEL, sanitizeCompare } from './compare';
@@ -27,7 +31,7 @@ import type {
   VisibleRange,
 } from './engine';
 import { IndicatorMenu } from './IndicatorMenu';
-import { catalogEntry, colorForNew } from './indicators/catalog';
+import { catalogEntry, colorForNew, nextSeriesColor } from './indicators/catalog';
 import { announceIndicators } from './indicators/readout';
 import { createKlineEngine } from './kline';
 import { useUndoableLayout } from './layoutReducer';
@@ -35,6 +39,7 @@ import { PaneLegend } from './Legend';
 import { NoteEditor } from './NoteEditor';
 import { chartColors, seriesPalette } from './theme';
 import { Toolbar } from './Toolbar';
+import toolbarStyles from './Toolbar.module.css';
 import { useCompareData, useFundNames } from './useCompareData';
 import { useDrawingsPersistence } from './useDrawingsPersistence';
 
@@ -163,6 +168,9 @@ export function ChartWorkspace({
   const [locked, setLocked] = useState(false);
   const [hidden, setHidden] = useState(false);
   const toolsShown = useMinWidth(DRAWING_TOOLS_MIN_WIDTH);
+  // The formula editor: a panel under the chart.
+  const [formulaOpen, setFormulaOpen] = useState(false);
+  const [library] = usePref('formulas');
 
   // The root is state as well as a ref: menus and tooltips are drawn inside it, which a fullscreen root needs.
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -173,6 +181,7 @@ export function ChartWorkspace({
   }, []);
   const chartRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const formulaButtonRef = useRef<HTMLButtonElement>(null);
   // The drawings as the chart has them, as text: what it reported or was given last, so a drawing the history holds that
   // the chart already shows (its own change, the saved ones) is never put on the chart again.
   const shownDrawings = useRef('[]');
@@ -187,6 +196,7 @@ export function ChartWorkspace({
   onLayoutChangeRef.current = onLayoutChange;
   const helpId = useId();
   const summaryId = useId();
+  const formulaId = useId();
   const persistence = useDrawingsPersistence(engine, symbol);
 
   // A range the history cannot cover shows the longest one it can.
@@ -489,6 +499,8 @@ export function ChartWorkspace({
   // it, and never while someone is typing (a text field keeps its own undo, its own Del and its own Esc).
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || isTypingTarget(event.target instanceof Element ? event.target : null)) return;
+    // The formula editor's own controls (its separator, its buttons) have keys of their own.
+    if (event.target instanceof Element && event.target.closest('[data-formula-ui]')) return;
     // `code`, not `key`: on macOS Alt changes what the key types, never which key it is.
     const shortcut = toolForShortcut(event);
     if (shortcut !== null) {
@@ -531,6 +543,21 @@ export function ChartWorkspace({
     if (refocus) stageRef.current?.focus();
   };
 
+  /** Puts a formula on the chart as one step. It is drawn by the shared formula indicators, which are made ready first. */
+  const addFormula = (formula: SavedFormula, saved: boolean) => {
+    dispatch({ type: 'addFormula', kind: registerFormulaIndicator(formula), formula });
+    // Spoken through the chart's own status, where a keyboard move is.
+    setAnnounce(
+      `${formula.name} plotted in ${formula.plotIn === 'price' ? 'the price pane' : 'a new pane'}${saved ? '. Saved to My formulas' : ''}`,
+    );
+  };
+  // Closing puts focus back on the button that opened the panel, which is what opened it whichever way it was closed.
+  const closeFormula = () => {
+    setFormulaOpen(false);
+    formulaButtonRef.current?.focus();
+  };
+  const previewFormula = useCallback((formula: SavedFormula | null) => engine?.previewFormula(formula), [engine]);
+
   const pricePane = indicators.filter((i) => i.pane === 'price');
   const ownPanes = indicators.filter((i) => i.pane === 'own');
   const topOf = (id: string) => panes.find((p) => p.id === id)?.top ?? 0;
@@ -542,7 +569,7 @@ export function ChartWorkspace({
   };
 
   return (
-    <div className={styles.root} ref={setRootElement} onKeyDown={onRootKeyDown}>
+    <div className={styles.root} ref={setRootElement} onKeyDown={onRootKeyDown} data-formula-open={formulaOpen ? 'true' : undefined}>
       <Toolbar
         bars={bars}
         range={range}
@@ -563,6 +590,8 @@ export function ChartWorkspace({
           <IndicatorMenu
             indicators={indicators}
             onAdd={addIndicator}
+            formulas={library.items}
+            onAddFormula={(formula) => addFormula(formula, false)}
             open={menuOpen}
             onOpenChange={(open) => {
               // Opened from its button, closing returns to the button.
@@ -573,6 +602,19 @@ export function ChartWorkspace({
             focusSignal={searchFocus}
             container={root}
           />
+        }
+        formula={
+          <button
+            ref={formulaButtonRef}
+            type="button"
+            className={toolbarStyles.trigger}
+            aria-expanded={formulaOpen}
+            aria-controls={formulaOpen ? formulaId : undefined}
+            onClick={() => (formulaOpen ? closeFormula() : setFormulaOpen(true))}
+          >
+            <FunctionSquare size={14} strokeWidth={1.5} aria-hidden />
+            Formula
+          </button>
         }
         compare={<ComparePopover symbol={symbol} chips={chips} onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })} container={root} />}
         portalContainer={root}
@@ -636,6 +678,19 @@ export function ChartWorkspace({
           <span role="status">{announce}</span>
         </VisuallyHidden>
       </div>
+      {formulaOpen && (
+        <FormulaPanel
+          id={formulaId}
+          onPreview={previewFormula}
+          onPlot={(formula, saved) => {
+            addFormula(formula, saved);
+            closeFormula();
+          }}
+          onClose={closeFormula}
+          defaultColor={nextSeriesColor([...indicators.flatMap((i) => (i.color === null ? [] : [i.color])), ...compareColors.values()], palette)}
+          container={root}
+        />
+      )}
     </div>
   );
 }

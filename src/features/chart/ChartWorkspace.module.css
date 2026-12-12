@@ -73,3 +73,8 @@
 .figure {
   white-space: nowrap;
 }
+
+/* With the formula editor open the chart gives it room: it may be shorter than it is otherwise allowed to be. */
+.root[data-formula-open='true'] .stage {
+  min-height: 160px;
+}

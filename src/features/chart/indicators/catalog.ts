@@ -5,9 +5,9 @@ import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { TermId } from '../../glossary/terms';
 import { seriesPalette } from '../theme';
 
-export type IndicatorGroup = 'Trend' | 'Momentum' | 'Volume' | 'Volatility' | 'FinAiMine' | 'More';
+export type IndicatorGroup = 'Trend' | 'Momentum' | 'Volume' | 'Volatility' | 'FinAiMine' | 'More' | 'My formulas';
 
-/** The menu's order. */
+/** The menu's order. The user's own formulas come after these, from their saved list rather than from this table. */
 export const GROUPS: readonly IndicatorGroup[] = ['Trend', 'Momentum', 'Volume', 'Volatility', 'FinAiMine', 'More'];
 
 export interface ParamBound {
@@ -421,6 +421,35 @@ const BY_KIND: ReadonlyMap<string, CatalogEntry> = new Map(CATALOG.map((e) => [e
 /** `undefined` for a kind this build does not know (a layout saved by a later version). */
 export function catalogEntry(kind: string): CatalogEntry | undefined {
   return BY_KIND.get(kind);
+}
+
+/** A formula's kind is `formula:` and its name; it is not in the table, because the user makes these. */
+export const FORMULA_PREFIX = 'formula:';
+/** The two indicators every formula is drawn by (`registerFormula.ts`): a line, or a histogram. The expression is in `extendData`. */
+export const FORMULA_LINE_ENGINE = 'FINAI_FORMULA';
+export const FORMULA_HISTOGRAM_ENGINE = 'FINAI_FORMULA_HIST';
+
+export const formulaKind = (name: string): string => `${FORMULA_PREFIX}${name}`;
+export const isFormulaKind = (kind: string): boolean => kind.startsWith(FORMULA_PREFIX);
+export const formulaName = (kind: string): string => kind.slice(FORMULA_PREFIX.length);
+
+/** What the menu, the legend and the settings know of an indicator on the chart: a table entry, or the formula it is. */
+export function specFor(config: IndicatorConfig): CatalogEntry | undefined {
+  if (!isFormulaKind(config.kind)) return catalogEntry(config.kind);
+  const histogram = config.formula?.style === 'histogram';
+  return entry({
+    kind: config.kind,
+    label: formulaName(config.kind),
+    group: 'My formulas',
+    defaults: [],
+    paramLabels: [],
+    pane: config.pane,
+    engineName: histogram ? FORMULA_HISTOGRAM_ENGINE : FORMULA_LINE_ENGINE,
+    source: 'custom',
+    // How many bars it needs depends on what was typed; where it has too few it has gaps, which the legend shows as a dash.
+    warmup: () => 1,
+    widthable: !histogram,
+  });
 }
 
 /** The name of an indicator for a legend or a menu: `SMA 50`, `MACD 12, 26, 9`, `Delivery %`. */

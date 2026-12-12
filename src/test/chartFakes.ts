@@ -93,6 +93,7 @@ export function makeFake(): Fake {
     addIndicator: vi.fn(),
     updateIndicator: vi.fn(),
     removeIndicator: vi.fn(),
+    previewFormula: vi.fn(),
     setPaneHeight: vi.fn(),
     setCompare: vi.fn(),
     startDrawing: vi.fn(),

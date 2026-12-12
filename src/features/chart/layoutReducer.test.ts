@@ -53,6 +53,25 @@ describe('layoutReducer', () => {
     expect(layoutReducer(gone, { type: 'removeIndicator', id: 'x' })).toBe(gone);
   });
 
+  it('addFormula keeps the whole formula in the layout, in its own pane unless it was told the price one', () => {
+    const formula = { name: 'Gap to average', expr: '(close - sma(close,50)) / atr(14)', plotIn: 'own', color: series[1], width: 2, style: 'histogram' } as const;
+    const a = layoutReducer(BASE, { type: 'addFormula', kind: 'formula:Gap to average', formula });
+    expect(a.indicators[a.indicators.length - 1]).toEqual({
+      id: 'formula',
+      kind: 'formula:Gap to average',
+      params: [],
+      color: series[1],
+      width: 2,
+      visible: true,
+      pane: 'own',
+      formula: { expr: '(close - sma(close,50)) / atr(14)', style: 'histogram' },
+    });
+    const b = layoutReducer(a, { type: 'addFormula', kind: 'formula:Gap to average', formula: { ...formula, plotIn: 'price', style: 'line' } });
+    expect(b.indicators.slice(-2).map((i) => [i.id, i.pane])).toEqual([['formula', 'own'], ['formula_2', 'price']]);
+    // It goes like any indicator: removed by id, with its pane's height.
+    expect(layoutReducer(b, { type: 'removeIndicator', id: 'formula_2' }).indicators).toHaveLength(a.indicators.length);
+  });
+
   it('takes the height of an indicator\u2019s pane away with the indicator, and leaves the others', () => {
     let s = add(add(BASE, 'rsi'), 'macd');
     s = layoutReducer(s, { type: 'setPaneHeights', heights: { rsi: 150, macd: 90 } });

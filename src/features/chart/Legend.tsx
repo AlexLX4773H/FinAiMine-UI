@@ -1,15 +1,16 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Eye, EyeOff, Settings, X } from 'lucide-react';
-import { type CSSProperties } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { Tip } from '../../app/layout/Tip';
 import { Missing } from '../../components/Missing';
 import { SpikeMark } from '../../components/SpikeMark';
 import { fullDate } from '../../lib/format';
 import type { IndicatorConfig } from '../../lib/prefs/schema';
+import { compile } from '../formula/compile';
 import { Explain } from '../glossary/Explain';
 import type { IndicatorReadouts, IndicatorValue } from './engine';
 import { IndicatorSettings } from './IndicatorSettings';
-import { catalogEntry, indicatorTitle, lineColors, type CatalogEntry } from './indicators/catalog';
+import { indicatorTitle, isFormulaKind, lineColors, specFor, type CatalogEntry } from './indicators/catalog';
 import { figureReadouts, spikeLine } from './indicators/readout';
 import styles from './Legend.module.css';
 import type { LayoutAction } from './layoutReducer';
@@ -63,7 +64,8 @@ function Values({
   return (
     <>
       {figures.map((f) => {
-        const dot = f.type === 'line' ? colors[lines.indexOf(f)] : undefined;
+        // A formula has one figure, in the colour it was given: bars and a line alike.
+        const dot = isFormulaKind(config.kind) ? (config.color ?? undefined) : f.type === 'line' ? colors[lines.indexOf(f)] : undefined;
         return (
           <span key={f.key} className={styles.value}>
             {dot !== undefined && <span className={styles.dot} style={{ background: dot }} aria-hidden="true" />}
@@ -86,8 +88,18 @@ interface RowProps extends Pick<PaneLegendProps, 'readouts' | 'bars' | 'rebasedA
   config: IndicatorConfig;
 }
 
+/** Why a formula cannot be drawn, or `null` when it can (and for anything that is not a formula). */
+function formulaProblem(kind: string, expr: string | undefined): string | null {
+  if (!isFormulaKind(kind)) return null;
+  const compiled = compile(expr ?? '');
+  return compiled.ok ? null : compiled.error.message;
+}
+
 function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: RowProps) {
-  const spec = catalogEntry(config.kind);
+  const spec = specFor(config);
+  // A formula that no longer compiles (an old save, an edit) says so here and draws nothing. Checked only when it changes.
+  const expr = config.formula?.expr;
+  const broken = useMemo(() => formulaProblem(config.kind, expr), [config.kind, expr]);
   if (!spec) return null;
   const title = indicatorTitle(spec.label, config.params);
   const needs = spec.warmup(config.params);
@@ -97,9 +109,19 @@ function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: R
 
   return (
     <div className={styles.row} role="group" aria-label={title} data-hidden={config.visible ? undefined : 'true'}>
-      <span className={styles.name}>{name}</span>
+      {isFormulaKind(config.kind) ? (
+        <span className={`${styles.name} ${styles.clip}`} title={title}>
+          {name}
+        </span>
+      ) : (
+        <span className={styles.name}>{name}</span>
+      )}
       {config.params.length > 0 && <span className={styles.params}>{config.params.join(', ')}</span>}
-      {waiting ? (
+      {broken !== null ? (
+        <span className={styles.broken} title={broken}>
+          {broken}
+        </span>
+      ) : waiting ? (
         <span className={styles.warm}>needs {needs} sessions</span>
       ) : config.visible ? (
         <span className={styles.values}>

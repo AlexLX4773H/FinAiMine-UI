@@ -1,7 +1,15 @@
 // The chart's layout (section 9.5) as a pure reducer, and the undo history around it. One history for the whole chart:
 // a range or a type is a step just as an added indicator is, and so is a finished drawing change (section 9.2).
 import { useCallback, useMemo, useReducer } from 'react';
-import { DEFAULTS, type ChartLayout, type ChartType, type IndicatorConfig, type Interval, type RangeKey } from '../../lib/prefs/schema';
+import {
+  DEFAULTS,
+  type ChartLayout,
+  type ChartType,
+  type IndicatorConfig,
+  type Interval,
+  type RangeKey,
+  type SavedFormula,
+} from '../../lib/prefs/schema';
 import { sanitizeCompare } from './compare';
 import { sameDrawings } from './drawings';
 import { catalogEntry, newConfig } from './indicators/catalog';
@@ -18,6 +26,8 @@ export type LayoutAction =
   | { type: 'setInterval'; value: Interval }
   /** `color` is chosen by the caller (it comes from the design tokens, which a reducer does not read): `colorForNew`. */
   | { type: 'addIndicator'; kind: string; color: string | null }
+  /** A formula, whole: its `kind` is what `registerFormulaIndicator` answered, so the layout holds all that draws it. */
+  | { type: 'addFormula'; kind: string; formula: SavedFormula }
   | { type: 'updateIndicator'; id: string; patch: IndicatorPatch }
   | { type: 'removeIndicator'; id: string }
   /** The ids of the series compared with the stock (`"nifty50"`, a symbol, or `fund:<code>`), in the order they were added. */
@@ -53,6 +63,21 @@ export function layoutReducer(state: ChartLayout, a: LayoutAction): ChartLayout 
       if (!spec) return state;
       const id = freeId(a.kind, new Set(state.indicators.map((i) => i.id)));
       return { ...state, indicators: [...state.indicators, newConfig(spec, id, a.color)] };
+    }
+    case 'addFormula': {
+      const { formula } = a;
+      const id = freeId('formula', new Set(state.indicators.map((i) => i.id)));
+      const config: IndicatorConfig = {
+        id,
+        kind: a.kind,
+        params: [],
+        color: formula.color,
+        width: formula.width,
+        visible: true,
+        pane: formula.plotIn,
+        formula: { expr: formula.expr, style: formula.style },
+      };
+      return { ...state, indicators: [...state.indicators, config] };
     }
     case 'updateIndicator': {
       const current = state.indicators.find((i) => i.id === a.id);

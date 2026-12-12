@@ -101,3 +101,11 @@
   font-size: var(--t-sm);
   line-height: var(--t-sm-lh);
 }
+
+/* A formula can have any name: it keeps to one line, and the row says it all on hover through its title. */
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

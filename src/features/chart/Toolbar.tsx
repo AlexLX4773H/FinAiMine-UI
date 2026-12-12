@@ -73,6 +73,8 @@ interface ToolbarProps {
   drawingToolsHidden?: boolean;
   /** The indicator menu, which owns its own trigger. */
   indicators?: ReactNode;
+  /** The button that opens the formula editor. */
+  formula?: ReactNode;
   /** The compare popover, which owns its own trigger. */
   compare?: ReactNode;
   /**
@@ -100,6 +102,7 @@ export function Toolbar({
   onRedo,
   drawingToolsHidden = false,
   indicators,
+  formula,
   compare,
   portalContainer,
 }: ToolbarProps) {
@@ -135,6 +138,7 @@ export function Toolbar({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       {indicators}
+      {formula}
       {compare}
       <div className={styles.end}>
         <IconButton

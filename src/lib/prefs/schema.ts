@@ -12,6 +12,12 @@ export type RangeKey = '1M' | '3M' | '6M' | 'YTD' | '1Y' | '3Y' | '5Y' | 'All';
 export type ChartType = 'candles' | 'line' | 'area';
 export type Interval = 'D' | 'W' | 'M';
 
+/** What a formula on the chart is, so a layout holds it whole: the saved ones and the ones applied once. */
+export interface FormulaPlot {
+  expr: string;
+  style: 'line' | 'histogram';
+}
+
 export interface IndicatorConfig {
   id: string;
   kind: string;
@@ -20,6 +26,8 @@ export interface IndicatorConfig {
   width: 1 | 2;
   visible: boolean;
   pane: 'price' | 'own';
+  /** Only on a formula (`kind` is `formula:<name>`). A layout saved before formulas has none anywhere. */
+  formula?: FormulaPlot;
 }
 
 export interface ChartLayout {

@@ -160,3 +160,21 @@
     animation: none;
   }
 }
+
+/* A formula that cannot be drawn says why, in one line: the full message is on hover. */
+.broken {
+  min-width: 0;
+  max-width: 48ch;
+  overflow: hidden;
+  color: var(--down);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A formula is named by its writer, who may have written a lot: one line, the whole name on hover. */
+.clip {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -3,15 +3,18 @@ import { Activity, Check, Search } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import menu from '../../components/menu.module.css';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
-import type { IndicatorConfig } from '../../lib/prefs/schema';
+import type { IndicatorConfig, SavedFormula } from '../../lib/prefs/schema';
 import styles from './IndicatorMenu.module.css';
-import { CATALOG, GROUPS, indicatorTitle, type CatalogEntry, type IndicatorGroup } from './indicators/catalog';
+import { CATALOG, GROUPS, formulaKind, indicatorTitle, type CatalogEntry } from './indicators/catalog';
 import toolbar from './Toolbar.module.css';
 
 interface IndicatorMenuProps {
   /** What is on the chart now: a kind that is already there shows how many times. */
   indicators: IndicatorConfig[];
   onAdd: (kind: string) => void;
+  /** The user's saved formulas, listed last under My formulas. */
+  formulas: readonly SavedFormula[];
+  onAddFormula: (formula: SavedFormula) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Bumped to pull focus back to the search box while the menu is open (the `/` key). */
@@ -21,22 +24,49 @@ interface IndicatorMenuProps {
   returnFocus: MutableRefObject<HTMLElement | null>;
 }
 
-function matches(entry: CatalogEntry, query: string): boolean {
+const FORMULAS_GROUP = 'My formulas';
+const NO_FORMULAS = 'None saved yet. Write one with Formula.';
+
+function matchesText(haystack: string[], query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const haystack = [entry.label, entry.kind, entry.group, ...entry.keywords].join(' ').toLowerCase();
-  return words.every((w) => haystack.includes(w));
+  const text = haystack.join(' ').toLowerCase();
+  return words.every((w) => text.includes(w));
 }
 
-/** The menu's results, in group order. */
-function grouped(query: string): Array<{ group: IndicatorGroup; entries: CatalogEntry[] }> {
-  return GROUPS.map((group) => ({ group, entries: CATALOG.filter((e) => e.group === group && matches(e, query)) })).filter(
-    (g) => g.entries.length > 0,
-  );
+/** One thing the menu can add: a kind from the catalog, or one of the user's formulas. */
+interface Row {
+  /** Unique in the menu; an id is made of it, so a formula's is its place in the list and never its name. */
+  key: string;
+  label: string;
+  /** The parameters it starts with, shown dimly after the name. */
+  params: string;
+  count: number;
+  add: () => void;
+  /** What a screen reader hears when it is added. */
+  added: string;
 }
+
+interface Section {
+  group: string;
+  rows: Row[];
+}
+
+/** The id fragment of a group name. */
+const slug = (group: string) => group.replace(/\s+/g, '-');
 
 /** Adds an indicator to the chart: a search box over the catalog, in groups, with a full keyboard path. */
-export function IndicatorMenu({ indicators, onAdd, open, onOpenChange, focusSignal, container, returnFocus }: IndicatorMenuProps) {
+export function IndicatorMenu({
+  indicators,
+  onAdd,
+  formulas,
+  onAddFormula,
+  open,
+  onOpenChange,
+  focusSignal,
+  container,
+  returnFocus,
+}: IndicatorMenuProps) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [added, setAdded] = useState('');
@@ -45,10 +75,38 @@ export function IndicatorMenu({ indicators, onAdd, open, onOpenChange, focusSign
   const openRef = useRef(open);
   openRef.current = open;
   const listId = useId();
-  const optionId = (kind: string) => `${listId}-${kind}`;
+  const optionId = (row: Row) => `${listId}-${row.key}`;
 
-  const groups = useMemo(() => grouped(query), [query]);
-  const flat = useMemo(() => groups.flatMap((g) => g.entries), [groups]);
+  const sections = useMemo((): Section[] => {
+    const countOf = (kind: string) => indicators.filter((i) => i.kind === kind).length;
+    const fromCatalog = (entry: CatalogEntry): Row => ({
+      key: entry.kind,
+      label: entry.label,
+      params: entry.defaults.join(', '),
+      count: countOf(entry.kind),
+      add: () => onAdd(entry.kind),
+      added: `Added ${indicatorTitle(entry.label, entry.defaults)}`,
+    });
+    const found = GROUPS.map((group) => ({
+      group: group as string,
+      rows: CATALOG.filter((e) => e.group === group && matchesText([e.label, e.kind, e.group, ...e.keywords], query)).map(fromCatalog),
+    }));
+    const mine = formulas
+      .filter((f) => matchesText([f.name, 'formula', FORMULAS_GROUP], query))
+      .map((f, i): Row => ({
+        key: `formula-${i}`,
+        label: f.name,
+        params: '',
+        count: countOf(formulaKind(f.name)),
+        add: () => onAddFormula(f),
+        added: `Added ${f.name}`,
+      }));
+    return [...found, { group: FORMULAS_GROUP, rows: mine }].filter(
+      // With nothing saved, the group says how to make one, until a search has no use for it.
+      (s) => s.rows.length > 0 || (s.group === FORMULAS_GROUP && formulas.length === 0 && query.trim() === ''),
+    );
+  }, [query, indicators, formulas, onAdd, onAddFormula]);
+  const flat = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
   const current = flat[Math.min(active, flat.length - 1)];
 
   useEffect(() => {
@@ -65,12 +123,12 @@ export function IndicatorMenu({ indicators, onAdd, open, onOpenChange, focusSign
   }, [open]);
 
   useEffect(() => {
-    if (open && current) document.getElementById(optionId(current.kind))?.scrollIntoView?.({ block: 'nearest' });
+    if (open && current) document.getElementById(optionId(current))?.scrollIntoView?.({ block: 'nearest' });
   }, [open, current]);
 
-  const add = (entry: CatalogEntry) => {
-    onAdd(entry.kind);
-    setAdded(`Added ${indicatorTitle(entry.label, entry.defaults)}`);
+  const add = (row: Row) => {
+    row.add();
+    setAdded(row.added);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -143,7 +201,7 @@ export function IndicatorMenu({ indicators, onAdd, open, onOpenChange, focusSign
               role="combobox"
               aria-expanded="true"
               aria-controls={listId}
-              aria-activedescendant={current ? optionId(current.kind) : undefined}
+              aria-activedescendant={current ? optionId(current) : undefined}
               aria-label="Search indicators"
               placeholder="Search indicators"
               autoComplete="off"
@@ -157,39 +215,37 @@ export function IndicatorMenu({ indicators, onAdd, open, onOpenChange, focusSign
             />
           </div>
           <div id={listId} role="listbox" aria-label="Indicators" className={styles.list}>
-            {groups.map(({ group, entries }) => (
-              <div key={group} role="group" aria-labelledby={`${listId}-g-${group}`}>
-                <div id={`${listId}-g-${group}`} className={`${menu.label} ${styles.group}`}>
+            {sections.map(({ group, rows }) => (
+              <div key={group} role="group" aria-labelledby={`${listId}-g-${slug(group)}`}>
+                <div id={`${listId}-g-${slug(group)}`} className={`${menu.label} ${styles.group}`}>
                   {group}
                 </div>
-                {entries.map((entry) => {
-                  const count = indicators.filter((i) => i.kind === entry.kind).length;
-                  return (
-                    <div
-                      key={entry.kind}
-                      id={optionId(entry.kind)}
-                      role="option"
-                      aria-selected={entry === current}
-                      data-active={entry === current ? 'true' : undefined}
-                      className={`${menu.item} ${menu.spread} ${styles.option}`}
-                      // The search box keeps focus: a click adds, and focus stays where the keyboard is.
-                      onMouseDown={(event) => event.preventDefault()}
-                      onMouseMove={() => setActive(flat.indexOf(entry))}
-                      onClick={() => add(entry)}
-                    >
-                      <span>
-                        {entry.label}
-                        {entry.defaults.length > 0 && <span className={styles.params}> {entry.defaults.join(', ')}</span>}
+                {rows.map((row) => (
+                  <div
+                    key={row.key}
+                    id={optionId(row)}
+                    role="option"
+                    aria-selected={row === current}
+                    data-active={row === current ? 'true' : undefined}
+                    className={`${menu.item} ${menu.spread} ${styles.option}`}
+                    // The search box keeps focus: a click adds, and focus stays where the keyboard is.
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseMove={() => setActive(flat.indexOf(row))}
+                    onClick={() => add(row)}
+                  >
+                    <span className={styles.name}>
+                      {row.label}
+                      {row.params !== '' && <span className={styles.params}> {row.params}</span>}
+                    </span>
+                    {row.count > 0 && (
+                      <span className={styles.count}>
+                        <Check size={14} strokeWidth={1.5} aria-hidden />
+                        {row.count > 1 ? `${row.count} on chart` : 'On chart'}
                       </span>
-                      {count > 0 && (
-                        <span className={styles.count}>
-                          <Check size={14} strokeWidth={1.5} aria-hidden />
-                          {count > 1 ? `${count} on chart` : 'On chart'}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                    )}
+                  </div>
+                ))}
+                {rows.length === 0 && <p className={styles.empty}>{NO_FORMULAS}</p>}
               </div>
             ))}
             {flat.length === 0 && <p className={styles.empty}>No indicator matches &ldquo;{query.trim()}&rdquo;</p>}

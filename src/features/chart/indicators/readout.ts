@@ -3,7 +3,7 @@
 import { num, shares, signed } from '../../../lib/format';
 import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { IndicatorReadouts, IndicatorValue } from '../engine';
-import { catalogEntry, indicatorTitle, type CatalogEntry } from './catalog';
+import { indicatorTitle, isFormulaKind, specFor, type CatalogEntry } from './catalog';
 
 const KEY_OF_SPIKE = 'spike';
 
@@ -14,6 +14,8 @@ export function spikeText(delivery: number, average: number | null): string {
 
 /** One figure, in the unit it is measured in. */
 function formatFigure(kind: string, key: string, value: number): string {
+  // A formula is in whatever unit its writer made: a ratio of 0.0123 must not read 0.01, nor a price 12.3456.
+  if (isFormulaKind(kind)) return num(value, Math.abs(value) < 1 ? 4 : 2);
   switch (kind) {
     case 'volume':
     case 'obv':
@@ -73,7 +75,7 @@ export function spikeLine(values: readonly IndicatorValue[]): string | null {
 export function announceIndicators(configs: readonly IndicatorConfig[], readouts: IndicatorReadouts, bars: number): string {
   const parts: string[] = [];
   configs.forEach((config) => {
-    const spec = catalogEntry(config.kind);
+    const spec = specFor(config);
     if (!spec || !config.visible) return;
     const title = indicatorTitle(spec.label, config.params);
     const needs = spec.warmup(config.params);

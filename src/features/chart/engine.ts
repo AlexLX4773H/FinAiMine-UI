@@ -1,6 +1,6 @@
 // The one seam between the app and the chart library. Everything outside `kline.ts` talks to this, so the
 // workspace and the toolbar can be tested against a fake and the library could be swapped without touching them.
-import type { ChartType, IndicatorConfig, Interval } from '../../lib/prefs/schema';
+import type { ChartType, IndicatorConfig, Interval, SavedFormula } from '../../lib/prefs/schema';
 import type { Bar } from './bars';
 
 export type DrawingTool =
@@ -127,6 +127,12 @@ export interface ChartEngine {
   addIndicator(cfg: IndicatorConfig): void;
   updateIndicator(cfg: IndicatorConfig): void;
   removeIndicator(id: string): void;
+  /**
+   * Draws a formula as a temporary indicator while it is being written, or takes it away with `null`. It is not one of
+   * the layout's indicators: it has no legend and is never reported, so it makes no step in the history. A new expression
+   * or paint updates the one that is there; a change of pane or style draws it again where it belongs.
+   */
+  previewFormula(formula: SavedFormula | null): void;
   /** Sets the height of the pane an indicator owns; `null` is the height a pane starts with. */
   setPaneHeight(id: string, height: number | null): void;
   /**
