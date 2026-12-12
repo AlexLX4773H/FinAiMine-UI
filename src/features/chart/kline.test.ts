@@ -1481,7 +1481,8 @@ describe('createKlineEngine formulas', () => {
 });
 
 describe('createKlineEngine price pane floor', () => {
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  // The squeeze takes a few turns (it asks, the library lays out, it looks again).
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 40));
   const rsi = config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' });
   const macd = config({ id: 'macd', kind: 'macd', params: [12, 26, 9], pane: 'own' });
 
@@ -1507,7 +1508,7 @@ describe('createKlineEngine price pane floor', () => {
     engine.addIndicator(macd);
     await tick();
     const squeezed = library.setPaneOptions.mock.calls.map(([o]) => o as { id: string; height: number });
-    expect(squeezed.map((o) => o.id).sort()).toEqual(['p1', 'p2']);
+    expect([...new Set(squeezed.map((o) => o.id))].sort()).toEqual(['p1', 'p2']);
     squeezed.forEach((o) => expect(o.height).toBeLessThan(100));
     squeezed.forEach((o) => expect(o.height).toBeGreaterThanOrEqual(48));
   });
@@ -1531,5 +1532,75 @@ describe('createKlineEngine price pane floor', () => {
     engine.resize();
     await tick();
     expect(library.setPaneOptions).toHaveBeenCalledWith({ id: 'p1', height: 140 });
+  });
+
+  describe('when a height is set from outside the squeeze (a drag, and its undo and redo)', () => {
+    const CHART = 300;
+    /** What the candle pane is left with: the chart, less the axis, the hairlines and the panes under it. */
+    const priceHeight = () => CHART - 40 - 2 * 2 - (library.panes.p1.height + library.panes.p2.height);
+
+    beforeEach(() => {
+      library.chartHeight = CHART;
+      // The library does what it is asked, so what the adapter does next is read from the panes as they are.
+      library.setPaneOptions.mockImplementation(({ id, height }: { id: string; height: number }) => {
+        library.panes[id] = { ...library.panes[id], height };
+      });
+    });
+    afterEach(() => library.setPaneOptions.mockReset());
+
+    async function squeezed() {
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.addIndicator(rsi);
+      engine.addIndicator(macd);
+      await tick();
+      expect(priceHeight()).toBeGreaterThanOrEqual(140);
+      return engine;
+    }
+
+    it('keeps the candle pane its floor when a drag is undone and done again', async () => {
+      const engine = await squeezed();
+      // The drag: the user makes the first pane taller, and lets go.
+      library.panes.p1 = { top: 101, height: 120 };
+      library.actions.get('onPaneDrag')?.();
+      document.dispatchEvent(new Event('pointerup'));
+      // Undo puts the height it started with back (none saved: the one a pane starts with), and redo the dragged one.
+      engine.setPaneHeight('rsi', null);
+      await tick();
+      expect(priceHeight()).toBeGreaterThanOrEqual(140);
+      engine.setPaneHeight('rsi', 120);
+      await tick();
+      expect(priceHeight()).toBeGreaterThanOrEqual(140);
+      engine.setPaneHeight('rsi', null);
+      await tick();
+      expect(priceHeight()).toBeGreaterThanOrEqual(140);
+    });
+
+    it('does not ask the library for a height for ever when it will not give it', async () => {
+      library.setPaneOptions.mockImplementation(() => undefined);
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.addIndicator(rsi);
+      engine.addIndicator(macd);
+      await tick();
+      await tick();
+      const asked = library.setPaneOptions.mock.calls.length;
+      await tick();
+      expect(library.setPaneOptions.mock.calls.length).toBe(asked);
+      expect(asked).toBeLessThanOrEqual(8);
+    });
+
+    it('lets a dragged pane keep its height while the chart holds it with the floor', async () => {
+      library.chartHeight = 800;
+      const engine = createKlineEngine(document.createElement('div'));
+      engine.addIndicator(rsi);
+      engine.addIndicator(macd);
+      await tick();
+      library.panes.p1 = { top: 101, height: 160 };
+      library.actions.get('onPaneDrag')?.();
+      document.dispatchEvent(new Event('pointerup'));
+      library.setPaneOptions.mockClear();
+      engine.resize();
+      await tick();
+      expect(library.setPaneOptions).not.toHaveBeenCalled();
+    });
   });
 });

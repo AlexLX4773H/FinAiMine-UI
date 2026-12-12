@@ -1,7 +1,9 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { fireEvent, render, screen } from '@testing-library/react';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrawingBar } from './DrawingBar';
+
 
 function mount() {
   return render(

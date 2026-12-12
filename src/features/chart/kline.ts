@@ -244,11 +244,15 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   // The formula being written: drawn like one of the layout's, but kept out of `added` (no layout, no history). It has
   // a pane box and readouts, so its legend row can name it and show its value; its height is never saved.
   let preview: IndicatorConfig | null = null;
-  // The height each own-pane indicator asked for: the one it starts with, a saved one, or one the user dragged to.
-  // A short chart squeezes the panes below it so the candles keep room, and gives it back when there is room again.
+  // The height each own-pane indicator asked for: the one it starts with, a saved one, or one the user dragged to
+  // (an undo or a redo of a drag asks again). A short chart squeezes the panes below it so the candles keep room, and
+  // gives it back when there is room again. The floor wins over a dragged height too, on the next layout; the ask is kept.
   const wanted = new Map<string, number>();
-  // The height last asked of each pane by the squeeze, so a pane the library will not make that tall is not asked forever.
-  const squeezedTo = new Map<string, number>();
+  // The panes the squeeze has made shorter than they asked: only those are given their height back.
+  const squeezed = new Set<string>();
+  // How many times in a row the squeeze has asked the library, so a pane it will not make that tall is not asked for ever.
+  let squeezeRounds = 0;
+  const MAX_SQUEEZE_ROUNDS = 3;
   let lastPanes = '';
   let layoutTimer: ReturnType<typeof setTimeout> | null = null;
   // Whether the view was fitted when an indicator change began, until the layout that change causes has settled.
@@ -373,7 +377,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   /**
    * On a short chart the panes under the candles would leave them a few pixels. They are squeezed (each in proportion
    * to what it asked for, never below a floor) so the candle pane keeps room, and are given back what they asked for
-   * when the chart grows. What a pane asked for is kept, so squeezing is never saved as a height.
+   * when the chart grows. What a pane asked for is kept, so squeezing is never saved as a height. A height set from
+   * outside (a drag, an undo or a redo of one) is followed by a settle, which squeezes again from what the panes are now.
    */
   const keepPriceRoom = (): boolean => {
     const panes = ownPanes().flatMap((cfg) => {
@@ -391,13 +396,13 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     panes.forEach(({ paneId, ask }) => {
       const fits = asked <= budget;
       // A pane that was not squeezed is where the library or the user put it: only a squeeze is undone.
-      if (fits && !squeezedTo.has(paneId)) return;
+      if (fits && !squeezed.has(paneId)) return;
       const height = fits ? ask : Math.max(least, Math.floor((ask * budget) / asked));
+      if (fits) squeezed.delete(paneId);
+      else squeezed.add(paneId);
+      // Compared with where the pane is now, not with what was asked last time: it may have been moved since.
       const now = chart.getSize(paneId, 'root')?.height;
       if (now !== undefined && Math.abs(now - height) <= 1) return;
-      if (squeezedTo.get(paneId) === height) return;
-      if (fits) squeezedTo.delete(paneId);
-      else squeezedTo.set(paneId, height);
       chart.setPaneOptions({ id: paneId, height });
       changed = true;
     });
@@ -425,7 +430,9 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     paneListeners.forEach((cb) => cb(boxes));
   };
   // The library calculates and lays out a turn after it is asked to, so what it knows is read once that turn has passed.
-  const settleLayout = () => {
+  // `again` is the squeeze looking once more at what the library laid out; anything else is news, and starts the count afresh.
+  const settleLayout = (again = false) => {
+    if (!again) squeezeRounds = 0;
     if (layoutTimer !== null) clearTimeout(layoutTimer);
     layoutTimer = setTimeout(() => {
       layoutTimer = null;
@@ -436,10 +443,12 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       fitBefore = null;
       if (refit) fit();
       // A squeeze changes the panes, so the library lays out once more, and what is read is read after that.
-      if (keepPriceRoom()) {
-        settleLayout();
+      if (squeezeRounds < MAX_SQUEEZE_ROUNDS && keepPriceRoom()) {
+        squeezeRounds += 1;
+        settleLayout(true);
         return;
       }
+      squeezeRounds = 0;
       emitPanes();
       emitReadouts();
     }, LAYOUT_SETTLE_MS);
