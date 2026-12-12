@@ -9,6 +9,7 @@ import {
   sentimentCalc,
   spikesCalc,
   versusNiftyCalc,
+  versusNiftyShouldUpdate,
   volumeCalc,
   windowMean,
   type FinaiFields,
@@ -229,15 +230,120 @@ describe('OBV', () => {
   });
 });
 
+/** What the registration test saw registered: the library keeps these, so a later test can try them. */
+let registeredTemplates: Array<Parameters<typeof registerIndicator>[0]> = [];
+
 describe('registration', () => {
   beforeEach(() => vi.mocked(registerIndicator).mockClear());
 
   it('registers every custom catalog entry once, under the catalog name', () => {
     registerFinAiMineIndicators();
     registerFinAiMineIndicators();
-    const names = vi.mocked(registerIndicator).mock.calls.map(([template]) => template.name);
+    registeredTemplates = vi.mocked(registerIndicator).mock.calls.map(([template]) => template);
+    const names = registeredTemplates.map((template) => template.name);
     const custom = CATALOG.filter((e) => e.source === 'custom').map((e) => e.engineName);
     expect([...names].sort()).toEqual([...custom].sort());
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('vs Nifty in the library', () => {
+  /**
+   * The parts of the library's `overrideIndicator` that decide this: a changed `extendData` is merged into the old one key
+   * by key, the old one is kept to compare with, and `shouldUpdate` decides whether the result is calculated again.
+   */
+  const DAY = 86_400_000;
+  type Template = Parameters<typeof registerIndicator>[0];
+  const template = (): Template => {
+    const found = registeredTemplates.find((t) => t.name === 'FINAI_VS_NIFTY');
+    if (!found) throw new Error('not registered');
+    return found;
+  };
+
+  function mini(t: Template, rows: ReturnType<typeof row>[], extendData: Record<string, unknown>) {
+    const merge = (into: Record<string, unknown>, from: Record<string, unknown>) => {
+      for (const [key, value] of Object.entries(from)) {
+        const here = into[key];
+        if (value && typeof value === 'object' && here && typeof here === 'object') merge(here as Record<string, unknown>, value as Record<string, unknown>);
+        else into[key] = value && typeof value === 'object' ? structuredClone(value) : value;
+      }
+    };
+    const indicator = { ...t, figures: structuredClone((t.figures ?? []).map(({ styles: _styles, ...figure }) => figure)), calcParams: t.calcParams ?? [], extendData: structuredClone(extendData), result: [] as unknown[] } as unknown as {
+      calc: (list: unknown[], i: unknown) => unknown[];
+      calcParams: unknown[];
+      figures: unknown[];
+      shouldUpdate: (a: unknown, b: unknown) => { calc: boolean; draw: boolean };
+      extendData: Record<string, unknown>;
+      result: unknown[];
+    };
+    const calc = () => {
+      indicator.result = indicator.calc(rows, indicator);
+    };
+    calc();
+    return {
+      ratios: () => (indicator.result as Array<{ ratio: number | null }>).map((r) => r.ratio),
+      override(next: Record<string, unknown>) {
+        const prev = {
+          calcParams: structuredClone(indicator.calcParams),
+          figures: structuredClone(indicator.figures),
+          calc: indicator.calc,
+          extendData: structuredClone(indicator.extendData),
+        };
+        merge(indicator.extendData, next);
+        const check = indicator.shouldUpdate(prev, indicator);
+        if (check.calc) calc();
+        return check;
+      },
+    };
+  }
+
+  const stock = [100, 110, 121, 133, 146].map((close, i) => row({ timestamp: i * DAY, closeValue: close }));
+  const closes = (...values: number[]) => Object.fromEntries(values.map((v, i) => [i * DAY, v]));
+  const style = (over: Record<string, unknown>) => ({ anchor: null, nifty: {}, niftyVersion: 0, ...over });
+
+  it('is calculated again when the window starts on a different session', () => {
+    const line = mini(template(), stock, style({ nifty: closes(100, 100, 100, 100, 100), niftyVersion: 1 }));
+    expect(line.ratios()[0]).toBe(100);
+    expect(line.override({ anchor: 2 * DAY }).calc).toBe(true);
+    // The line reads 100 at the session the window opened on, as the legend says.
+    expect(line.ratios()[2]).toBeCloseTo(100, 9);
+    expect(line.ratios()[4]).toBeCloseTo(120.66, 1);
+    expect(line.override({ anchor: 1 * DAY }).calc).toBe(true);
+    expect(line.ratios()[1]).toBeCloseTo(100, 9);
+    expect(line.override({ anchor: null }).calc).toBe(true);
+    expect(line.ratios()[0]).toBe(100);
+  });
+
+  it('fills in when the index arrives after the line was made', () => {
+    const line = mini(template(), stock, style({}));
+    expect(line.ratios()).toEqual([null, null, null, null, null]);
+    expect(line.override({ nifty: closes(100, 100, 100, 100, 100), niftyVersion: 1 }).calc).toBe(true);
+    expect(line.ratios()[0]).toBe(100);
+    expect(line.ratios()[4]).toBeCloseTo(146, 9);
+  });
+
+  it('forgets a session the index no longer has, which the library would otherwise keep', () => {
+    const line = mini(template(), stock, style({ nifty: closes(100, 100, 100, 100, 100), niftyVersion: 1 }));
+    line.override({ nifty: { [DAY]: null, [2 * DAY]: null }, niftyVersion: 2 });
+    expect(line.ratios()).toEqual([100, null, null, expect.closeTo(133, 6), expect.closeTo(146, 6)]);
+  });
+
+  it('only redraws when the paint changes', () => {
+    const line = mini(template(), stock, style({ nifty: closes(100, 100, 100, 100, 100), niftyVersion: 1 }));
+    expect(line.override({ color: '#abcdef', width: 2 })).toEqual({ calc: false, draw: true });
+  });
+});
+
+describe('versusNiftyShouldUpdate', () => {
+  const base = { calcParams: [], figures: [{ key: 'ratio' }], calc: () => [] };
+
+  it('calculates again for a new anchor or a new version of the index, and for what the library already checks', () => {
+    const prev = { ...base, extendData: { anchor: 1, niftyVersion: 1 } };
+    expect(versusNiftyShouldUpdate(prev, { ...prev, extendData: { anchor: 2, niftyVersion: 1 } }).calc).toBe(true);
+    expect(versusNiftyShouldUpdate(prev, { ...prev, extendData: { anchor: 1, niftyVersion: 2 } }).calc).toBe(true);
+    expect(versusNiftyShouldUpdate(prev, { ...prev, extendData: { anchor: null, niftyVersion: 1 } }).calc).toBe(true);
+    expect(versusNiftyShouldUpdate(prev, { ...prev, calcParams: [5] }).calc).toBe(true);
+    expect(versusNiftyShouldUpdate(prev, { ...prev, calc: () => [] }).calc).toBe(true);
+    expect(versusNiftyShouldUpdate(prev, { ...prev, extendData: { anchor: 1, niftyVersion: 1, color: 'x' } })).toEqual({ calc: false, draw: true });
   });
 });

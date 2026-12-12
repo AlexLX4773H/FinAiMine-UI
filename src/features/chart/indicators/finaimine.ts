@@ -34,10 +34,16 @@ export interface FinaiStyle {
   /** When the window the chart shows starts (a timestamp), for the line that is rebased to it. `null`: the first bar. */
   anchor: number | null;
   /**
-   * The Nifty 50's closes by session timestamp. A session the index has no close for is not in it. A plain object, not a
-   * `Map`: the library clones `extendData`, and a clone of a `Map` is empty.
+   * The Nifty 50's closes by session timestamp. A session the index has no close for is not in it, or is `null`: the
+   * library merges a changed `extendData` into the old one key by key, so a session that has gone is sent as `null`. A
+   * plain object, not a `Map`: the library clones `extendData`, and a clone of a `Map` is empty.
    */
-  nifty: Readonly<Record<number, number>>;
+  nifty: Readonly<Record<number, number | null>>;
+  /**
+   * Counts the times the Nifty's closes were replaced. The library recalculates an indicator only when its parameters or
+   * calculation change, and not when its `extendData` does, so this and `anchor` are what `versusNiftyShouldUpdate` watches.
+   */
+  niftyVersion: number;
   /** The up and down colours at the opacity of a bar, so a histogram sits behind the lines. */
   upSoft: string;
   downSoft: string;
@@ -112,12 +118,12 @@ export interface VersusNiftyResult {
  */
 export function versusNiftyCalc(
   rows: readonly (FinaiFields & Pick<KLineData, 'timestamp'>)[],
-  nifty: Readonly<Record<number, number>>,
+  nifty: Readonly<Record<number, number | null>>,
   anchor: number | null = null,
 ): VersusNiftyResult[] {
   const ratioOf = (r: FinaiFields & Pick<KLineData, 'timestamp'>): Num => {
-    const index: number | undefined = nifty[r.timestamp];
-    return r.gap || r.closeValue === null || index === undefined || index <= 0 ? null : r.closeValue / index;
+    const index: number | null | undefined = nifty[r.timestamp];
+    return r.gap || r.closeValue === null || index === undefined || index === null || index <= 0 ? null : r.closeValue / index;
   };
   const ratios = rows.map(ratioOf);
   const first = rows.findIndex((r, i) => (anchor === null || r.timestamp >= anchor) && ratios[i] !== null);
@@ -196,6 +202,30 @@ export function obvCalc(rows: readonly FinaiFields[], period: number): ObvResult
 }
 
 const state = { done: false };
+
+interface UpdateCheck {
+  calcParams: unknown;
+  figures: unknown;
+  calc: unknown;
+  extendData?: unknown;
+}
+
+/**
+ * When the library should calculate the `vs Nifty` line again, and when only redraw it. Its default looks at the
+ * parameters, the figures and the calculation, and never at `extendData`, so a new window start or new Nifty closes would
+ * only redraw the old figures. The paint in `extendData` changes without a recalculation.
+ */
+export function versusNiftyShouldUpdate(prev: UpdateCheck, current: UpdateCheck): { calc: boolean; draw: boolean } {
+  const was = (prev.extendData ?? {}) as Partial<FinaiStyle>;
+  const now = (current.extendData ?? {}) as Partial<FinaiStyle>;
+  const calc =
+    JSON.stringify(prev.calcParams) !== JSON.stringify(current.calcParams) ||
+    JSON.stringify(prev.figures) !== JSON.stringify(current.figures) ||
+    prev.calc !== current.calc ||
+    (was.anchor ?? null) !== (now.anchor ?? null) ||
+    was.niftyVersion !== now.niftyVersion;
+  return { calc, draw: true };
+}
 
 /** The paint the adapter put on the indicator when it was created. */
 function style(indicator: { extendData: unknown }): FinaiStyle {
@@ -298,6 +328,7 @@ export function registerFinAiMineIndicators(): void {
     series: 'normal',
     precision: 1,
     figures: [{ key: 'ratio', title: 'vs Nifty: ', type: 'line', styles: lineStyle((s) => s.color ?? s.silver) }],
+    shouldUpdate: versusNiftyShouldUpdate,
     calc: (list, indicator) => {
       const { anchor = null, nifty = {} } = (indicator.extendData ?? {}) as Partial<FinaiStyle>;
       return versusNiftyCalc(rowsOf(list), nifty, anchor);

@@ -42,6 +42,8 @@ const SETTLE_MS = 150;
 const MIN_BAR_SPACE = 0.4;
 const MAX_FIT_BAR_SPACE = 48;
 const RIGHT_OFFSET_PX = 8;
+/** The most blank plot, as a share of its width, that a whole-pixel bar space may leave on the right of a fitted range. */
+const MAX_FIT_SLACK = 0.02;
 const ZOOM_BASE = 1.1;
 const AREA_ALPHA = 0.14;
 const INDICATOR_PRECISION = 2;
@@ -162,12 +164,36 @@ function indicatorStyles(cfg: IndicatorConfig, colors: ChartColors) {
 }
 
 /** What a FinAiMine indicator paints with. It reaches the library as the indicator's `extendData`. */
-function finaiStyle(cfg: IndicatorConfig, colors: ChartColors, anchor: number | null, nifty: Readonly<Record<number, number>>): FinaiStyle {
+/**
+ * How the chosen range's bars are laid across a plot `width` pixels wide: the bar space, the gap kept right of the last
+ * bar, and whether the range then fills the plot from its left edge with nothing before it. The bars take the width less
+ * the right gap, in whole pixels (crisp one-pixel outlines) when that leaves little blank, and exactly otherwise; any blank
+ * goes on the right, so the first bar is never pushed off the left edge and no earlier one shows.
+ */
+export function fitLayout(width: number, count: number): { space: number; offset: number; fills: boolean } {
+  const room = width - RIGHT_OFFSET_PX;
+  const exact = room / Math.max(count, 1);
+  if (exact >= MAX_FIT_BAR_SPACE) return { space: MAX_FIT_BAR_SPACE, offset: RIGHT_OFFSET_PX, fills: false };
+  if (exact < MIN_BAR_SPACE) return { space: MIN_BAR_SPACE, offset: RIGHT_OFFSET_PX, fills: false };
+  const whole = Math.floor(exact);
+  const slack = room - whole * count;
+  if (whole >= 2 && slack <= width * MAX_FIT_SLACK) return { space: whole, offset: RIGHT_OFFSET_PX + slack, fills: true };
+  return { space: exact, offset: RIGHT_OFFSET_PX, fills: true };
+}
+
+function finaiStyle(
+  cfg: IndicatorConfig,
+  colors: ChartColors,
+  anchor: number | null,
+  nifty: Readonly<Record<number, number | null>>,
+  niftyVersion: number,
+): FinaiStyle {
   return {
     // An indicator with no colour of its own to choose ignores one a saved layout may still hold.
     color: catalogEntry(cfg.kind)?.colorable ? cfg.color : null,
     anchor,
     nifty,
+    niftyVersion,
     width: cfg.width,
     up: colors.up,
     down: colors.down,
@@ -246,7 +272,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   // The first bar of the chosen range: the chart is fitted to the bars from here, and rebased lines start here.
   let windowFrom: string | null = null;
   // The Nifty 50's closes by session timestamp, for the indicators that compare with it.
-  let niftyCloses: Readonly<Record<number, number>> = {};
+  let niftyCloses: Readonly<Record<number, number | null>> = {};
+  let niftyVersion = 0;
 
   const crosshairListeners = new Set<(p: CrosshairPoint | null) => void>();
   const drawingListeners = new Set<() => void>();
@@ -448,9 +475,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   const reportRange = () => {
     settleTimer = null;
     if (destroyed || rows.length === 0) return;
+    // The library's `from` runs a few bars past the left edge (it rounds outward), so a fitted range is reported as chosen.
+    const pinned = fitted && windowFills;
     const { from, to } = chart.getVisibleRange();
-    const first = rows[Math.min(Math.max(from, 0), rows.length - 1)];
-    const last = rows[Math.min(Math.max(to - 1, 0), rows.length - 1)];
+    const first = pinned ? rows[rows.length - windowSize()] : rows[Math.min(Math.max(from, 0), rows.length - 1)];
+    const last = pinned ? rows[rows.length - 1] : rows[Math.min(Math.max(to - 1, 0), rows.length - 1)];
     const range: VisibleRange = { from: toIso(first.timestamp), to: toIso(last.timestamp) };
     rangeListeners.forEach((cb) => cb(range));
   };
@@ -503,15 +532,25 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     return first < 0 ? rows.length : rows.length - first;
   };
 
+  /**
+   * True when the fit shows the chosen range's first bar at the left edge and nothing before it: only then is the range the
+   * window starts at what is on screen. A range of a few bars is capped at the widest bar space, and one too long for the
+   * narrowest cannot all be shown; the view then holds earlier bars, or lacks the first ones.
+   */
+  let windowFills = true;
+
   /** Fits the chosen range to the plot and scrolls to the latest bar. The bars before the range are there to scroll back to. */
   const fit = () => {
     const size = chart.getSize(PRICE_PANE, 'main');
     if (!size || rows.length === 0) return;
-    const space = Math.min(MAX_FIT_BAR_SPACE, Math.max(MIN_BAR_SPACE, (size.width - RIGHT_OFFSET_PX) / (windowSize() + 1)));
+    const layout = fitLayout(size.width, windowSize());
+    windowFills = layout.fills;
     fitting = true;
     try {
-      // A whole number of pixels keeps one-pixel candle outlines on the pixel grid, where they stay crisp.
-      chart.setBarSpace(space >= 2 ? Math.floor(space) : space);
+      chart.setBarSpace(layout.space);
+      // What the whole bars do not use goes on the right, so the first bar of the range sits at the left edge and no
+      // bar before it shows.
+      chart.setOffsetRightDistance(layout.offset);
       chart.scrollToRealTime(0);
     } finally {
       fitting = false;
@@ -520,7 +559,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   };
 
   const anchor = () => (windowFrom === null ? null : toTimestamp(windowFrom));
-  const styleOf = (cfg: IndicatorConfig) => finaiStyle(cfg, colors, anchor(), niftyCloses);
+  const styleOf = (cfg: IndicatorConfig) => finaiStyle(cfg, colors, anchor(), niftyCloses, niftyVersion);
   /** What a `vs Nifty` line is calculated from changed: it is recalculated in place, and the view is not touched. */
   const refreshNiftyLines = () => {
     added.forEach((cfg) => {
@@ -567,7 +606,13 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     },
 
     setNifty(closes) {
-      niftyCloses = Object.fromEntries([...closes].map(([date, close]) => [toTimestamp(date), close]));
+      const next: Record<number, number | null> = Object.fromEntries([...closes].map(([date, close]) => [toTimestamp(date), close]));
+      // The library merges the new closes into the old ones, so a session that is gone says so, or it would stay.
+      Object.keys(niftyCloses).forEach((key) => {
+        if (!(key in next)) next[Number(key)] = null;
+      });
+      niftyCloses = next;
+      niftyVersion += 1;
       refreshNiftyLines();
     },
 

@@ -1,9 +1,9 @@
 import type { Options } from 'klinecharts';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../styles/tokens.css';
 import type { Bar } from './bars';
 import { CATALOG } from './indicators/catalog';
-import { buildRows, createKlineEngine } from './kline';
+import { buildRows, createKlineEngine, fitLayout } from './kline';
 import type { IndicatorConfig } from '../../lib/prefs/schema';
 import type { IndicatorReadouts, PaneBox } from './engine';
 
@@ -16,6 +16,9 @@ const library = vi.hoisted(() => ({
   /** The bar the pointer is over. */
   dataIndex: 1,
   setBarSpace: vi.fn(),
+  setOffsetRightDistance: vi.fn(),
+  /** What the library says is on screen: it runs a little past the left edge. */
+  visible: { from: 0, to: 3 },
   createIndicator: vi.fn(),
   overrideIndicator: vi.fn(),
   removeIndicator: vi.fn(),
@@ -47,7 +50,8 @@ vi.mock('klinecharts', () => {
     zoomAtCoordinate: () => library.actions.get('onZoom')?.({ scale: 1.1 }),
     scrollByDistance: () => library.actions.get('onScroll')?.({ distance: 30 }),
     scrollToRealTime: () => library.actions.get('onScroll')?.({ distance: 8 }),
-    getVisibleRange: () => ({ from: 0, to: 3, realFrom: 0, realTo: 3 }),
+    getVisibleRange: () => ({ ...library.visible, realFrom: library.visible.from, realTo: library.visible.to }),
+    setOffsetRightDistance: (distance: number) => library.setOffsetRightDistance(distance),
     getBarSpace: () => ({ bar: 8, halfBar: 4, gapBar: 6, halfGapBar: 3 }),
   };
   const chart = new Proxy(overrides, {
@@ -203,12 +207,40 @@ describe('createKlineEngine', () => {
   });
 });
 
+describe('fitLayout', () => {
+  it('shares the width less the right gap between the bars, in whole pixels when little is left over', () => {
+    // 792 / 30 = 26.4: 26 leaves 12 px, which goes on the right with the gap.
+    expect(fitLayout(800, 30)).toEqual({ space: 26, offset: 20, fills: true });
+  });
+
+  it('uses the exact space when whole pixels would leave a wide blank', () => {
+    // 792 / 120 = 6.6: 6 would leave 72 px blank.
+    expect(fitLayout(800, 120)).toEqual({ space: 6.6, offset: 8, fills: true });
+  });
+
+  it('puts the first bar at the left edge and nothing before it, whatever the count', () => {
+    for (const count of [5 + 8, 22, 63, 121, 250, 400, 1250]) {
+      const { space, offset, fills } = fitLayout(794, count);
+      if (!fills) continue;
+      // The bars, then the gap, are exactly the plot's width: the slot of the first bar starts at 0.
+      expect(space * count + offset).toBeCloseTo(794, 6);
+      expect(offset).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it('says so when the range cannot fill the plot', () => {
+    // A few bars are capped at the widest space, so earlier bars show; too many do not fit at the narrowest.
+    expect(fitLayout(800, 5)).toEqual({ space: 48, offset: 8, fills: false });
+    expect(fitLayout(800, 2500)).toEqual({ space: 0.4, offset: 8, fills: false });
+  });
+});
+
 describe('createKlineEngine resize', () => {
   const week = Array.from({ length: 30 }, (_, i) => bar(`2026-11-${String(i + 1).padStart(2, '0')}`));
-  // The space is the plot width less the right gap, shared by the bars and one slot of slack, capped at 48.
+  // The space is the plot width less the right gap, shared by the bars of the range (see `fitLayout`).
   // The library lays out in a microtask, and the refit waits for it.
   const settled = () => Promise.resolve().then(() => Promise.resolve());
-  const spaceFor = (width: number) => Math.min(48, Math.floor((width - 8) / 31));
+  const spaceFor = (width: number) => fitLayout(width, 30).space;
 
   beforeEach(() => {
     library.options = undefined;
@@ -317,8 +349,7 @@ const history = (count: number) => Array.from({ length: count }, (_, i) => bar(d
 
 describe('createKlineEngine range window', () => {
   const settled = () => Promise.resolve().then(() => Promise.resolve());
-  // 800 wide less the right gap, shared by the bars in view and one slot of slack.
-  const spaceFor = (width: number, visible: number) => Math.min(48, Math.floor((width - 8) / (visible + 1)));
+  const spaceFor = (width: number, visible: number) => fitLayout(width, visible).space;
 
   beforeEach(() => {
     library.actions.clear();
@@ -431,6 +462,24 @@ describe('createKlineEngine range window', () => {
     expect((override as { extendData: { nifty: Record<number, number> } }).extendData.nifty[ts('2026-01-05')]).toBe(24_000);
   });
 
+  it('counts each new set of closes, and tells the library which sessions are gone', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.addIndicator(config({ id: 'vs_nifty', kind: 'vs_nifty', params: [], pane: 'own' }));
+    engine.setNifty(new Map([['2026-01-05', 24_000], ['2026-01-06', 24_100]]));
+    engine.setNifty(new Map([['2026-01-06', 24_200]]));
+    const extend = () => library.overrideIndicator.mock.calls[library.overrideIndicator.mock.calls.length - 1][0].extendData as {
+      nifty: Record<number, number | null>;
+      niftyVersion: number;
+    };
+    // The library merges extendData into the old one: a session left out would keep its old close.
+    expect(extend().nifty).toEqual({ [ts('2026-01-05')]: null, [ts('2026-01-06')]: 24_200 });
+    const before = extend().niftyVersion;
+    engine.setRange('2026-01-06');
+    expect(extend().niftyVersion).toBe(before);
+    engine.setNifty(new Map([['2026-01-06', 24_200]]));
+    expect(extend().niftyVersion).toBe(before + 1);
+  });
+
   it('only recalculates the lines that read the index', () => {
     const engine = createKlineEngine(document.createElement('div'));
     engine.addIndicator(config());
@@ -441,10 +490,75 @@ describe('createKlineEngine range window', () => {
   });
 });
 
+describe('createKlineEngine visible range', () => {
+  const days = history(120);
+  const reported: Array<{ from: string; to: string }> = [];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    library.actions.clear();
+    library.dom = document.createElement('div');
+    library.width = 800;
+    library.visible = { from: 0, to: 3 };
+    library.setOffsetRightDistance.mockClear();
+    reported.length = 0;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function engineWith(window: string | null) {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(days);
+    engine.setRange(window);
+    engine.onVisibleRange((r) => reported.push(r));
+    return engine;
+  }
+
+  it('reports a fitted range as it was chosen, though the library counts a few bars before it', () => {
+    engineWith(day(90));
+    // The library's own range starts 4 bars early (89 - 4 = 85: it rounds outward).
+    library.visible = { from: 86, to: 120 };
+    library.actions.get('onVisibleRangeChange')?.({});
+    vi.advanceTimersByTime(200);
+    expect(reported).toEqual([{ from: day(90), to: day(119) }]);
+  });
+
+  it('reports the first bar of the history when the whole of it is the range', () => {
+    engineWith(null);
+    library.visible = { from: 0, to: 120 };
+    library.actions.get('onVisibleRangeChange')?.({});
+    vi.advanceTimersByTime(200);
+    expect(reported).toEqual([{ from: day(0), to: day(119) }]);
+  });
+
+  it('reports what is on screen once the user has zoomed or panned', () => {
+    engineWith(day(90));
+    library.actions.get('onScroll')?.({ distance: 40 });
+    library.visible = { from: 70, to: 100 };
+    library.actions.get('onVisibleRangeChange')?.({});
+    vi.advanceTimersByTime(200);
+    expect(reported).toEqual([{ from: day(70), to: day(99) }]);
+  });
+
+  it('reports what is on screen when the range cannot fill the plot', () => {
+    // Five bars are capped at the widest bar space, so earlier bars show.
+    engineWith(day(115));
+    library.visible = { from: 100, to: 120 };
+    library.actions.get('onVisibleRangeChange')?.({});
+    vi.advanceTimersByTime(200);
+    expect(reported).toEqual([{ from: day(100), to: day(119) }]);
+  });
+
+  it('keeps the whole bars of the range in the plot, with what is left over on the right', () => {
+    engineWith(day(90)); // 30 bars in 800: 26 px each, the 12 px that are left join the 8 px gap
+    expect(library.setBarSpace).toHaveBeenLastCalledWith(26);
+    expect(library.setOffsetRightDistance).toHaveBeenLastCalledWith(20);
+  });
+});
+
 describe('createKlineEngine fit with indicators', () => {
   const settled = () => Promise.resolve().then(() => Promise.resolve());
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-  const spaceFor = (width: number) => Math.min(48, Math.floor((width - 8) / 121));
+  const spaceFor = (width: number) => fitLayout(width, 120).space;
 
   beforeEach(() => {
     library.actions.clear();
