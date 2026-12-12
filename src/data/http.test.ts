@@ -30,6 +30,14 @@ describe('createHttpSource', () => {
     expect((error as NotFoundError).detail).toBe(detail);
   });
 
+  it("maps FastAPI's unmatched-route 404 ({\"detail\":\"Not Found\"}) to UnavailableError, not NotFoundError", async () => {
+    const source = createHttpSource(BASE, stub(json({ detail: 'Not Found' }, 404)));
+    const error = await source.stock('FOO').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UnavailableError);
+    expect(error).not.toBeInstanceOf(NotFoundError);
+    expect((error as UnavailableError).status).toBe(404);
+  });
+
   it('maps a 404 without an API detail to UnavailableError', async () => {
     const bodies = [json({}, 404), json({ detail: ['x'] }, 404), new Response('<html>Not Found</html>', { status: 404 })];
     for (const body of bodies) {

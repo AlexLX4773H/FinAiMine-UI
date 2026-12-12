@@ -2,6 +2,9 @@ import type { DateRange, NewsQuery } from './contract';
 import { AuthError, NotFoundError, UnavailableError } from './errors';
 import type { DataSource } from './types';
 
+/** How the API's own 404 for an unknown symbol or code begins (contract, "404s"). */
+const NOT_TRACKED = "FinAiMine doesn't track";
+
 type Param = string | number | string[] | undefined;
 
 /**
@@ -53,10 +56,11 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
     }
     if (res.status === 401) throw new AuthError();
     if (res.status === 404) {
-      // Only the API's own 404 means "not tracked"; any other 404 is a routing problem.
+      // Only the API's own "not tracked" 404 means NotFound. FastAPI's unmatched-route 404 is {"detail":"Not Found"}
+      // and a proxy or a wrong base URL has no detail at all: those are routing problems, not an unknown symbol.
       const detail = await readDetail(res);
-      if (detail === null) throw new UnavailableError(undefined, 404);
-      throw new NotFoundError(detail);
+      if (detail !== null && detail.startsWith(NOT_TRACKED)) throw new NotFoundError(detail);
+      throw new UnavailableError(undefined, 404);
     }
     if (!res.ok) throw new UnavailableError(undefined, res.status);
     try {
