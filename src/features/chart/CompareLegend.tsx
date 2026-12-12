@@ -1,0 +1,139 @@
+import { Missing } from '../../components/Missing';
+import type { CompareReadout } from './engine';
+import { fullDate, pct } from '../../lib/format';
+import styles from './CompareLegend.module.css';
+import type { CompareLoad } from './useCompareData';
+
+const NOT_THERE = 'Not in the warehouse for this session';
+const NO_DATA = 'No data in this range';
+const LOADING = 'Loading';
+
+/** One line of the legend: a series, and what to say about it at the bar under the crosshair. */
+export interface CompareRowView {
+  id: string;
+  label: string;
+  /** `null` for the stock itself, which is named in bold and has no line sample. */
+  color: string | null;
+  dashed: boolean;
+  state:
+    | { kind: 'pct'; value: number }
+    /** The series has a close on screen, but not for this session. */
+    | { kind: 'missing' }
+    /** The series has no close at all among the bars on screen: it has no line. */
+    | { kind: 'none' }
+    | { kind: 'loading' }
+    | { kind: 'failed' };
+}
+
+interface SeriesView {
+  id: string;
+  label: string;
+  color: string;
+  dashed: boolean;
+}
+
+/** The legend's rows, in order: the stock, then each series as it was added. */
+export function compareRows(
+  symbol: string,
+  series: readonly SeriesView[],
+  loads: Readonly<Record<string, CompareLoad | undefined>>,
+  readout: CompareReadout | null,
+): CompareRowView[] {
+  const stock: CompareRowView = {
+    id: '',
+    label: symbol,
+    color: null,
+    dashed: false,
+    state: readout?.main == null ? { kind: 'missing' } : { kind: 'pct', value: readout.main },
+  };
+  const others = series.map((s): CompareRowView => {
+    const load = loads[s.id];
+    const read = readout?.series[s.id];
+    const state: CompareRowView['state'] =
+      load?.status === 'error'
+        ? { kind: 'failed' }
+        : load === undefined || load.status === 'loading'
+          ? { kind: 'loading' }
+          : read === undefined
+            ? { kind: 'loading' }
+            : !read.inRange
+              ? { kind: 'none' }
+              : read.pct === null
+                ? { kind: 'missing' }
+                : { kind: 'pct', value: read.pct };
+    return { id: s.id, label: s.label, color: s.color, dashed: s.dashed, state };
+  });
+  return [stock, ...others];
+}
+
+/** What a row says in words: `RELIANCE +3.20%`, never by colour alone. */
+export function rowText(row: CompareRowView): string {
+  switch (row.state.kind) {
+    case 'pct':
+      return `${row.label} ${pct(row.state.value, 2)}`;
+    case 'missing':
+      return `${row.label}, no close for this session`;
+    case 'none':
+      return `${row.label}, ${NO_DATA.toLowerCase()}`;
+    case 'loading':
+      return `${row.label}, loading`;
+    case 'failed':
+      return `${row.label}, could not be loaded`;
+    default: {
+      const unreachable: never = row.state;
+      throw new Error(`Unknown compare state: ${JSON.stringify(unreachable)}`);
+    }
+  }
+}
+
+function Swatch({ color, dashed }: { color: string; dashed: boolean }) {
+  return (
+    <svg className={styles.swatch} width="16" height="8" viewBox="0 0 16 8" aria-hidden="true">
+      <line x1="0" y1="4" x2="16" y2="4" style={{ stroke: color }} strokeWidth="2" strokeDasharray={dashed ? '4 3' : undefined} />
+    </svg>
+  );
+}
+
+function Value({ row, container }: { row: CompareRowView; container: HTMLElement | null }) {
+  switch (row.state.kind) {
+    case 'pct':
+      return <span className={styles.value}>{pct(row.state.value, 2)}</span>;
+    case 'missing':
+      return <Missing reason={NOT_THERE} focusable={false} container={container} />;
+    case 'none':
+      return <span className={styles.note}>{NO_DATA}</span>;
+    case 'loading':
+      return <span className={styles.note}>{LOADING}…</span>;
+    case 'failed':
+      return <Missing reason={`${row.label} could not be loaded`} focusable={false} container={container} />;
+    default: {
+      const unreachable: never = row.state;
+      throw new Error(`Unknown compare state: ${JSON.stringify(unreachable)}`);
+    }
+  }
+}
+
+interface CompareLegendProps {
+  rows: CompareRowView[];
+  /** The bar the % are measured from, or `null` before the chart has one. */
+  base: string | null;
+  container: HTMLElement | null;
+}
+
+/** Each compared series' % change at the crosshair, from the one bar the axis starts at. Named, so no line is told apart by colour alone. */
+export function CompareLegend({ rows, base, container }: CompareLegendProps) {
+  return (
+    <div className={styles.legend} role="group" aria-label="Percent change of the compared series" data-testid="compare-legend">
+      {base !== null && <span className={styles.basis}>% change from {fullDate(base)}</span>}
+      {rows.map((row) => (
+        <span key={row.id} className={styles.item} role="group" aria-label={rowText(row)}>
+          {row.color !== null && <Swatch color={row.color} dashed={row.dashed} />}
+          <span className={styles.name} title={row.label}>
+            {row.label}
+          </span>
+          <Value row={row} container={container} />
+        </span>
+      ))}
+    </div>
+  );
+}

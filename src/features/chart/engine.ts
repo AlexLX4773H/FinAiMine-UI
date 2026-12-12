@@ -42,10 +42,29 @@ export interface NoteEdit {
 }
 
 export interface CompareSeries {
+  /** What the layout stores: `"nifty50"`, a symbol, or `fund:<code>`. */
   id: string;
   label: string;
   color: string;
+  /** Drawn dashed, so a line never depends on its colour alone (the Nifty: silver is close to the gold of the stock). */
+  dashed: boolean;
+  /** Its closes by date, oldest first, at any resolution: each is matched to the bar whose span holds it. A `null` close is a gap. */
   points: { date: string; close: number | null }[];
+}
+
+/** The percent change of each compared series at one bar, all from the one bar the % axis starts at. */
+export interface CompareReadout {
+  /** `yyyy-mm-dd` of the first bar on screen: the 0% the axis and every line are measured from. */
+  base: string;
+  /** The bar these figures are read at: the one under the crosshair, or the last on screen when there is none. */
+  date: string;
+  /** The stock itself. `null` where it has no close that session. */
+  main: number | null;
+  /**
+   * By series id. `inRange` is false when the series has no close at all among the bars on screen, so it has no line
+   * (a legend says so, where a missing session says nothing is known for that day).
+   */
+  series: Record<string, { pct: number | null; inRange: boolean }>;
 }
 
 export interface CrosshairPoint {
@@ -110,7 +129,11 @@ export interface ChartEngine {
   removeIndicator(id: string): void;
   /** Sets the height of the pane an indicator owns; `null` is the height a pane starts with. */
   setPaneHeight(id: string, height: number | null): void;
-  /** A non-empty list switches the price axis to percent change from the first visible bar. */
+  /**
+   * Replaces the compared series. A non-empty list switches the price axis to percent change from the first visible bar,
+   * and the lines are measured from that same bar (it moves as the chart is zoomed or panned, and they follow). An empty
+   * one puts the price axis back. It never loads bars and never moves the view, so a series arriving late is just drawn.
+   */
   setCompare(series: CompareSeries[]): void;
 
   /** Starts drawing a tool: the next clicks on the chart place its points. The tool ends when the drawing does. */
@@ -145,6 +168,8 @@ export interface ChartEngine {
   onDrawingSelection(cb: (selection: DrawingSelection | null) => void): () => void;
   /** A note that wants its words: new, or opened with a double click. */
   onNoteEdit(cb: (edit: NoteEdit) => void): () => void;
+  /** Called with the compared series' % after the crosshair moves, the view moves, or the series change; never while none is compared. */
+  onCompare(cb: (readout: CompareReadout) => void): () => void;
   /** Called with the indicators' values after the crosshair moves and after they are calculated. */
   onIndicators(cb: (readouts: IndicatorReadouts) => void): () => void;
   /** Called with where the panes are, after indicators are added or removed, the chart is resized or a pane is dragged. */

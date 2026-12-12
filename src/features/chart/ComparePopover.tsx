@@ -1,0 +1,309 @@
+import * as Popover from '@radix-ui/react-popover';
+import { GitCompareArrows, Search, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Tip } from '../../app/layout/Tip';
+import menu from '../../components/menu.module.css';
+import { VisuallyHidden } from '../../components/VisuallyHidden';
+import { useFunds, useSearch } from '../../data/queries';
+import { useDebouncedValue } from '../../lib/useDebouncedValue';
+import { noMatchCopy } from '../search/CommandPalette';
+import { instrumentFromResult, type Instrument } from '../search/paletteEntries';
+import { FULL_REASON, MAX_COMPARE, NIFTY_ID, NIFTY_LABEL, fundCompareId } from './compare';
+import styles from './ComparePopover.module.css';
+import search from './IndicatorMenu.module.css';
+import toolbar from './Toolbar.module.css';
+
+const SEARCH_DEBOUNCE_MS = 120;
+const HINT = 'Type a stock or fund name.';
+const SEARCH_FAILED = "Search isn't available right now. Try again in a moment.";
+
+/** A series on the chart: what its chip shows. */
+export interface CompareChip {
+  id: string;
+  label: string;
+  color: string;
+  dashed: boolean;
+}
+
+interface ComparePopoverProps {
+  /** The stock whose chart this is: it is never offered, because it is already the chart. */
+  symbol: string;
+  /** What is on the chart now, in the order it was added. */
+  chips: CompareChip[];
+  /** The whole list of ids after the change. */
+  onChange: (ids: string[]) => void;
+  /** Where the popover and its tooltips are drawn: the workspace root, so they show in fullscreen. */
+  container: HTMLElement | null;
+}
+
+interface Option {
+  /** What the layout stores. */
+  id: string;
+  kind: Instrument['type'];
+  primary: string;
+  secondary: string;
+}
+
+const KIND_HEADING: Record<Instrument['type'], string> = { index: 'Index', stock: 'Stocks', fund: 'Funds' };
+const ORDER: readonly Instrument['type'][] = ['index', 'stock', 'fund'];
+
+/** A search result as something that can be compared. The Nifty is one id, wherever it comes from. */
+function optionOf(item: Instrument): Option {
+  switch (item.type) {
+    case 'index':
+      return { id: NIFTY_ID, kind: 'index', primary: NIFTY_LABEL, secondary: 'Index' };
+    case 'stock':
+      return { id: item.id.toUpperCase(), kind: 'stock', primary: item.id, secondary: item.name };
+    case 'fund':
+      return { id: fundCompareId(item.id), kind: 'fund', primary: item.name || item.id, secondary: item.id };
+    default: {
+      const unreachable: never = item.type;
+      throw new Error(`Unknown instrument type: ${String(unreachable)}`);
+    }
+  }
+}
+
+/** The sample of a line, as the chart draws it: solid, or dashed for the Nifty. */
+function Swatch({ color, dashed }: { color: string; dashed: boolean }) {
+  return (
+    <svg className={styles.swatch} width="20" height="8" viewBox="0 0 20 8" aria-hidden="true">
+      <line x1="1" y1="4" x2="19" y2="4" style={{ stroke: color }} strokeWidth="2" strokeLinecap="butt" strokeDasharray={dashed ? '5 3' : undefined} />
+    </svg>
+  );
+}
+
+function CompareContent({ symbol, chips, onChange, container }: ComparePopoverProps) {
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const [said, setSaid] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const optionId = (id: string) => `${listId}-${id}`;
+  const ids = chips.map((c) => c.id);
+  const idsKey = ids.join('|');
+  const full = chips.length >= MAX_COMPARE;
+  const niftyOn = ids.includes(NIFTY_ID);
+
+  const text = query.trim();
+  const asked = useDebouncedValue(text, SEARCH_DEBOUNCE_MS);
+  const settled = asked === text;
+  const found = useSearch(asked);
+  const funds = useFunds();
+  const searching = text !== '' && (!settled || found.isPending) && !found.isError;
+  const failed = text !== '' && settled && found.isError;
+
+  const options = useMemo(() => {
+    if (text === '' || !settled || !found.data) return [];
+    const own = symbol.toUpperCase();
+    return found.data.results
+      .map((result) => optionOf(instrumentFromResult(result)))
+      .filter((option) => option.id !== own && !ids.includes(option.id));
+    // `ids` is rebuilt every render from `chips`: its content is what matters.
+  }, [text, settled, found.data, symbol, idsKey]);
+  const groups = ORDER.map((kind) => ({ kind, options: options.filter((o) => o.kind === kind) })).filter((g) => g.options.length > 0);
+  const flat = groups.flatMap((g) => g.options);
+  const current = flat[Math.min(active, flat.length - 1)];
+  const noMatch = text !== '' && settled && !searching && !failed && found.data !== undefined && flat.length === 0;
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (current) document.getElementById(optionId(current.id))?.scrollIntoView?.({ block: 'nearest' });
+  }, [current?.id]);
+
+  const add = (id: string, label: string) => {
+    if (full) {
+      setSaid(FULL_REASON);
+      return;
+    }
+    onChange([...ids, id]);
+    setSaid(`Added ${label}`);
+    setQuery('');
+    setActive(0);
+    inputRef.current?.focus();
+  };
+  const remove = (chip: CompareChip) => {
+    onChange(ids.filter((id) => id !== chip.id));
+    setSaid(`Removed ${chip.label}`);
+    // The button that had focus is gone with its chip.
+    inputRef.current?.focus();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        setActive((i) => Math.min(i + 1, flat.length - 1));
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        setActive((i) => Math.max(i - 1, 0));
+        break;
+      case 'Home':
+        if (event.ctrlKey) {
+          event.preventDefault();
+          setActive(0);
+        }
+        break;
+      case 'End':
+        if (event.ctrlKey) {
+          event.preventDefault();
+          setActive(flat.length - 1);
+        }
+        break;
+      case 'Enter':
+        event.preventDefault();
+        if (current) add(current.id, current.primary);
+        else if (full) setSaid(FULL_REASON);
+        break;
+      default:
+    }
+  };
+
+  return (
+    <>
+      <div className={styles.section}>
+        <ul className={styles.chips} aria-label="Quick add">
+          <li className={styles.item}>
+            <Tip label={FULL_REASON} side="bottom" container={container} muted={!(full && !niftyOn)}>
+              <button
+                type="button"
+                className={`${styles.chip} ${styles.nifty}`}
+                aria-pressed={niftyOn}
+                aria-disabled={full && !niftyOn ? true : undefined}
+                onClick={() => {
+                  if (niftyOn) remove(chips.find((c) => c.id === NIFTY_ID) as CompareChip);
+                  else add(NIFTY_ID, NIFTY_LABEL);
+                }}
+              >
+                <Swatch color="var(--silver)" dashed />
+                {NIFTY_LABEL}
+              </button>
+            </Tip>
+          </li>
+        </ul>
+      </div>
+      {chips.length > 0 && (
+        <div className={styles.section}>
+          <div className={styles.heading}>
+            <span id={`${listId}-on`}>On the chart</span>
+            <span className={styles.of}>
+              {chips.length} of {MAX_COMPARE}
+            </span>
+          </div>
+          <ul className={styles.chips} aria-labelledby={`${listId}-on`}>
+            {chips.map((chip) => (
+              <li key={chip.id} className={styles.chip}>
+                <Swatch color={chip.color} dashed={chip.dashed} />
+                <span className={styles.label} title={chip.label}>
+                  {chip.label}
+                </span>
+                <button type="button" className={styles.remove} aria-label={`Remove ${chip.label}`} onClick={() => remove(chip)}>
+                  <X size={14} strokeWidth={1.5} aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className={search.search}>
+        <Search size={14} strokeWidth={1.5} className={search.icon} aria-hidden />
+        <Tip label={FULL_REASON} side="bottom" container={container} muted={!full}>
+          <input
+            ref={inputRef}
+            className={`${search.input} ${styles.input}`}
+            type="search"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-activedescendant={current ? optionId(current.id) : undefined}
+            aria-disabled={full ? true : undefined}
+            // Nothing can be added, so nothing is typed; it stays focusable so the reason is reachable.
+            readOnly={full}
+            aria-label="Search stocks and funds to compare"
+            placeholder="Search stocks and funds"
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive(0);
+            }}
+            onKeyDown={onKeyDown}
+          />
+        </Tip>
+      </div>
+      {full && <p className={styles.full}>{FULL_REASON}</p>}
+      <div id={listId} role="listbox" aria-label="Results" className={search.list}>
+        {!full &&
+          groups.map(({ kind, options: group }) => (
+            <div key={kind} role="group" aria-labelledby={`${listId}-g-${kind}`}>
+              <div id={`${listId}-g-${kind}`} className={`${menu.label} ${search.group}`}>
+                {KIND_HEADING[kind]}
+              </div>
+              {group.map((option) => (
+                <div
+                  key={option.id}
+                  id={optionId(option.id)}
+                  role="option"
+                  aria-selected={option === current}
+                  data-active={option === current ? 'true' : undefined}
+                  className={`${menu.item} ${search.option}`}
+                  // The search box keeps focus: a click adds, and focus stays where the keyboard is.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseMove={() => setActive(flat.indexOf(option))}
+                  onClick={() => add(option.id, option.primary)}
+                >
+                  <span className={styles.who}>
+                    <span className={styles.primary} title={option.primary}>
+                      {option.primary}
+                    </span>
+                    {option.secondary !== '' && (
+                      <span className={styles.secondary} title={option.secondary}>
+                        {option.secondary}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ))}
+        {!full && text === '' && <p className={search.empty}>{HINT}</p>}
+        {searching && <p className={search.empty}>Searching…</p>}
+        {failed && <p className={search.empty}>{SEARCH_FAILED}</p>}
+        {noMatch && !full && <p className={search.empty}>{noMatchCopy(text, funds.data?.funds.length)}</p>}
+      </div>
+      <VisuallyHidden>
+        <span role="status">{said}</span>
+      </VisuallyHidden>
+    </>
+  );
+}
+
+/** Adds a stock, a fund or the Nifty 50 to the chart as a line on a percentage scale: up to four, from a search or one click. */
+export function ComparePopover(props: ComparePopoverProps) {
+  const { chips, container, symbol } = props;
+  return (
+    <Popover.Root>
+      <Popover.Trigger className={toolbar.trigger}>
+        <GitCompareArrows size={14} strokeWidth={1.5} aria-hidden />
+        Compare
+        {chips.length > 0 && <span className={styles.count}>{chips.length}</span>}
+      </Popover.Trigger>
+      <Popover.Portal container={container}>
+        <Popover.Content
+          className={search.content}
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          aria-label={`Compare ${symbol} with`}
+          // The search box takes focus; Radix would otherwise focus the first control it finds.
+          onOpenAutoFocus={(event) => event.preventDefault()}
+        >
+          <CompareContent {...props} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}

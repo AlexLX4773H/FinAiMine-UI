@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { Bar } from '../features/chart/bars';
 import type {
   ChartEngine,
+  CompareReadout,
   CrosshairPoint,
   DrawingSelection,
   DrawingTool,
@@ -52,6 +53,7 @@ export interface Fake {
   range: Array<(r: VisibleRange) => void>;
   readouts: Array<(r: IndicatorReadouts) => void>;
   panes: Array<(p: PaneBox[]) => void>;
+  compare: Array<(r: CompareReadout) => void>;
   resize: Array<(heights: Record<string, number>) => void>;
   /** The listeners of `onDrawingsChange`; call them as the engine does when a drawing change is finished. */
   drawingChange: Array<() => void>;
@@ -68,6 +70,7 @@ export function makeFake(): Fake {
   const range: Fake['range'] = [];
   const readouts: Fake['readouts'] = [];
   const panes: Fake['panes'] = [];
+  const compare: Fake['compare'] = [];
   const resize: Fake['resize'] = [];
   const drawingChange: Fake['drawingChange'] = [];
   const tool: Fake['tool'] = [];
@@ -117,6 +120,7 @@ export function makeFake(): Fake {
       readouts.push(cb);
       return () => readouts.splice(readouts.indexOf(cb), 1);
     }),
+    onCompare: listen(compare),
     onPanes: vi.fn((cb) => {
       panes.push(cb);
       return () => panes.splice(panes.indexOf(cb), 1);
@@ -138,5 +142,5 @@ export function makeFake(): Fake {
       alive.value = false;
     }),
   };
-  return { engine, crosshair, range, readouts, panes, resize, drawingChange, tool, selection, note, drawings, alive };
+  return { engine, crosshair, range, readouts, panes, compare, resize, drawingChange, tool, selection, note, drawings, alive };
 }

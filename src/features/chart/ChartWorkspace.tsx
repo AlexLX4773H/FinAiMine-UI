@@ -8,11 +8,16 @@ import { DEFAULTS, type ChartLayout, type IndicatorConfig, type Interval, type R
 import { useMinWidth } from '../../lib/useMinWidth';
 import { aggregate, niftyAnchorDate, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
 import styles from './ChartWorkspace.module.css';
+import { assignColors, compareTarget, NIFTY_ID, NIFTY_LABEL, sanitizeCompare } from './compare';
+import { ComparePopover, type CompareChip } from './ComparePopover';
+import { CompareLegend, compareRows, rowText } from './CompareLegend';
 import { DrawingBar } from './DrawingBar';
 import { DrawingStyleBar } from './DrawingStyleBar';
 import { toolForShortcut } from './drawingTools';
 import type {
   ChartEngine,
+  CompareReadout,
+  CompareSeries,
   CrosshairPoint,
   DrawingSelection,
   DrawingTool,
@@ -28,8 +33,9 @@ import { createKlineEngine } from './kline';
 import { useUndoableLayout } from './layoutReducer';
 import { PaneLegend } from './Legend';
 import { NoteEditor } from './NoteEditor';
-import { seriesPalette } from './theme';
+import { chartColors, seriesPalette } from './theme';
 import { Toolbar } from './Toolbar';
+import { useCompareData, useFundNames } from './useCompareData';
 import { useDrawingsPersistence } from './useDrawingsPersistence';
 
 const START_STEP = -Number.MAX_SAFE_INTEGER;
@@ -100,10 +106,10 @@ function lastPoint(bars: Bar[]): CrosshairPoint | null {
 }
 
 /** What the keyboard's move says: the session and its close, then the indicators on view at that bar. */
-function announcement(point: CrosshairPoint, indicators: string): string {
+function announcement(point: CrosshairPoint, indicators: string, compared: string): string {
   const close = point.values.close;
   const session = close == null ? `${sessionDate(point.date)}, no close` : `${sessionDate(point.date)}, close ${inr(close)}`;
-  return indicators === '' ? session : `${session}. ${indicators}`;
+  return [session, indicators, compared].filter((part) => part !== '').join('. ');
 }
 
 const INTERVAL_WORD: Record<Interval, string> = { D: 'daily', W: 'weekly', M: 'monthly' };
@@ -139,6 +145,7 @@ export function ChartWorkspace({
   const [point, setPoint] = useState<CrosshairPoint | null>(null);
   const [readouts, setReadouts] = useState<IndicatorReadouts>({});
   const [panes, setPanes] = useState<PaneBox[]>([]);
+  const [compareReadout, setCompareReadout] = useState<CompareReadout | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [announce, setAnnounce] = useState('');
@@ -206,6 +213,7 @@ export function ChartWorkspace({
     const stopRange = made.onVisibleRange((r) => visibleRangeRef.current?.(r));
     const stopReadouts = made.onIndicators(setReadouts);
     const stopPanes = made.onPanes(setPanes);
+    const stopCompare = made.onCompare(setCompareReadout);
     // A pane the user dragged is the height to keep, once they let go: one drag is one step. It is noted as applied, so
     // it is not sent back to the chart.
     const stopResize = made.onPaneResize((heights) => {
@@ -231,6 +239,7 @@ export function ChartWorkspace({
       stopRange();
       stopReadouts();
       stopPanes();
+      stopCompare();
       stopResize();
       watcher.disconnect();
       made.destroy();
@@ -298,11 +307,55 @@ export function ChartWorkspace({
     });
   }, [engine, indicators, layout.paneHeights]);
 
-  // What the keyboard's move says is made when its bar's indicator values are in: the same render has both.
-  const spoken = useRef({ indicators, readouts, bars: all.length });
-  spoken.current = { indicators, readouts, bars: all.length };
+  // The series compared with the stock: the ids the layout holds (never the stock itself), each with its history as it
+  // arrives, a name and a colour. A series that arrives late is drawn when it does, with no bars sent and the view left alone.
+  const palette = useMemo(() => seriesPalette(), []);
+  const silver = useMemo(() => chartColors().silver, []);
+  const compareIds = useMemo(() => sanitizeCompare(layout.compare, symbol), [layout.compare, symbol]);
+  const loads = useCompareData(compareIds);
+  const fundNames = useFundNames(compareIds.some((id) => compareTarget(id).kind === 'fund'));
+  // A series keeps its colour while it stays on the chart, so taking one off never repaints the rest.
+  const colorsRef = useRef(new Map<string, string>());
+  const compareColors = useMemo(() => {
+    const next = assignColors(compareIds, colorsRef.current, palette, silver);
+    colorsRef.current = next;
+    return next;
+  }, [compareIds, palette, silver]);
+  const compareSeries = useMemo(
+    () =>
+      compareIds.map((id): CompareSeries => {
+        const target = compareTarget(id);
+        const label = target.kind === 'nifty' ? NIFTY_LABEL : target.kind === 'stock' ? target.symbol : (fundNames.get(id) ?? target.code);
+        return {
+          id,
+          label,
+          color: compareColors.get(id) ?? silver,
+          dashed: id === NIFTY_ID,
+          points: loads[id]?.points ?? [],
+        };
+      }),
+    [compareIds, compareColors, loads, fundNames, silver],
+  );
   useEffect(() => {
-    if (moved) setAnnounce(announcement(moved, announceIndicators(spoken.current.indicators, spoken.current.readouts, spoken.current.bars)));
+    engine?.setCompare(compareSeries);
+    if (compareSeries.length === 0) setCompareReadout(null);
+  }, [engine, compareSeries]);
+  const compareView = useMemo(() => compareRows(symbol, compareSeries, loads, compareReadout), [symbol, compareSeries, loads, compareReadout]);
+  const chips = useMemo(
+    () => compareSeries.map(({ id, label, color, dashed }): CompareChip => ({ id, label, color, dashed })),
+    [compareSeries],
+  );
+
+  // What the keyboard's move says is made when its bar's indicator values are in: the same render has both.
+  const compared = compareView.map(rowText).join(', ');
+  const spoken = useRef({ indicators, readouts, bars: all.length, compared });
+  spoken.current = { indicators, readouts, bars: all.length, compared };
+  useEffect(() => {
+    if (moved) {
+      const { indicators: on, readouts: read, bars: count, compared: said } = spoken.current;
+      setAnnounce(announcement(moved, announceIndicators(on, read, count), compareSeries.length > 0 ? said : ''));
+    }
+    // The series are read as they are when the keyboard moves; a new series is not a move.
   }, [moved]);
 
   // The saved drawings are where the history starts for them: not a step.
@@ -466,7 +519,6 @@ export function ChartWorkspace({
     if (refocus) stageRef.current?.focus();
   };
 
-  const palette = useMemo(() => seriesPalette(), []);
   const pricePane = indicators.filter((i) => i.pane === 'price');
   const ownPanes = indicators.filter((i) => i.pane === 'own');
   const topOf = (id: string) => panes.find((p) => p.id === id)?.top ?? 0;
@@ -510,6 +562,7 @@ export function ChartWorkspace({
             container={root}
           />
         }
+        compare={<ComparePopover symbol={symbol} chips={chips} onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })} container={root} />}
         portalContainer={root}
       />
       <div
@@ -523,6 +576,7 @@ export function ChartWorkspace({
         onBlur={onBlur}
       >
         <Legend symbol={symbol} interval={interval} point={point ?? lastPoint(shown)} />
+        {compareSeries.length > 0 && <CompareLegend rows={compareView} base={compareReadout?.base ?? null} container={root} />}
         <div className={styles.body}>
           {toolsShown && (
             <DrawingBar

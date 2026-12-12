@@ -44,7 +44,7 @@ const isWatchable = (entry: Entry | undefined): entry is Watchable =>
   entry !== undefined && (entry.type === 'stock' || entry.type === 'fund');
 
 /** "No stock or fund matches 'xyz'. FinAiMine tracks the Nifty 50 and N funds." The count comes from the data. */
-function noMatchCopy(query: string, fundCount: number | undefined): string {
+export function noMatchCopy(query: string, fundCount: number | undefined): string {
   const first = `No stock or fund matches '${query}'.`;
   // While the count loads, or if it can't, the sentence stays true without it.
   if (fundCount === undefined) return first;

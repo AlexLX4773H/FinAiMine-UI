@@ -84,6 +84,33 @@ describe('layoutReducer', () => {
     expect(layoutReducer(s, { type: 'setPaneHeights', heights: { delivery_pct: 120 } })).toBe(s);
   });
 
+  it('fifth compare is refused', () => {
+    const four = layoutReducer(BASE, { type: 'setCompare', symbols: ['nifty50', 'TCS', 'INFY', 'fund:120503'] });
+    expect(four.compare).toEqual(['nifty50', 'TCS', 'INFY', 'fund:120503']);
+    // The fifth is ignored, not swapped in for one of the four, and it is not a step.
+    const five = layoutReducer(four, { type: 'setCompare', symbols: [...four.compare, 'HDFCBANK'] });
+    expect(five).toBe(four);
+    // A list that comes in too long is cut to the first four.
+    expect(layoutReducer(BASE, { type: 'setCompare', symbols: ['A', 'B', 'C', 'D', 'E'] }).compare).toEqual(['A', 'B', 'C', 'D']);
+  });
+
+  it('keeps no repeat and no blank in the compare list, and treats a repeat as no change', () => {
+    const one = layoutReducer(BASE, { type: 'setCompare', symbols: ['tcs', 'TCS', ' '] });
+    expect(one.compare).toEqual(['TCS']);
+    expect(layoutReducer(one, { type: 'setCompare', symbols: ['TCS', 'tcs'] })).toBe(one);
+  });
+
+  it('puts a compare change in the one history, and an undo takes it back', () => {
+    const { result } = renderHook(() => useUndoableLayout(BASE));
+    act(() => result.current.dispatch({ type: 'setCompare', symbols: ['nifty50'] }));
+    expect(result.current.layout.compare).toEqual(['nifty50']);
+    expect(result.current.canUndo).toBe(true);
+    act(() => result.current.undo());
+    expect(result.current.layout.compare).toEqual([]);
+    act(() => result.current.redo());
+    expect(result.current.layout.compare).toEqual(['nifty50']);
+  });
+
   it('reset returns default layout', () => {
     const changed = add(layoutReducer(BASE, { type: 'setRange', value: '5Y' }), 'rsi');
     expect(layoutReducer(changed, { type: 'reset' })).toEqual(DEFAULTS.layouts.default);

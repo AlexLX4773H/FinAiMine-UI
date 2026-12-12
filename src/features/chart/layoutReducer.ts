@@ -2,6 +2,7 @@
 // a range or a type is a step just as an added indicator is, and so is a finished drawing change (section 9.2).
 import { useCallback, useMemo, useReducer } from 'react';
 import { DEFAULTS, type ChartLayout, type ChartType, type IndicatorConfig, type Interval, type RangeKey } from '../../lib/prefs/schema';
+import { sanitizeCompare } from './compare';
 import { sameDrawings } from './drawings';
 import { catalogEntry, newConfig } from './indicators/catalog';
 
@@ -19,6 +20,7 @@ export type LayoutAction =
   | { type: 'addIndicator'; kind: string; color: string | null }
   | { type: 'updateIndicator'; id: string; patch: IndicatorPatch }
   | { type: 'removeIndicator'; id: string }
+  /** The ids of the series compared with the stock (`"nifty50"`, a symbol, or `fund:<code>`), in the order they were added. */
   | { type: 'setCompare'; symbols: string[] }
   /** The heights of the panes a drag changed, by the id of the indicator that owns each. */
   | { type: 'setPaneHeights'; heights: Record<string, number> }
@@ -70,8 +72,11 @@ export function layoutReducer(state: ChartLayout, a: LayoutAction): ChartLayout 
       const { [a.id]: _gone, ...paneHeights } = state.paneHeights;
       return { ...state, indicators: state.indicators.filter((i) => i.id !== a.id), paneHeights };
     }
-    case 'setCompare':
-      return sameList(a.symbols, state.compare) ? state : { ...state, compare: a.symbols.slice() };
+    case 'setCompare': {
+      // At most four, with no repeat: a fifth is refused, so the chart never holds more than it can show.
+      const next = sanitizeCompare(a.symbols);
+      return sameList(next, state.compare) ? state : { ...state, compare: next };
+    }
     case 'setPaneHeights': {
       const changed = Object.entries(a.heights).some(([id, height]) => state.paneHeights[id] !== height);
       return changed ? { ...state, paneHeights: { ...state.paneHeights, ...a.heights } } : state;

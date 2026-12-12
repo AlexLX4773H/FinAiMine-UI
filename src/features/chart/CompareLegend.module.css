@@ -1,0 +1,46 @@
+/* The compared series' % at the crosshair, in a row of their own above the chart, under the price figures. */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.basis {
+  color: var(--silver-dim);
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--platinum);
+  font-weight: 600;
+}
+
+.value {
+  color: var(--platinum);
+}
+
+.note {
+  color: var(--silver-dim);
+}
+
+.swatch {
+  flex: none;
+}

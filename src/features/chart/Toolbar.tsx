@@ -73,6 +73,8 @@ interface ToolbarProps {
   drawingToolsHidden?: boolean;
   /** The indicator menu, which owns its own trigger. */
   indicators?: ReactNode;
+  /** The compare popover, which owns its own trigger. */
+  compare?: ReactNode;
   /**
    * Where menus and tooltips are drawn. They default to the page, which a fullscreen element hides,
    * so the workspace passes its own root.
@@ -98,6 +100,7 @@ export function Toolbar({
   onRedo,
   drawingToolsHidden = false,
   indicators,
+  compare,
   portalContainer,
 }: ToolbarProps) {
   const reason = unavailableReason(bars);
@@ -132,6 +135,7 @@ export function Toolbar({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       {indicators}
+      {compare}
       <div className={styles.end}>
         <IconButton
           label="Undo"

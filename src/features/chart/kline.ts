@@ -5,6 +5,7 @@ import { sessionDate, shares, shortDate } from '../../lib/format';
 import type { Bar } from './bars';
 import type {
   ChartEngine,
+  CompareReadout,
   CompareSeries,
   CrosshairPoint,
   IndicatorReadouts,
@@ -14,6 +15,7 @@ import type {
 } from './engine';
 import { catalogEntry, lineColors } from './indicators/catalog';
 import { registerFinAiMineIndicators, type FinaiFields, type FinaiStyle } from './indicators/finaimine';
+import { createCompare, registerCompare } from './kline.compare';
 import { createDrawings } from './kline.drawings';
 import { registerDrawingOverlays } from './overlays';
 import { candleColors, chartColors, chartStyles, hiddenCandle, withAlpha, BAR_ALPHA, type ChartColors } from './theme';
@@ -217,6 +219,7 @@ function registerCloseLine() {
 export function createKlineEngine(container: HTMLElement): ChartEngine {
   registerCloseLine();
   registerFinAiMineIndicators();
+  registerCompare();
   registerDrawingOverlays();
   const colors: ChartColors = chartColors();
 
@@ -236,6 +239,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   const crosshairListeners = new Set<(p: CrosshairPoint | null) => void>();
   const rangeListeners = new Set<(r: VisibleRange) => void>();
   const readoutListeners = new Set<(r: IndicatorReadouts) => void>();
+  const compareListeners = new Set<(r: CompareReadout) => void>();
   const paneListeners = new Set<(panes: PaneBox[]) => void>();
   const paneResizeListeners = new Set<(heights: Record<string, number>) => void>();
   // The indicators on the chart, by saved id, with where each one is drawn.
@@ -286,6 +290,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     true,
   );
   chart.overrideIndicator({ name: CLOSE_INDICATOR, id: CLOSE_ID, styles: { lines: [{ color: colors.gold, size: 2 }] } });
+  // After the close line, so a compared line is drawn over it.
+  const compare = createCompare(chart);
 
   const emitCrosshair = (index: number | null) => {
     if (index === null && crossIndex === null) return;
@@ -306,6 +312,23 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       : null;
     crosshairListeners.forEach((cb) => cb(point));
     emitReadouts();
+    emitCompare();
+  };
+
+  // What the legend last heard, as text: the view reports every scroll tick, and only a change is news.
+  let lastCompare = '';
+  /** The compared series' % at the crosshair (the last bar on screen without one), all from the bar at the left edge. */
+  const emitCompare = () => {
+    if (destroyed || compareListeners.size === 0) return;
+    const readout = compare.readout(crossIndex);
+    if (readout === null) {
+      lastCompare = '';
+      return;
+    }
+    const text = JSON.stringify(readout);
+    if (text === lastCompare) return;
+    lastCompare = text;
+    compareListeners.forEach((cb) => cb(readout));
   };
 
   /** Every added indicator's figures at a bar. A session with no prices shows none: its built-in values are carried ones. */
@@ -445,7 +468,12 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     if (settleTimer !== null) clearTimeout(settleTimer);
     settleTimer = setTimeout(reportRange, SETTLE_MS);
   };
-  chart.subscribeAction('onVisibleRangeChange', scheduleRange);
+  // The base of the % axis is the first bar on screen, so the legend follows the view as it moves, not once it settles.
+  const onVisibleRangeChange = () => {
+    scheduleRange();
+    emitCompare();
+  };
+  chart.subscribeAction('onVisibleRangeChange', onVisibleRangeChange);
 
   // True while the view is the one `fit` made: nobody has zoomed or panned since. Only then does a resize refit.
   let fitted = true;
@@ -524,6 +552,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       // The bars under an old crosshair are gone.
       clearCrosshair();
       chart.resetData();
+      // Matched to the new bars before the view is fitted, so the axis range is made with the lines in it.
+      compare.refresh(rows);
       fit();
       scheduleRange();
       settleLayout();
@@ -628,8 +658,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     },
 
     setCompare(series: CompareSeries[]) {
-      // The lines themselves (rebased to the first visible bar) arrive with the compare task; the axis is the library's.
-      chart.overrideYAxis({ name: series.length > 0 ? 'percentage' : 'normal', paneId: PRICE_PANE });
+      if (series.length === 0 && !compare.active()) return;
+      // The axis text is wider or narrower than a price, so the plot's width can change: a fitted view is fitted again.
+      changeLayout(() => compare.set(series, rows));
+      lastCompare = '';
+      emitCompare();
     },
 
     ...drawings,
@@ -642,6 +675,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     onVisibleRange(cb) {
       rangeListeners.add(cb);
       return () => rangeListeners.delete(cb);
+    },
+
+    onCompare(cb) {
+      compareListeners.add(cb);
+      return () => compareListeners.delete(cb);
     },
 
     onIndicators(cb) {
@@ -703,11 +741,12 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
       dom?.removeEventListener('mouseleave', onPointerLeave);
       RELEASE_EVENTS.forEach((type) => container.ownerDocument.removeEventListener(type, endDrag, true));
       chart.unsubscribeAction('onCrosshairChange', onCrosshairChange);
-      chart.unsubscribeAction('onVisibleRangeChange', scheduleRange);
+      chart.unsubscribeAction('onVisibleRangeChange', onVisibleRangeChange);
       chart.unsubscribeAction('onZoom', leaveFitted);
       chart.unsubscribeAction('onScroll', leaveFitted);
       chart.unsubscribeAction('onPaneDrag', onPaneDrag);
       readoutListeners.clear();
+      compareListeners.clear();
       paneListeners.clear();
       paneResizeListeners.clear();
       added.clear();

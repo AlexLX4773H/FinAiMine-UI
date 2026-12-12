@@ -5,7 +5,7 @@ import type { Bar } from './bars';
 import { CATALOG } from './indicators/catalog';
 import { buildRows, createKlineEngine, fitLayout } from './kline';
 import type { IndicatorConfig } from '../../lib/prefs/schema';
-import type { IndicatorReadouts, PaneBox } from './engine';
+import type { CompareReadout, IndicatorReadouts, PaneBox } from './engine';
 
 // The library draws on a canvas, which jsdom has not got: the calls the adapter makes are what is checked here.
 const library = vi.hoisted(() => ({
@@ -29,6 +29,16 @@ const library = vi.hoisted(() => ({
   indicators: [] as Array<{ id: string; paneId: string; figures: unknown[]; result: unknown[] }>,
   /** Where each pane is, for `getSize(id, 'root')`. */
   panes: {} as Record<string, { top: number; height: number }>,
+  /** The rows the adapter gave the data loader, as `getDataList` answers with them. */
+  dataList: [] as Array<{ timestamp: number; close: number }>,
+  loader: undefined as undefined | { getBars: (p: { callback: (rows: unknown[], more: boolean) => void }) => void },
+  /** The first bar whose centre is inside the plot: the bars before it are off the left edge. */
+  edge: 0,
+  overrideYAxis: vi.fn(),
+  /** What `registerYAxis` and `registerIndicator` were given. */
+  axes: [] as Array<{ name: string; createRange: (p: unknown) => Record<string, number>; displayValueToText: (v: number, p: number) => string }>,
+  registered: [] as Array<{ name: string; draw?: (p: unknown) => boolean; shouldUpdate?: (a: unknown, b: unknown) => { calc: boolean; draw: boolean } }>,
+  chart: undefined as unknown,
 }));
 
 vi.mock('klinecharts', () => {
@@ -43,7 +53,21 @@ vi.mock('klinecharts', () => {
     createIndicator: (...args: unknown[]) => library.createIndicator(...args),
     overrideIndicator: (...args: unknown[]) => library.overrideIndicator(...args),
     removeIndicator: (...args: unknown[]) => library.removeIndicator(...args),
-    resetData: () => library.resetData(),
+    resetData: () => {
+      library.resetData();
+      library.loader?.getBars({
+        callback: (rows) => {
+          library.dataList = rows as typeof library.dataList;
+        },
+      });
+    },
+    setDataLoader: (loader: typeof library.loader) => {
+      library.loader = loader;
+    },
+    getDataList: () => library.dataList,
+    // A bar is 10px wide; the bars before `library.edge` are off the left edge.
+    convertToPixel: ({ dataIndex }: { dataIndex: number }) => ({ x: (dataIndex - library.edge) * 10 + 5 }),
+    overrideYAxis: (...args: unknown[]) => library.overrideYAxis(...args),
     setPaneOptions: (...args: unknown[]) => library.setPaneOptions(...args),
     getIndicators: (filter?: { id?: string }) => library.indicators.filter((i) => filter?.id === undefined || i.id === filter.id),
     setBarSpace: (space: number) => library.setBarSpace(space),
@@ -62,10 +86,12 @@ vi.mock('klinecharts', () => {
   return {
     init: (_el: HTMLElement, options?: Options) => {
       library.options = options;
+      library.chart = chart;
       return chart;
     },
     dispose: vi.fn(),
-    registerIndicator: vi.fn(),
+    registerIndicator: (indicator: (typeof library.registered)[number]) => library.registered.push(indicator),
+    registerYAxis: (axis: (typeof library.axes)[number]) => library.axes.push(axis),
     registerOverlay: vi.fn(),
   };
 });
@@ -695,7 +721,7 @@ describe('createKlineEngine indicators', () => {
     const engine = createKlineEngine(document.createElement('div'));
     engine.addIndicator(config({ id: 'delivery_pct', kind: 'delivery_pct', params: [], pane: 'own' }));
     engine.addIndicator(config({ id: 'delivery_spikes', kind: 'delivery_spikes', params: [], pane: 'price' }));
-    expect(library.createIndicator.mock.calls.map(([c]) => (c as { name: string }).name)).toEqual(['FINAI_CLOSE', 'FINAI_DELIVERY', 'FINAI_SPIKES']);
+    expect(library.createIndicator.mock.calls.map(([c]) => (c as { name: string }).name)).toEqual(['FINAI_CLOSE', 'FINAI_COMPARE', 'FINAI_DELIVERY', 'FINAI_SPIKES']);
   });
 
   it('ignores a kind it does not know', () => {
@@ -906,5 +932,345 @@ describe('createKlineEngine indicators', () => {
     engine.addIndicator(config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' }));
     engine.setPaneHeight('rsi', null);
     expect(library.setPaneOptions).toHaveBeenCalledWith({ id: 'p1', height: 100 });
+  });
+});
+
+describe('createKlineEngine compare', () => {
+  // A stock that closes 100, 101, 102 ... and an index that closes 1000, 1020, 1040 ...: after bar i they are 1% and 2% up.
+  const stock = (count: number) => Array.from({ length: count }, (_, i) => bar(day(i), { open: 100 + i, high: 102 + i, low: 98 + i, close: 100 + i }));
+  const index = (count: number, from = 0) =>
+    Array.from({ length: count - from }, (_, k) => ({ date: day(from + k), close: 1000 + 20 * (from + k) as number | null }));
+  const WIDE = { from: 100, to: 130, range: 30, realFrom: 100, realTo: 130, realRange: 30, displayFrom: 100, displayTo: 130, displayRange: 30 };
+  const NIFTY = { id: 'nifty50', label: 'Nifty 50', color: '#C0C0C0', dashed: true };
+  const OTHER = { id: 'TCS', label: 'TCS', color: '#6E9BD1', dashed: false };
+
+  const lastExtend = () => {
+    const calls = library.overrideIndicator.mock.calls.filter(([o]) => (o as { id: string }).id === 'finai_compare');
+    return calls[calls.length - 1][0].extendData as { lines: Record<string, { color: string; dashed: boolean; closes: Record<number, number | null> } | null> };
+  };
+  const axisNames = () => library.overrideYAxis.mock.calls.map(([a]) => (a as { name: string }).name);
+  /** What `getIndicators` answers with: the compare indicator as the library holds it, with its latest `extendData`. */
+  const holdCompare = () => {
+    library.indicators = [{ id: 'finai_compare', paneId: 'candle_pane', figures: [], result: [], extendData: lastExtend() } as (typeof library.indicators)[number]];
+  };
+  const registration = () => library.registered.find((r) => r.name === 'FINAI_COMPARE');
+  const axis = () => library.axes.find((a) => a.name === 'finai_percentage');
+
+  /** The % the legend reads, for every bar, by moving the crosshair along them. */
+  function readAt(engine: ReturnType<typeof createKlineEngine>, atBar: number) {
+    let got: CompareReadout | undefined;
+    const stop = engine.onCompare((r) => {
+      got = r;
+    });
+    library.dataIndex = atBar;
+    library.actions.get('onCrosshairChange')?.({ x: 10, y: 10, paneId: 'candle_pane' });
+    stop();
+    return got;
+  }
+
+  beforeEach(() => {
+    library.actions.clear();
+    library.dom = document.createElement('div');
+    library.width = 800;
+    library.edge = 0;
+    library.dataIndex = 1;
+    library.visible = { from: 0, to: 30 };
+    library.dataList = [];
+    library.resetData.mockClear();
+    library.setBarSpace.mockClear();
+    library.overrideIndicator.mockClear();
+    library.overrideYAxis.mockClear();
+  });
+
+  it('switches the axis to percent while any series is compared, and back to price when the last one is taken off', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    expect(axisNames()).toEqual(['finai_percentage']);
+    engine.setCompare([{ ...NIFTY, points: index(30) }, { ...OTHER, points: index(30) }]);
+    expect(axisNames()).toEqual(['finai_percentage', 'finai_percentage']);
+    engine.setCompare([]);
+    expect(axisNames().slice(-1)).toEqual(['normal']);
+    // Nothing is compared, so the lines go with it.
+    expect(lastExtend().lines).toEqual({ nifty50: null, TCS: null });
+  });
+
+  it('makes the compare indicator once, empty, in the price pane above the close line', () => {
+    library.createIndicator.mockClear();
+    createKlineEngine(document.createElement('div'));
+    const made = library.createIndicator.mock.calls.map(([c, stack]) => [(c as { name: string }).name, stack]);
+    expect(made).toEqual([['FINAI_CLOSE', true], ['FINAI_COMPARE', true]]);
+    expect(library.createIndicator.mock.calls[1][0]).toMatchObject({ id: 'finai_compare', paneId: 'candle_pane', extendData: { lines: {} } });
+  });
+
+  it('does nothing to a chart that has no compare series when it is told there are none', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    library.overrideIndicator.mockClear();
+    engine.setCompare([]);
+    expect(library.overrideYAxis).not.toHaveBeenCalled();
+    expect(library.overrideIndicator).not.toHaveBeenCalled();
+  });
+
+  it('sends the closes by bar timestamp as plain data, with the colour and the dash', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    const line = lastExtend().lines.nifty50;
+    expect(line).toMatchObject({ color: '#C0C0C0', dashed: true });
+    expect(line?.closes[ts(day(0))]).toBe(1000);
+    expect(line?.closes[ts(day(10))]).toBe(1200);
+    // The library clones extendData, and a clone of a Map is empty.
+    expect(Object.getPrototypeOf(line?.closes)).toBe(Object.prototype);
+  });
+
+  it('never loads bars or moves the view for a compare change', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    library.resetData.mockClear();
+    library.setBarSpace.mockClear();
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    engine.setCompare([{ ...NIFTY, points: index(30) }, { ...OTHER, points: [] }]);
+    engine.setCompare([{ ...OTHER, points: index(30) }]);
+    engine.setCompare([]);
+    expect(library.resetData).not.toHaveBeenCalled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+  });
+
+  it('reads the stock and every series from the one bar: the first on screen', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    const readout = readAt(engine, 10);
+    expect(readout?.base).toBe(day(0));
+    expect(readout?.date).toBe(day(10));
+    // 110 over 100, and 1200 over 1000.
+    expect(readout?.main).toBeCloseTo(10, 10);
+    expect(readout?.series.nifty50.pct).toBeCloseTo(20, 10);
+    expect(readout?.series.nifty50.inRange).toBe(true);
+  });
+
+  it('re-anchors every % to the new first bar when the view is panned or zoomed', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    expect(readAt(engine, 10)?.main).toBeCloseTo(10, 10);
+    // Pan: the library's range starts a bar before the edge, and bars 0 to 5 are off the left of it.
+    library.visible = { from: 5, to: 30 };
+    library.edge = 6;
+    const heard: CompareReadout[] = [];
+    engine.onCompare((r) => heard.push(r));
+    library.actions.get('onVisibleRangeChange')?.({ from: 5, to: 30 });
+    // Bar 10 against bar 6 (not against the library's bar 5, and not against bar 0).
+    const readout = heard[heard.length - 1];
+    expect(readout.base).toBe(day(6));
+    expect(readout.main).toBeCloseTo(((110 - 106) / 106) * 100, 10);
+    expect(readout.series.nifty50.pct).toBeCloseTo(((1200 - 1120) / 1120) * 100, 10);
+  });
+
+  it('says nothing again for a pan that leaves the figures as they were', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    const heard: CompareReadout[] = [];
+    engine.onCompare((r) => heard.push(r));
+    library.actions.get('onVisibleRangeChange')?.({});
+    library.actions.get('onVisibleRangeChange')?.({});
+    expect(heard).toHaveLength(1);
+  });
+
+  it('keeps the axis and the lines on one base: the % the axis reads at a line is the % the legend says, before and after a pan', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    const draw = registration()?.draw as (p: unknown) => boolean;
+    const indicator = () => ({ extendData: lastExtend() });
+
+    const drawn = () => {
+      const points: Array<{ i: number; y: number; move: boolean }> = [];
+      let move = false;
+      const ctx = {
+        save: vi.fn(),
+        restore: vi.fn(),
+        beginPath: () => undefined,
+        stroke: () => undefined,
+        setLineDash: vi.fn(),
+        moveTo: (x: number, y: number) => points.push({ i: x / 10, y, move: true }),
+        lineTo: (x: number, y: number) => points.push({ i: x / 10, y, move: move && false }),
+      };
+      // The y axis here is the price itself, so what is drawn at a bar is the price the axis puts that bar at.
+      expect(
+        draw({ ctx, chart: library.chart, indicator: indicator(), xAxis: { convertToPixel: (i: number) => i * 10 }, yAxis: { convertToPixel: (p: number) => p } }),
+      ).toBe(true);
+      return points;
+    };
+    const axisPct = (price: number, range: Record<string, number>) => ((price - range.from) / range.range) * range.realRange + range.realFrom;
+    const rangeOf = () => {
+      holdCompare();
+      return axis()?.createRange({ chart: library.chart, paneId: 'candle_pane', defaultRange: WIDE }) as Record<string, number>;
+    };
+
+    // Before the pan: the base is bar 0 (close 100).
+    let range = rangeOf();
+    for (const p of drawn()) {
+      const readout = readAt(engine, p.i);
+      // The axis' base is the first bar's close, so the price it reads as 0% is that close.
+      expect(axisPct(100, range)).toBeCloseTo(0, 8);
+      expect(axisPct(p.y, range)).toBeCloseTo(readout?.series.nifty50.pct as number, 8);
+    }
+    // The axis made room for the whole of the index line: up to 1000 + 20 * 29, 58% over its own start.
+    expect(range.realTo).toBeCloseTo(58, 8);
+
+    // After a pan the base is bar 6 (close 106), for the axis, the lines and the legend alike.
+    library.visible = { from: 5, to: 30 };
+    library.edge = 6;
+    range = rangeOf();
+    expect(axisPct(106, range)).toBeCloseTo(0, 8);
+    for (const p of drawn()) {
+      const readout = readAt(engine, p.i);
+      expect(axisPct(p.y, range)).toBeCloseTo(readout?.series.nifty50.pct as number, 8);
+    }
+    // The line is 0% at its own first bar from the edge: bar 6, which is where the stock is 0% too.
+    const at6 = drawn().find((p) => p.i === 6);
+    expect(axisPct(at6?.y as number, range)).toBeCloseTo(0, 8);
+    expect(readAt(engine, 6)?.main).toBe(0);
+  });
+
+  it('extends the axis to a line that goes beyond the stock, and leaves it alone when the line stays inside', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    // The index moves 2.9% in the window, the stock 29%: the range stays the stock's.
+    engine.setCompare([{ ...NIFTY, points: index(30).map((p, i) => ({ ...p, close: 1000 + i })) }]);
+    holdCompare();
+    const inside = axis()?.createRange({ chart: library.chart, paneId: 'candle_pane', defaultRange: WIDE }) as Record<string, number>;
+    expect(inside.from).toBe(100);
+    expect(inside.to).toBeCloseTo(130, 8);
+    expect(inside.realFrom).toBeCloseTo(0, 8);
+    expect(inside.realTo).toBeCloseTo(30, 8);
+    // The index moves 58%: the range grows to hold it, and the % are still from the stock's first close.
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    holdCompare();
+    const outside = axis()?.createRange({ chart: library.chart, paneId: 'candle_pane', defaultRange: WIDE }) as Record<string, number>;
+    expect(outside.realFrom).toBeCloseTo(0, 8);
+    expect(outside.realTo).toBeCloseTo(58, 8);
+    expect(outside.to).toBeCloseTo(158, 8);
+  });
+
+  it('draws a missing close as a gap, and starts a line at its own first close', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    const points = index(30).map((p, i) => ({ ...p, close: i < 3 || i === 10 ? null : p.close }));
+    engine.setCompare([{ ...NIFTY, points }]);
+    const moves: number[] = [];
+    const lines: number[] = [];
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      stroke: vi.fn(),
+      setLineDash: vi.fn(),
+      moveTo: (x: number) => moves.push(x / 10),
+      lineTo: (x: number) => lines.push(x / 10),
+    };
+    (registration()?.draw as (p: unknown) => boolean)({
+      ctx,
+      chart: library.chart,
+      indicator: { extendData: lastExtend() },
+      xAxis: { convertToPixel: (i: number) => i * 10 },
+      yAxis: { convertToPixel: (p: number) => p },
+    });
+    // Starts at bar 3 (its first close), lifts the pen at bar 10 and puts it down again at 11.
+    expect(moves).toEqual([3, 11]);
+    expect(lines).not.toContain(10);
+    expect(lines).toContain(12);
+    // From bar 3 the line is 0%: it is the index's own first close, not a join from before.
+    expect(readAt(engine, 3)?.series.nifty50.pct).toBe(0);
+    expect(readAt(engine, 10)?.series.nifty50.pct).toBeNull();
+  });
+
+  it('dashes the Nifty and not the others', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...NIFTY, points: index(30) }, { ...OTHER, points: index(30) }]);
+    const dashes: number[][] = [];
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      stroke: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      setLineDash: (d: number[]) => dashes.push(d),
+    };
+    (registration()?.draw as (p: unknown) => boolean)({
+      ctx,
+      chart: library.chart,
+      indicator: { extendData: lastExtend() },
+      xAxis: { convertToPixel: (i: number) => i * 10 },
+      yAxis: { convertToPixel: (p: number) => p },
+    });
+    expect(dashes).toHaveLength(2);
+    expect(dashes[0].length).toBeGreaterThan(0);
+    expect(dashes[1]).toEqual([]);
+  });
+
+  it('says a series has no data on screen, and not a flat 0, and draws it when its data arrives late', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...OTHER, points: [] }]);
+    let readout = readAt(engine, 10);
+    expect(readout?.series.TCS).toEqual({ pct: null, inRange: false });
+    library.resetData.mockClear();
+    library.setBarSpace.mockClear();
+    engine.setCompare([{ ...OTHER, points: index(30) }]);
+    expect(lastExtend().lines.TCS?.closes[ts(day(10))]).toBe(1200);
+    readout = readAt(engine, 10);
+    expect(readout?.series.TCS.inRange).toBe(true);
+    expect(readout?.series.TCS.pct).toBeCloseTo(20, 10);
+    expect(library.resetData).not.toHaveBeenCalled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+  });
+
+  it('has no data on screen for a series that ended before the view began', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...OTHER, points: index(5) }]);
+    library.visible = { from: 9, to: 30 };
+    library.edge = 10;
+    expect(readAt(engine, 20)?.series.TCS).toEqual({ pct: null, inRange: false });
+  });
+
+  it('matches a daily series to weekly bars by the last point of each week, and refits the lines to new bars', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBarSize('W');
+    const weeks = [bar('2026-01-09', { close: 100 }), bar('2026-01-16', { close: 110 })];
+    engine.setBars(weeks);
+    const daily = ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09', '2026-01-12', '2026-01-13', '2026-01-14', '2026-01-15', '2026-01-16'].map(
+      (date, i) => ({ date, close: 500 + i }),
+    );
+    library.visible = { from: 0, to: 2 };
+    engine.setCompare([{ ...NIFTY, points: daily }]);
+    const closes = lastExtend().lines.nifty50?.closes;
+    expect(closes?.[ts('2026-01-09')]).toBe(504);
+    expect(closes?.[ts('2026-01-16')]).toBe(509);
+    // The bars change (a daily view again): the weekly sessions are gone, and the lines follow the new bars.
+    engine.setBarSize('D');
+    engine.setBars([bar('2026-01-05'), bar('2026-01-06')]);
+    const after = lastExtend().lines.nifty50?.closes;
+    expect(after?.[ts('2026-01-05')]).toBe(500);
+    expect(after?.[ts('2026-01-06')]).toBe(501);
+    expect(after?.[ts('2026-01-16')]).toBeNull();
+  });
+
+  it('shows the axis in signed percent with a true minus', () => {
+    createKlineEngine(document.createElement('div'));
+    expect(axis()?.displayValueToText(12.345, 2)).toBe('+12.35%');
+    expect(axis()?.displayValueToText(-3.2, 2)).toBe('\u22123.20%');
+    expect(axis()?.displayValueToText(0, 2)).toBe('0.00%');
+  });
+
+  it('asks for a draw and never a calculation when the series change: the lines come from the raw closes', () => {
+    createKlineEngine(document.createElement('div'));
+    expect(registration()?.shouldUpdate?.({}, {})).toEqual({ calc: false, draw: true });
   });
 });
