@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import type { PrefsStore } from '../../lib/prefs/store';
+import { createFakeStateServer } from '../../test/fakeStateServer';
+import { createServerStore } from '../../lib/prefs/store';
 import { PrefsContext } from '../../lib/prefs/usePref';
 import { createTestClient, renderApp, setWidth } from '../../test/harness';
 import { PaletteProvider } from '../palette/PaletteContext';
@@ -370,5 +372,26 @@ describe('AppShell', () => {
     });
     expect(screen.getByRole('alert')).toHaveTextContent("Changes not saved.Your settings weren't saved.");
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('draws with the defaults when the server holds prefs of the wrong shape', async () => {
+    setWidth(1500);
+    const server = createFakeStateServer();
+    server.seed('prefs', { sidebar: 'wide', dock: null, explanations: 'yes', recent: 3 }, 4);
+    server.seed('formulas', 'not a library', 2);
+    controller = createPrefsController(createServerStore('http://api.test', server.fetchFn));
+    await renderApp(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<h1>Markets page</h1>} />
+        </Route>
+      </Routes>,
+      { controller },
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByRole('heading', { name: 'Markets page' })).toBeInTheDocument();
+    expect(screen.getByRole('main').parentElement).toHaveAttribute('data-sidebar', 'expanded');
   });
 });

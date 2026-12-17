@@ -1,4 +1,5 @@
 import { AuthError, ConflictError, TooLargeError } from '../../data/errors';
+import { normaliseFormulas, normalisePrefs } from './normalise';
 import { defaultFor, isDrawingsKey, type StateKey, type StateValue } from './schema';
 import type { PrefsStore } from './store';
 
@@ -154,8 +155,16 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
     entry.listeners.forEach((listener) => listener());
   }
 
-  /** A stored null, or version 0, means nothing is saved. */
-  const stored = (key: StateKey, value: unknown, version: number) => (value === null || version === 0 ? defaultFor(key) : value);
+  /**
+   * A stored null, or version 0, means nothing is saved. What is saved is made whole before anything reads it (see
+   * `normalise.ts`): this is where every value from a store, the server's or the browser's, comes in.
+   */
+  const stored = (key: StateKey, value: unknown, version: number) => {
+    if (value === null || version === 0) return defaultFor(key);
+    if (key === 'prefs') return normalisePrefs(value);
+    if (key === 'formulas') return normaliseFormulas(value);
+    return value;
+  };
 
   function schedule(key: StateKey, entry: Entry): void {
     if (disposed) return;
