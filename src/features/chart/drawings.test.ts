@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isStateKey } from '../../lib/prefs/schema';
 import {
   MAX_DRAWINGS,
   MAX_NOTE_LENGTH,
@@ -11,6 +12,7 @@ import {
   serialiseOverlay,
 } from './drawings';
 import { TOOLS, overlayForTool, toolForOverlay, toolForShortcut, toolTitle } from './drawingTools';
+import { fundDrawingsOwner } from './fundLayout';
 import { MEASURE_OVERLAY, RECT_OVERLAY, TEXT_OVERLAY } from './overlays/names';
 
 const JUN_2 = Date.UTC(2025, 5, 2);
@@ -161,6 +163,16 @@ describe('a drawing as saved', () => {
     expect(drawingsKey('RELIANCE')).toBe('drawings:RELIANCE');
     expect(drawingsKey('m&m')).toBe('drawings:M&M');
   });
+
+  it('keeps a fund\u2019s drawings apart from those of a stock with the same digits', () => {
+    const fund = drawingsKey(fundDrawingsOwner('900101'));
+    expect(fund).toBe('drawings:FUND-900101');
+    expect(fund).not.toBe(drawingsKey('900101'));
+    // A key the server accepts, so it is saved and not refused.
+    expect(isStateKey(fund)).toBe(true);
+    // A stock symbol that is all digits is saved under its own key, as before.
+    expect(drawingsKey('900101')).toBe('drawings:900101');
+  });
 });
 
 describe('the price range measure', () => {
@@ -183,6 +195,17 @@ describe('the price range measure', () => {
   it('counts the other way round the same, and says one session in the singular', () => {
     expect(measureReadout({ value: 100 }, { value: 100 }, -1)).toEqual({ change: '\u0394\u20B9 0.00', percent: '\u0394% 0.00%', span: '1 session' });
     expect(measureReadout({ value: 100 }, { value: 101 }, -7).span).toBe('7 sessions');
+  });
+
+  it('reads at the precision it is given: a NAV change is 4 dp, a price change stays 2 dp', () => {
+    // 86.4312 to 86.4744 is +0.0432; at 2 dp that would be a misleading +0.04.
+    expect(measureReadout({ value: 86.4312 }, { value: 86.4744 }, 3, 'session', 4)).toEqual({
+      change: '\u0394\u20B9 +0.0432',
+      percent: '\u0394% +0.05%',
+      span: '3 sessions',
+    });
+    expect(measureReadout({ value: 86.4744 }, { value: 86.4312 }, 3, 'session', 4).change).toBe('\u0394\u20B9 \u22120.0432');
+    expect(measureReadout({ value: 86.4312 }, { value: 86.4744 }, 3).change).toBe('\u0394\u20B9 +0.04');
   });
 
   it('names a week or a month when the bars are those, and shows a dash where there is nothing to divide by', () => {

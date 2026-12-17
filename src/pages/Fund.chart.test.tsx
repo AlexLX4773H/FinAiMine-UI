@@ -10,6 +10,7 @@ import type { NavPoint } from '../data/contract';
 import { NotFoundError } from '../data/errors';
 import { chartColors } from '../features/chart/theme';
 import { FUND_LAYOUT } from '../features/chart/fundLayout';
+import type * as RecordRecent from '../features/search/useRecordRecent';
 import { DEFAULTS, type ChartLayout } from '../lib/prefs/schema';
 import { makeFake, type Fake } from '../test/chartFakes';
 import { fundDetail, fundNav, LONG_NAME, navPoints } from '../test/fundFixtures';
@@ -22,7 +23,7 @@ vi.mock('../data/source', () => ({ dataSource: source }));
 
 const recent = vi.hoisted(() => ({ record: vi.fn() }));
 vi.mock('../features/search/useRecordRecent', async (original) => ({
-  ...(await original<typeof import('../features/search/useRecordRecent')>()),
+  ...(await original<typeof RecordRecent>()),
   useRecordRecent: recent.record,
 }));
 
@@ -287,6 +288,20 @@ describe('fund layouts', () => {
     expect(lastSeries().map((s) => s.id)).toEqual(['nifty50']);
     expect(prefs.layouts().perSymbol['fund:900101']).toBeUndefined();
     expect(prefs.layouts().default).toEqual(STOCK_DEFAULT);
+  });
+});
+
+describe('a fund\u2019s drawings', () => {
+  const LINE = { name: 'segment', points: [{ timestamp: Date.UTC(2026, 5, 2), value: 50 }, { timestamp: Date.UTC(2026, 5, 9), value: 52 }] };
+  const HLINE = { name: 'horizontalStraightLine', points: [{ timestamp: Date.UTC(2026, 6, 1), value: 60 }] };
+
+  it('are the fund\u2019s own, kept apart from those of a stock whose symbol is the same digits', async () => {
+    prefs.controller.update('drawings:FUND-900101', () => ({ overlays: [LINE] }));
+    prefs.controller.update('drawings:900101', () => ({ overlays: [HLINE] }));
+    await mount();
+    await settle();
+    expect(fake().engine.setDrawings).toHaveBeenCalledWith([LINE]);
+    expect(fake().engine.setDrawings).not.toHaveBeenCalledWith([HLINE]);
   });
 });
 

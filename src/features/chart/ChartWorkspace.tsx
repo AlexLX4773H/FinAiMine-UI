@@ -32,7 +32,7 @@ import type {
   PaneBox,
   VisibleRange,
 } from './engine';
-import { FUND_LAYOUT, fundLayoutKey } from './fundLayout';
+import { FUND_LAYOUT, fundDrawingsOwner, fundLayoutKey } from './fundLayout';
 import { IndicatorMenu } from './IndicatorMenu';
 import { catalogEntry, colorForNew, FORMULA_PREVIEW_ID, formulaKind, nextSeriesColor } from './indicators/catalog';
 import { announceIndicators, indicatorCells, type TableCells, type TableColumn } from './indicators/readout';
@@ -269,7 +269,7 @@ export function ChartWorkspace({
   const helpId = useId();
   const summaryId = useId();
   const formulaId = useId();
-  const persistence = useDrawingsPersistence(engine, symbol);
+  const persistence = useDrawingsPersistence(engine, isFund ? fundDrawingsOwner(symbol) : symbol);
 
   // A range the history cannot cover shows the longest one it can.
   const range: RangeKey = rangeAvailable(bars, wantedRange) ? wantedRange : 'All';

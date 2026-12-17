@@ -8,6 +8,14 @@ const FUND_KEY_PREFIX = 'fund:';
 /** The key a fund's own layout is saved under in `perSymbol`. A stock's symbol never holds a colon, so the two cannot meet. */
 export const fundLayoutKey = (code: string): string => `${FUND_KEY_PREFIX}${code}`;
 
+const FUND_DRAWINGS_PREFIX = 'FUND-';
+
+/**
+ * The name a fund's drawings are saved under (`drawings:FUND-<code>`). A fund code is only digits, as can a stock's symbol
+ * be, so the bare code would meet a stock's drawings; no stock symbol starts with FUND-, and the key pattern allows it.
+ */
+export const fundDrawingsOwner = (code: string): string => `${FUND_DRAWINGS_PREFIX}${code}`;
+
 export const isFundLayoutKey = (key: string): boolean => key.startsWith(FUND_KEY_PREFIX);
 
 /**

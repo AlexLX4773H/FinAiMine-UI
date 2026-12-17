@@ -1,4 +1,4 @@
-// A stock's drawings, saved per user under `drawings:<SYMBOL>` (design 9.2: they belong to the stock, not to a layout).
+// A stock's drawings, saved per user under `drawings:<SYMBOL>` (design 9.2: they belong to the stock, not to a layout). A fund's are under `drawings:FUND-<code>`.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePref } from '../../lib/prefs/usePref';
 import { drawingsKey, sameDrawings, sanitiseDrawings } from './drawings';

@@ -200,3 +200,9 @@ The maths is `src/features/formula/` (Task 13); the chart side is `formula/regis
 - **View as table** is the workspace's `renderTable` prop and an item in the toolbar's overflow menu. It is local state, not the layout: no save, no undo step. The chart stays mounted under the table (hidden, not resized), so its zoom is untouched; the arrows and drawing shortcuts are off while the table is up. The table lists the bars between the last `onVisibleRange` and, before the chart has reported, the chosen range.
 - **The keyboard announcement is throttled** (`ANNOUNCE_EVERY_MS`, 400 ms): the first move is said at once, the rest of a held key as one, the latest bar.
 - **`onVisibleRange` feeds the dock's VS NIFTY 50 card**, which measures the sessions between those two dates and prints them, so the figure is honest when the chart is zoomed or panned. While the chart has not reported, the card is a skeleton.
+
+## The fund page around the chart (Task 21)
+
+- **A NAV is a close and nothing else.** `setSeriesKind('nav')` (before `setBars`) makes close-only bars drawable (`buildRows(bars, closeOnly)`) and sets the price precision to 4 (`setSymbol` and the close indicator's precision). `setSeriesKind('price')` puts back 2. Re-sending the same kind is a no-op.
+- **The measure reads the chart's precision.** `overlays/measure.ts` passes `chart.getSymbol().pricePrecision` to `measureReadout`, so a measure on a NAV reads `Δ₹ +0.0432`, not `+0.04`. The percent is always 2 dp.
+- **A fund's drawings are saved under `drawings:FUND-<code>`** (`fundDrawingsOwner`), not the bare code: a stock symbol can be all digits, and no stock symbol starts with `FUND-`. A fund's layout is `perSymbol['fund:<code>']` (`fundLayoutKey`).

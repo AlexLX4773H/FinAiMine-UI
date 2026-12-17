@@ -105,7 +105,7 @@ export function sameDrawings(a: readonly unknown[], b: readonly unknown[]): bool
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** The saved key for a stock's drawings (contract: `drawings:<SYMBOL>`). Drawings belong to the stock, not to a layout. */
+/** The saved key for a stock's drawings (contract: `drawings:<SYMBOL>`; a fund passes `fundDrawingsOwner(code)`). Drawings belong to the instrument, not to a layout. */
 export function drawingsKey(symbol: string): DrawingsKey {
   return `drawings:${symbol.trim().toUpperCase()}`;
 }
@@ -143,12 +143,14 @@ export function measureReadout(
   to: { value: number },
   bars: number | null,
   unit: BarUnit = 'session',
+  /** Decimals of the move in rupees: the chart's own price precision (2 for a price, 4 for a NAV). The percent is always 2. */
+  precision = 2,
 ): MeasureReadout {
   const change = to.value - from.value;
   const percent = from.value === 0 ? null : (change / from.value) * 100;
   const n = bars === null ? null : Math.abs(bars);
   return {
-    change: `\u0394\u20B9 ${signed(change, 2)}`,
+    change: `\u0394\u20B9 ${signed(change, precision)}`,
     percent: `\u0394% ${percent === null ? pct(null) : pct(percent, 2)}`,
     span: n === null ? '\u2014' : `${n} ${unit}${n === 1 ? '' : 's'}`,
   };

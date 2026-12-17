@@ -34,7 +34,8 @@ export const measureOverlay: OverlayTemplate = {
     const bars = chart.getDataList();
     const first = typeof from.timestamp === 'number' ? nearestIndex(bars, from.timestamp) : -1;
     const last = typeof to.timestamp === 'number' ? nearestIndex(bars, to.timestamp) : -1;
-    const read = measureReadout({ value: from.value }, { value: to.value }, first < 0 || last < 0 ? null : last - first, unitOf(chart.getPeriod()?.type));
+    // The move reads to the precision the chart was set to: 4 dp on a fund's NAV, 2 dp on a stock's price.
+    const read = measureReadout({ value: from.value }, { value: to.value }, first < 0 || last < 0 ? null : last - first, unitOf(chart.getPeriod()?.type), chart.getSymbol()?.pricePrecision);
     const text = `${read.change} \u00B7 ${read.percent} \u00B7 ${read.span}`;
     const half = (text.length * CHAR_WIDTH + CHIP_PADDING) / 2;
     const x = Math.min(Math.max((a.x + b.x) / 2, half), Math.max(bounding.width - half, half));
