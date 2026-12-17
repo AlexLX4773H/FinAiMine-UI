@@ -143,7 +143,7 @@ Black text on gold buttons: 9.4:1.
 - Gold is never decoration. If something is gold, it is the security in focus, the current selection or the primary action.
 - Silver lines always mean the market or a reference.
 - Neutral (unchanged) figures use `--silver-dim` with no glyph.
-- **Up against down, measured:** `--up` `#6FBF73` and `--down` `#E0605E` are 27.1 apart for normal vision but only **7.5** (OKLab ×100, deuteranopia) apart, in the validator's 6 to 8 floor band, where the validator allows them only with a second cue. Tokens are unchanged (a legible red and green are what the people reading a market expect, and a re-step that reached 8 would push `--up` further out of the band). The second cue is in place everywhere colour carries up and down: signed figures and the ▲/▼ glyph, hollow and filled candles, and, in the stacked sentiment bars, the strip and the Markets map, a hatch on the down parts (every falling map tile, labelled or not, and the legend's swatches say so), so they differ in texture as well as hue. Under forced colours (Windows high contrast) the browser drops fills and gradients, so the same parts differ by outline instead: a solid line for up, a dashed one for down, a dotted or thin grey one for unchanged (`forced-colors.spec.ts`).
+- **Up against down, measured:** `--up` `#6FBF73` and `--down` `#E0605E` are 27.1 apart for normal vision but only **7.5** (OKLab ×100, deuteranopia) apart, in the validator's 6 to 8 floor band, where the validator allows them only with a second cue. Tokens are unchanged (a legible red and green are what the people reading a market expect, and a re-step that reached 8 would push `--up` further out of the band). The second cue is in place everywhere colour carries up and down: signed figures and the ▲/▼ glyph, hollow and filled candles, and, in the stacked sentiment bars, the strip and the Markets map, a hatch on the down parts (every falling map tile, labelled or not, and the legend's swatches say so), so they differ in texture as well as hue. Under forced colours (Windows high contrast) the browser drops fills and gradients, so the same parts differ by outline instead (on the Markets map the strengths of the intensity scale are not shown at all, and every tile keeps its signed figure as text or its name): a solid line for up, a dashed one for down, a dotted or thin grey one for unchanged (`forced-colors.spec.ts`).
 
 **Data series palette** (user-added indicators, compare lines, formulas). Validated with the `dataviz` skill's `validate_palette.js` (dark mode, against each of `--bg`, `--surface` and `--surface-2`): all five checks pass.
 
@@ -488,7 +488,7 @@ News                                                  Times in IST · updated 9 
 ### 8.9 Sign-in and errors
 
 - **Signed out** (`/api/me` → 401): a centred card in the workspace's login style (`.login-card`): ◆ wordmark, *"Sign in with your FinAiMine account"*, and a **Sign in** button that goes to the workspace login (§11). Below it, in `--silver-dim`: *"Accounts are created by your FinAiMine admin."*
-- **API unreachable:** the page shows *"Can't reach FinAiMine right now. Nothing is shown rather than old numbers."* with **Try again**. Cached data from this session may still show, marked *"As of your last successful load, 18:02"*.
+- **API unreachable:** the page shows *"Can't reach FinAiMine right now. Nothing is shown rather than old numbers."* with **Try again**. Cached data from this session may still show, marked *"As of your last successful load, 18:02"*. (That wording is deliberate: it dates the numbers without claiming they are current, and the "Nothing is shown" sentence is dropped while cached data is on the page, because it would then be untrue.)
 - **404:** *"There's no page at /xyz."* with links to Markets and search.
 
 ## 9. Chart workspace
@@ -571,7 +571,7 @@ Users type an expression, name it, and plot it. Saved formulas appear under **My
 | Missing values | Any missing input gives a missing output, drawn as a gap. Never a 0. |
 | Limits | 500 characters; `n` from 1 to 500; one output series |
 
-**Implementation rule:** a small tokenizer, Pratt parser and evaluator in plain TypeScript (`src/features/formula/`), written test-first. **No `eval`, no `new Function`, no third-party expression library**, because the common ones have had code-execution vulnerabilities. Each formula is registered with KLineChart as a custom indicator whose `calc` runs the evaluator.
+**Implementation rule:** a small tokenizer, Pratt parser and evaluator in plain TypeScript (`src/features/formula/`), written test-first. **No `eval`, no `new Function`, no third-party expression library**, because the common ones have had code-execution vulnerabilities. Formulas run through two shared custom indicators registered once with KLineChart, `FINAI_FORMULA` (a line) and `FINAI_FORMULA_HIST` (a histogram), `registerFormula.ts`; each formula's expression travels in the indicator's `extendData`, so no indicator is registered per formula.
 
 ### 9.4 Compare
 
@@ -643,12 +643,12 @@ The UI codes against these shapes. Building them is FinAiMine-AI work, in a sepa
 - **Sign in:** a link to `${WORKSPACE_URL}/login?next=${UI_URL}`. The workspace doesn't support `next` today, so a small Data-repo change adds it, with `next` accepted only from a configured allowlist of origins. Until then the user returns to the UI by hand.
 - **Sign out:** the workspace's logout is a CSRF-protected POST, so the UI's *Sign out* opens the workspace's `/account` page. A proper sign-out round trip is a Data-repo follow-up.
 - **The UI never shows a password field.**
-- **Dev mode:** `VITE_AUTH_MODE=dev` skips `/api/me` and uses a fixed `dev` user. A production build must fail if `VITE_AUTH_MODE=dev` is set, checked in `vite.config.ts`. Local development normally uses it, because `localhost` and the server have different host names, so the workspace cookie can't reach a local dev server.
+- **Dev mode:** `VITE_AUTH_MODE=dev` skips `/api/me` and uses a fixed `dev` user. A production build (every `vite build`, whatever its mode is called) must fail if `VITE_AUTH_MODE=dev` is set, unless the data is sample (`VITE_DATA_MODE=sample`: the fixture build the end-to-end tests use). This is checked in `vite.config.ts` through `assertBuildAllowed` (`src/buildGuard.ts`). Local development normally uses it, because `localhost` and the server have different host names, so the workspace cookie can't reach a local dev server.
 
 ### 11.2 Saved state
 
 - **`PrefsStore` interface:** `get` and `put` for watchlist, layouts (default, named, per-stock), drawings per symbol, formulas, and UI prefs (sidebar and dock state per width band, *Show explanations*, screener columns, recent searches).
-- **v1 implementation:** `localStorage`, namespaced `finaimine:<username>:<key>`, with a schema version field per key. Known limit: saved state doesn't follow a user to another browser or device until v2.
+- **v1 implementation:** `localStorage`, namespaced `finaimine:<username>:<key>`, with a schema version field per key. On every read, `prefs` and `formulas` are made whole by `normalisePrefs` / `normaliseFormulas` (`src/lib/prefs/normalise.ts`) and layouts by `normaliseLayouts`: a missing or wrongly typed field takes its default, and an item that cannot be used is dropped. Normalising on read is the gate; there is no migration step and the wire format is unchanged. A root error boundary catches whatever a bad value still breaks. Known limit: saved state doesn't follow a user to another browser or device until v2.
 - **v2 implementation:** FinAiMine-AI `/api/me/state/{key}`, backed by a small SQLite file in the AI repo keyed by username.
   - **First load:** if the server is empty and local data exists, it is uploaded once, then local is cleared.
 - The UI never assumes which store is active; the choice is made in one place.
@@ -682,7 +682,7 @@ The UI codes against these shapes. Building them is FinAiMine-AI work, in a sepa
 
 | Area | Choice | Why |
 |---|---|---|
-| Routing | React Router (data router) | Real URLs for every page, filter state in the query string |
+| Routing | React Router (`BrowserRouter` with `<Routes>`, not a data router) | Real URLs for every page, filter state in the query string |
 | Data fetching | TanStack Query v5 | Caching across pages, per-panel loading and error states, retry |
 | Accessible primitives | Radix UI (Popover, Tooltip, DropdownMenu, Tabs, ToggleGroup, Collapsible) + `cmdk` for the palette | Unstyled, so the world stays ours; keyboard and ARIA handled |
 | Charts | `klinecharts` v10 for stock and fund charts; hand-written SVG for sparklines, breadth bar and treemap | One engine for the heavy charts; tiny SVG for small ones |
