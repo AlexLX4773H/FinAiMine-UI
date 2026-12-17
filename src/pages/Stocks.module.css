@@ -58,7 +58,7 @@
 }
 
 .panel :is(th, td):last-child {
-  padding-right: var(--space-2);
+  padding-right: var(--space-3);
 }
 
 .panel > :first-child {

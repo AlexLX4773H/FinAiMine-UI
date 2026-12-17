@@ -11,7 +11,7 @@ import { NEEDS_3Y } from './copy';
 import styles from './columns.module.css';
 
 // The same size as the screener's, so a fund's line reads like a stock's.
-const SPARK_WIDTH = 72;
+const SPARK_WIDTH = 64;
 const SPARK_HEIGHT = 28;
 
 const NO_NAV = 'No NAV in the warehouse yet';
@@ -50,7 +50,7 @@ const COLUMNS: ReadonlyArray<Column<FundRow>> = [
     sortLabel: 'scheme',
     sticky: true,
     // Wide enough to tell schemes apart, narrow enough that the figures fit beside the sidebar and the dock.
-    width: '176px',
+    width: '152px',
     truncate: true,
     title: (r) => r.name,
   },

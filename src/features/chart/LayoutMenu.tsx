@@ -26,6 +26,15 @@ interface LayoutMenuProps {
   onAnnounce: (message: string) => void;
   /** Tells everyone, on screen, that a save with no other sign went through (a toast). */
   onConfirm: (message: string) => void;
+  /**
+   * The toolbar has no room for the button, so the "..." menu holds its entry and opens this menu (`open`, `onOpenChange`).
+   * The button is kept as the anchor the menu and its panels are placed against, but is out of sight and out of the tab order.
+   */
+  compact?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Where focus goes when a compact menu closes: the "..." button that opened it. */
+  returnFocusTo?: () => HTMLElement | null;
 }
 
 const DEFAULT_SAVED = 'Saved as the default chart for stocks without their own layout.';
@@ -156,7 +165,7 @@ function panelName(panel: Panel | null): string | undefined {
 }
 
 /** The Layout button of the toolbar (design 9.5): save, apply and manage layouts, and reset this chart. */
-export function LayoutMenu({ layouts, fund = false, container, onAnnounce, onConfirm }: LayoutMenuProps) {
+export function LayoutMenu({ layouts, fund = false, container, onAnnounce, onConfirm, compact = false, open, onOpenChange, returnFocusTo }: LayoutMenuProps) {
   const { named, activeNamed, unreadable, isDefault, canReset } = layouts;
   const [panel, setPanel] = useState<Panel | null>(null);
   // Read when the menu closes, which is after the item that opened a panel has been chosen.
@@ -181,9 +190,9 @@ export function LayoutMenu({ layouts, fund = false, container, onAnnounce, onCon
     <Popover.Root open={panel !== null} onOpenChange={(open) => !open && closePanel()}>
       <Popover.Anchor asChild>
         <span className={styles.anchor}>
-          <DropdownMenu.Root>
+          <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
             <Tip label="Saved chart layouts" side="bottom" container={container}>
-              <DropdownMenu.Trigger ref={triggerRef} className={toolbar.trigger}>
+              <DropdownMenu.Trigger ref={triggerRef} className={compact ? `${toolbar.trigger} ${toolbar.anchorOnly}` : toolbar.trigger} tabIndex={compact ? -1 : undefined}>
                 <LayoutTemplate size={14} strokeWidth={1.5} aria-hidden />
                 <span className={toolbar.label}>Layout</span>
                 <ChevronDown className={toolbar.chevron} size={14} strokeWidth={1.5} aria-hidden />
@@ -193,12 +202,20 @@ export function LayoutMenu({ layouts, fund = false, container, onAnnounce, onCon
               <DropdownMenu.Content
                 className={`${menu.menu} ${styles.menu}`}
                 data-layout-ui
-                align="start"
+                align={compact ? 'end' : 'start'}
                 sideOffset={4}
                 collisionPadding={8}
-                // A panel that was asked for takes focus itself; any other close puts it back on the button.
+                // A panel that was asked for takes focus itself; any other close puts it back on the button
+                // (or, with no button on the bar, on the "..." that opened the menu).
                 onCloseAutoFocus={(event) => {
-                  if (panelRef.current) event.preventDefault();
+                  if (panelRef.current) {
+                    event.preventDefault();
+                    return;
+                  }
+                  if (compact) {
+                    event.preventDefault();
+                    returnFocusTo?.()?.focus();
+                  }
                 }}
               >
                 {!fund && (
@@ -296,7 +313,7 @@ export function LayoutMenu({ layouts, fund = false, container, onAnnounce, onCon
         <Popover.Content
           ref={contentRef}
           className={styles.panel}
-          align="start"
+          align={compact ? 'end' : 'start'}
           sideOffset={4}
           collisionPadding={8}
           data-layout-ui
@@ -313,7 +330,7 @@ export function LayoutMenu({ layouts, fund = false, container, onAnnounce, onCon
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (!leftByPointer.current) triggerRef.current?.focus();
+            if (!leftByPointer.current) (compact ? returnFocusTo?.() : triggerRef.current)?.focus();
             leftByPointer.current = false;
           }}
         >

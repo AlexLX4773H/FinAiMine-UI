@@ -200,6 +200,58 @@ describe('Toolbar', () => {
       expect(props.onRedo).not.toHaveBeenCalled();
     });
 
+    it('under the compact width, the layout button and undo and redo are in More, and the layout menu is opened from there', async () => {
+      barWidth(852);
+      const onOpenChange = vi.fn();
+      const slots: Array<{ compact: boolean; open: boolean | undefined }> = [];
+      setup({
+        canUndo: true,
+        layouts: (slot) => {
+          slots.push({ compact: slot.compact, open: slot.open });
+          return (
+            <button type="button" data-testid="layouts" onClick={() => onOpenChange(true)}>
+              layouts {slot.compact ? 'anchor' : 'button'} {String(slot.open)}
+            </button>
+          );
+        },
+      });
+      expect(slots[slots.length - 1]).toEqual({ compact: true, open: false });
+      // Not in the toolbar's own row: inside the end group, over More.
+      expect(screen.getByTestId('layouts').closest('[data-chart-toolbar] > div')).not.toBeNull();
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'More' }));
+      const layout = screen.getByRole('menuitem', { name: 'Layout…' });
+      expect(layout).toHaveAttribute('aria-haspopup', 'menu');
+      expect(screen.getByRole('menuitem', { name: /Undo/ })).toHaveTextContent('Ctrl Z');
+      expect(screen.getByRole('menuitem', { name: /Redo/ })).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+Z Control+Y');
+      await userEvent.click(layout);
+      // The menu has closed and handed focus over, and then the layout menu is told to open.
+      await waitFor(() => expect(slots[slots.length - 1]).toEqual({ compact: true, open: true }));
+    });
+
+    it('keeps the layout button on the bar from the compact width up', () => {
+      barWidth(1000);
+      const slots: boolean[] = [];
+      setup({
+        layouts: (slot) => {
+          slots.push(slot.compact);
+          return <button type="button">Layout</button>;
+        },
+      });
+      expect(slots.every((compact) => !compact)).toBe(true);
+      expect(screen.getByRole('button', { name: 'Layout' })).toBeInTheDocument();
+    });
+
+    it("a fund's bar keeps its layout button on the bar at the same width", () => {
+      barWidth(852);
+      setup({
+        reduced: true,
+        layouts: (slot) => <button type="button">{slot.compact ? 'in menu' : 'Layout'}</button>,
+      });
+      expect(screen.getByRole('button', { name: 'Layout' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    });
+
     it('on a phone, leaves the ranges and one overflow menu in the first row: chart type and fullscreen move into the menu', async () => {
       barWidth(366);
       const props = setup({ canUndo: true });
@@ -227,14 +279,14 @@ describe('Toolbar', () => {
     });
 
     it('keeps them on the bar when it is wide enough', () => {
-      barWidth(900);
+      barWidth(1000);
       setup();
       expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
     });
 
     it('follows the bar as it is resized', async () => {
-      const width = barWidth(900);
+      const width = barWidth(1000);
       let notify: () => void = () => undefined;
       vi.stubGlobal(
         'ResizeObserver',
@@ -249,7 +301,7 @@ describe('Toolbar', () => {
       );
       setup();
       expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
-      width.mockReturnValue(760);
+      width.mockReturnValue(900);
       await act(async () => notify());
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
       vi.unstubAllGlobals();

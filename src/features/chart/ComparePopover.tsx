@@ -304,7 +304,7 @@ export function ComparePopover(props: ComparePopoverProps) {
   return (
     <Popover.Root>
       <Tip label="Compare with another stock, a fund or the Nifty 50" side="bottom" container={container}>
-        <Popover.Trigger className={toolbar.trigger} data-core="">
+        <Popover.Trigger className={toolbar.trigger} data-core="" data-count={chips.length > 0 ? '' : undefined}>
           <GitCompareArrows size={14} strokeWidth={1.5} aria-hidden />
           <span className={toolbar.label}>Compare</span>
           {chips.length > 0 && <span className={styles.count}>{chips.length}</span>}

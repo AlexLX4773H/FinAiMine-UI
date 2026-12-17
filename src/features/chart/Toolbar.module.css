@@ -52,8 +52,11 @@
 
 /*
  * The words give way to the icons as the bar runs out of room (the thresholds are the numbers exported from Toolbar.tsx).
- * Formula and Compare (data-core) keep theirs longest, down to 970px, because they are what makes the chart the user's own;
- * the chart type and layout buttons lose theirs under 1110px. A fund's bar has fewer buttons and keeps them all down to 820px.
+ * Formula and Compare (data-core) keep theirs longest, down to 840px, because they are what makes the chart the user's own;
+ * the chart type and layout buttons lose theirs under 1110px. Under 970px the layout button and undo and redo are in the
+ * overflow menu (Toolbar.tsx), and the gap between the buttons closes up, to leave the room that Formula and Compare's words
+ * need at 1440px with the dock open. A compare with series on it shows its count, not its word. A fund's bar has fewer buttons
+ * and keeps them all down to 820px.
  * The words stay in the page, clipped, so every button keeps its name.
  */
 @container chart-toolbar (max-width: 1110px) {
@@ -84,6 +87,29 @@
 }
 
 @container chart-toolbar (max-width: 969px) {
+  .bar:not([data-reduced]) .toolbar:not([data-phone]) {
+    column-gap: var(--space-2);
+  }
+
+  .bar:not([data-reduced]) .trigger[data-core][data-count] {
+    position: relative;
+    min-width: 32px;
+    justify-content: center;
+    padding: 0 var(--space-2);
+  }
+
+  .bar:not([data-reduced]) .trigger[data-core][data-count] .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container chart-toolbar (max-width: 839px) {
   .bar:not([data-reduced]) .trigger[data-core] {
     position: relative;
     min-width: 32px;
@@ -153,9 +179,35 @@
 }
 
 .end {
+  position: relative;
   display: flex;
   gap: var(--space-1);
   margin-left: auto;
+}
+
+/* Where the layout menu is drawn from when its button is in the overflow menu: over the "..." button, which is the last of the bar. */
+.layoutSlot {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 32px;
+  pointer-events: none;
+}
+
+.layoutSlot > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The button, kept as the anchor of that menu and its panels: out of sight, out of the tab order, out of the accessibility tree. */
+.anchorOnly {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  visibility: hidden;
 }
 
 .icon {

@@ -10,8 +10,9 @@ import { inr, inrBig, num } from '../../lib/format';
 import { SCREENER_COLUMN_IDS, isScreenerColumnId, type ScreenerColumnId } from './columnIds';
 import styles from './columns.module.css';
 
-// Narrow enough for the default columns to fit beside the sidebar and the dock; wide enough to read two lines.
-const SPARK_WIDTH = 72;
+// Narrow enough for the default columns to fit beside the sidebar and the dock at 1440px (850px of table, the page's 24px gutters
+// taken), with room to spare for the last column's padding; wide enough to read two lines.
+const SPARK_WIDTH = 64;
 const SPARK_HEIGHT = 28;
 const SPARK_NIFTY_MIN_WIDTH = 64;
 
@@ -162,7 +163,7 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
         header: 'Name',
         cell: (r) => r.name,
         sortValue: (r) => r.name,
-        width: '96px',
+        width: '80px',
         truncate: true,
         title: (r) => r.name,
       };

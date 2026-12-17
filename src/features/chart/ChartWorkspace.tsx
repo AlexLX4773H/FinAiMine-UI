@@ -785,7 +785,19 @@ export function ChartWorkspace({
           </Tip>
         }
         compare={<ComparePopover symbol={ownId} name={label} chips={chips} onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })} container={root} />}
-        layouts={<LayoutMenu layouts={layouts} fund={isFund} container={root} onAnnounce={setAnnounce} onConfirm={confirm} />}
+        layouts={(slot) => (
+          <LayoutMenu
+            layouts={layouts}
+            fund={isFund}
+            container={root}
+            onAnnounce={setAnnounce}
+            onConfirm={confirm}
+            compact={slot.compact}
+            open={slot.open}
+            onOpenChange={slot.onOpenChange}
+            returnFocusTo={slot.returnFocusTo}
+          />
+        )}
         portalContainer={root}
       />
       {layouts.unreadable && (

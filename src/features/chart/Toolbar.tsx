@@ -27,12 +27,13 @@ const TYPES: ReadonlyArray<{ value: ChartType; label: string; Icon: LucideIcon }
 
 /**
  * The widths of the toolbar at which its buttons give up their words and keep their icons (container queries in
- * Toolbar.module.css, the same numbers, written there as one less). All four labelled buttons need about 1110px; the
- * formula and compare buttons (the ones that make the chart the user's own) need about 970px; a fund's bar has fewer buttons
- * and needs about 820px. The one-row floor at 1200px wins over the words.
+ * Toolbar.module.css, the same numbers, written there as one less). All four labelled buttons need about 1110px. The formula
+ * and compare buttons (the ones that make the chart the user's own) keep their words down to 840px, which is what the bar
+ * has at 1440px with the dock open: under COMPACT_BELOW the layout button and undo and redo move into the overflow menu to
+ * make the room. A fund's bar has fewer buttons and keeps all its words down to 820px. The one-row floor at 1200px wins over the words.
  */
 export const ICON_ONLY_BELOW = 1110;
-export const CORE_ICON_ONLY_BELOW = 970;
+export const CORE_ICON_ONLY_BELOW = 840;
 export const REDUCED_ICON_ONLY_BELOW = 820;
 
 /**
@@ -42,8 +43,25 @@ export const REDUCED_ICON_ONLY_BELOW = 820;
  */
 export const PHONE_BELOW = 440;
 
-/** Under this width undo and redo move into the overflow menu too (the 1200 to 1279 band); fullscreen stays on the bar. */
+/**
+ * Under this width the stock bar cannot hold every button with words, so the layout button and undo and redo go into the
+ * overflow menu (it keeps their shortcuts) and the bar spends the room on Formula and Compare's words.
+ */
+export const COMPACT_BELOW = 970;
+
+/** Under this width undo and redo move into the overflow menu on a fund's bar too (the 1200 to 1279 band); fullscreen stays on the bar. */
 export const NARROW_BELOW = 800;
+
+/** What the layout slot of the toolbar is told. */
+export interface LayoutSlot {
+  /** The layout button is not on the bar: it is anchored out of sight, and opened from the overflow menu. */
+  compact: boolean;
+  /** Only set while compact: the menu is then opened from outside its button. */
+  open: boolean | undefined;
+  onOpenChange: (open: boolean) => void;
+  /** The overflow menu's button, where focus goes when the layout menu closes. */
+  returnFocusTo: () => HTMLElement | null;
+}
 
 interface IconButtonProps {
   label: string;
@@ -105,8 +123,8 @@ interface ToolbarProps {
   formula?: ReactNode;
   /** The compare popover, which owns its own trigger. */
   compare?: ReactNode;
-  /** The layout menu, which owns its own trigger. */
-  layouts?: ReactNode;
+  /** The layout menu, which owns its own trigger. Told whether it has to be opened from the overflow menu. */
+  layouts?: (slot: LayoutSlot) => ReactNode;
   /**
    * Where menus and tooltips are drawn. They default to the page, which a fullscreen element hides,
    * so the workspace passes its own root.
@@ -153,6 +171,11 @@ export function Toolbar({
   const barRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   const [phone, setPhone] = useState(false);
+  const [wide, setWide] = useState(true);
+  // The overflow menu's button, and the layout menu that it opens when the bar has no room for the layout button.
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const [layoutsOpen, setLayoutsOpen] = useState(false);
+  const openLayoutsNext = useRef(false);
   useLayoutEffect(() => {
     const el = barRef.current;
     if (!el) return undefined;
@@ -161,6 +184,7 @@ export function Toolbar({
       if (width > 0) {
         setNarrow(width < NARROW_BELOW);
         setPhone(width < PHONE_BELOW);
+        setWide(width >= COMPACT_BELOW);
       }
     };
     measure();
@@ -168,6 +192,16 @@ export function Toolbar({
     watcher.observe(el);
     return () => watcher.disconnect();
   }, []);
+
+  // A fund's bar has fewer buttons and never runs short of room before its words are gone, so it keeps Layout on the bar.
+  const compact = !reduced && !wide;
+  const undoInMenu = narrow || compact;
+  const layoutSlot = (isCompact: boolean): LayoutSlot => ({
+    compact: isCompact,
+    open: isCompact ? layoutsOpen : undefined,
+    onOpenChange: setLayoutsOpen,
+    returnFocusTo: () => moreRef.current,
+  });
 
   return (
     <div className={styles.bar} ref={barRef} data-reduced={reduced ? 'true' : undefined}>
@@ -202,9 +236,9 @@ export function Toolbar({
       {indicators}
       {formula}
       {compare}
-      {layouts}
+      {!compact && layouts?.(layoutSlot(false))}
       <div className={styles.end}>
-        {!narrow && (
+        {!undoInMenu && (
           <>
             <IconButton
               label="Undo"
@@ -238,15 +272,28 @@ export function Toolbar({
             {fullscreen ? <Minimize2 size={16} strokeWidth={1.5} aria-hidden /> : <Maximize2 size={16} strokeWidth={1.5} aria-hidden />}
           </IconButton>
         )}
-        {(drawingToolsHidden || onTableView || narrow || phone) && (
+        {compact && <span className={styles.layoutSlot}>{layouts?.(layoutSlot(true))}</span>}
+        {(drawingToolsHidden || onTableView || undoInMenu || phone) && (
           <DropdownMenu.Root>
             <Tip label="More" side="bottom" container={portalContainer}>
-              <DropdownMenu.Trigger className={styles.icon} aria-label="More">
+              <DropdownMenu.Trigger ref={moreRef} className={styles.icon} aria-label="More">
                 <Ellipsis size={16} strokeWidth={1.5} aria-hidden />
               </DropdownMenu.Trigger>
             </Tip>
             <DropdownMenu.Portal container={portalContainer}>
-              <DropdownMenu.Content className={menu.menu} align="end" sideOffset={4} collisionPadding={8}>
+              <DropdownMenu.Content
+                className={menu.menu}
+                align="end"
+                sideOffset={4}
+                collisionPadding={8}
+                // The layout menu is opened once this one has finished closing and put focus back, so the two do not fight over it.
+                onCloseAutoFocus={(event) => {
+                  if (!openLayoutsNext.current) return;
+                  openLayoutsNext.current = false;
+                  event.preventDefault();
+                  setLayoutsOpen(true);
+                }}
+              >
                 {phone && !reduced && (
                   <>
                     <DropdownMenu.Label className={menu.label}>Chart type</DropdownMenu.Label>
@@ -279,7 +326,21 @@ export function Toolbar({
                     <DropdownMenu.Separator className={menu.separator} />
                   </>
                 )}
-                {narrow && (
+                {compact && (
+                  <>
+                    <DropdownMenu.Item
+                      className={`${menu.item} ${menu.spread}`}
+                      aria-haspopup="menu"
+                      onSelect={() => {
+                        openLayoutsNext.current = true;
+                      }}
+                    >
+                      Layout…
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Separator className={menu.separator} />
+                  </>
+                )}
+                {undoInMenu && (
                   <>
                     <DropdownMenu.Item
                       className={`${menu.item} ${menu.spread}`}
@@ -293,7 +354,7 @@ export function Toolbar({
                     <DropdownMenu.Item
                       className={`${menu.item} ${menu.spread}`}
                       disabled={!canRedo}
-                      aria-keyshortcuts="Control+Shift+Z"
+                      aria-keyshortcuts="Control+Shift+Z Control+Y"
                       onSelect={onRedo}
                     >
                       Redo
