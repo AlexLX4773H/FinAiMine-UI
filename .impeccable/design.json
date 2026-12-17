@@ -1,0 +1,539 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-17T20:01:57.043Z",
+  "title": "Design System: FinAiMine Platform",
+  "extensions": {
+    "colorMeta": {
+      "gold": {
+        "role": "primary",
+        "displayName": "Dealer's Gold",
+        "canonical": "oklch(76.7% 0.139 91)",
+        "tonalRamp": [
+          "#110a00",
+          "#2b2001",
+          "#493800",
+          "#685305",
+          "#937717",
+          "#bf9a15",
+          "#e6c04c",
+          "#fceab7"
+        ]
+      },
+      "gold-bright": {
+        "role": "primary",
+        "displayName": "Bright Gold",
+        "canonical": "oklch(87.2% 0.113 91)",
+        "tonalRamp": [
+          "#110a00",
+          "#2b2000",
+          "#483905",
+          "#685202",
+          "#947713",
+          "#b99b42",
+          "#e0c169",
+          "#f9eac1"
+        ]
+      },
+      "gold-deep": {
+        "role": "primary",
+        "displayName": "Deep Gold",
+        "canonical": "oklch(63.6% 0.113 88)",
+        "tonalRamp": [
+          "#120a00",
+          "#2c2000",
+          "#4a3805",
+          "#6b5102",
+          "#977512",
+          "#bc9a42",
+          "#e3c069",
+          "#fbeac1"
+        ]
+      },
+      "silver": {
+        "role": "secondary",
+        "displayName": "Silver",
+        "canonical": "oklch(80.8% 0.000 90)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#222222",
+          "#3a3a3a",
+          "#555555",
+          "#7a7a7a",
+          "#9e9e9e",
+          "#c4c4c4",
+          "#ebebeb"
+        ]
+      },
+      "platinum": {
+        "role": "secondary",
+        "displayName": "Platinum",
+        "canonical": "oklch(91.9% 0.003 85)",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#222120",
+          "#3b3a39",
+          "#565553",
+          "#7b7a78",
+          "#9f9e9c",
+          "#c5c4c2",
+          "#ebebea"
+        ]
+      },
+      "up": {
+        "role": "tertiary",
+        "displayName": "Muted Green",
+        "canonical": "oklch(73.4% 0.134 145)",
+        "tonalRamp": [
+          "#001000",
+          "#002b05",
+          "#034810",
+          "#0e671e",
+          "#3e8e45",
+          "#64b469",
+          "#8adb8d",
+          "#d0f8d0"
+        ]
+      },
+      "down": {
+        "role": "tertiary",
+        "displayName": "Muted Red",
+        "canonical": "oklch(64.9% 0.161 24)",
+        "tonalRamp": [
+          "#200001",
+          "#450208",
+          "#720312",
+          "#9b1d26",
+          "#c84a4a",
+          "#f2706d",
+          "#fdaba6",
+          "#fee4e2"
+        ]
+      },
+      "steel": {
+        "role": "tertiary",
+        "displayName": "Steel",
+        "canonical": "oklch(67.9% 0.106 254)",
+        "tonalRamp": [
+          "#000b21",
+          "#002146",
+          "#043a70",
+          "#25568e",
+          "#4b7db8",
+          "#6ea2df",
+          "#9ac8ff",
+          "#dfedfe"
+        ]
+      },
+      "bronze": {
+        "role": "tertiary",
+        "displayName": "Bronze",
+        "canonical": "oklch(58.1% 0.110 75)",
+        "tonalRamp": [
+          "#140800",
+          "#301d00",
+          "#503404",
+          "#734c00",
+          "#a07020",
+          "#c69449",
+          "#eeba6f",
+          "#fee7c9"
+        ]
+      },
+      "orchid": {
+        "role": "tertiary",
+        "displayName": "Orchid",
+        "canonical": "oklch(66.8% 0.124 316)",
+        "tonalRamp": [
+          "#15021c",
+          "#370048",
+          "#521f65",
+          "#6f3c83",
+          "#9662ab",
+          "#bc86d2",
+          "#e3abfa",
+          "#f6e4fe"
+        ]
+      },
+      "teal": {
+        "role": "tertiary",
+        "displayName": "Teal",
+        "canonical": "oklch(59.9% 0.120 165)",
+        "tonalRamp": [
+          "#001007",
+          "#00291b",
+          "#034631",
+          "#0e6549",
+          "#0a9068",
+          "#46b68c",
+          "#70ddb1",
+          "#c7f9e1"
+        ]
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Ink Black",
+        "canonical": "oklch(15.0% 0.002 286)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#212123",
+          "#3a3a3c",
+          "#555556",
+          "#7a7a7b",
+          "#9e9ea0",
+          "#c4c4c5",
+          "#ebebec"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Graphite",
+        "canonical": "oklch(19.2% 0.004 286)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#212123",
+          "#3a3a3d",
+          "#555557",
+          "#7a7a7d",
+          "#9e9ea1",
+          "#c4c4c7",
+          "#ebebec"
+        ]
+      },
+      "surface-2": {
+        "role": "neutral",
+        "displayName": "Raised Graphite",
+        "canonical": "oklch(23.1% 0.006 271)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#202125",
+          "#393a3e",
+          "#545559",
+          "#797a7e",
+          "#9d9ea2",
+          "#c2c4c8",
+          "#eaebed"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(30.1% 0.009 268)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#202226",
+          "#383a40",
+          "#53555b",
+          "#787a80",
+          "#9c9ea4",
+          "#c1c4ca",
+          "#eaebee"
+        ]
+      },
+      "border-control": {
+        "role": "neutral",
+        "displayName": "Control Edge",
+        "canonical": "oklch(53.7% 0.012 262)",
+        "tonalRamp": [
+          "#0a0b0e",
+          "#1e2228",
+          "#373b41",
+          "#52555c",
+          "#767a82",
+          "#9a9fa6",
+          "#c0c4cc",
+          "#e9ebef"
+        ]
+      },
+      "silver-dim": {
+        "role": "neutral",
+        "displayName": "Quiet Silver",
+        "canonical": "oklch(64.2% 0.007 255)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#1f2225",
+          "#383b3e",
+          "#535559",
+          "#787b7e",
+          "#9c9fa3",
+          "#c1c4c9",
+          "#eaebed"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The price on the stock and fund page only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Headline figures in a panel: the Nifty level, the excess return."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page titles and the stock symbol."
+      },
+      "title-sm": {
+        "displayName": "Title small",
+        "purpose": "Sub-figures in a header."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Table cells, controls and prose, at a fixed 14px."
+      },
+      "body-strong": {
+        "displayName": "Body strong",
+        "purpose": "Nav items, news headlines, key figures."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Table headers, legends, chips, the segmented control."
+      },
+      "label": {
+        "displayName": "Section label",
+        "purpose": "The tracked uppercase heading of its own panel; also axis text."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "The ◆ FINAIMINE mark; the only 700 weight."
+      },
+      "formula": {
+        "displayName": "Formula",
+        "purpose": "Monospace, in the formula editor only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "overlay",
+        "value": "0 8px 24px rgb(0 0 0 / 0.5)",
+        "purpose": "Menus, popovers and the command palette, always with a 1px border. The only shadow in the system."
+      },
+      {
+        "name": "row-focus-ring",
+        "value": "inset 0 2px 0 0 #f1d27a, inset 0 -2px 0 0 #f1d27a",
+        "purpose": "The focus ring of a table row, drawn on its cells so a sticky cell cannot cover it."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "The one easing, for state changes only."
+      },
+      {
+        "name": "dur",
+        "value": "150ms",
+        "purpose": "Column collapse, menu fade, hover colour. Off under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide",
+        "value": "1440px"
+      },
+      {
+        "name": "desktop",
+        "value": "1200px"
+      },
+      {
+        "name": "compact",
+        "value": "960px"
+      },
+      {
+        "name": "phone-toolbar",
+        "value": "440px"
+      },
+      {
+        "name": "toolbar-icons",
+        "value": "1110px"
+      },
+      {
+        "name": "toolbar-core-icons",
+        "value": "840px"
+      }
+    ],
+    "patterns": {
+      "hatch": "repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, #e5e4e2 28%, transparent) 3px 5px)",
+      "hatchDark": "repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, #0b0b0c 40%, transparent) 3px 5px)"
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one gold-filled action on a toolbar, \"+ Indicators\".",
+      "html": "<button class=\"ds-btn-primary\">+ Indicators</button>",
+      "css": ".ds-root{font-family:system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;font-size:14px;line-height:20px;color:var(--platinum,#e5e4e2)}.ds-btn-primary{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;background:#d4af37;border:1px solid #d4af37;border-radius:8px;color:#0b0b0c;font:inherit;font-size:12px;line-height:16px;font-weight:600;cursor:pointer;transition:background-color 150ms cubic-bezier(0.2,0,0,1)}.ds-btn-primary:hover{background:#f1d27a;border-color:#f1d27a}.ds-btn-primary:focus-visible{outline:2px solid #f1d27a;outline-offset:2px}"
+    },
+    {
+      "name": "Tool Button",
+      "kind": "button",
+      "refersTo": "button-tool",
+      "description": "An outlined toolbar trigger: Formula, Compare, chart type.",
+      "html": "<button class=\"ds-btn-tool\">Compare</button>",
+      "css": ".ds-btn-tool{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;background:none;border:1px solid #6a6e75;border-radius:8px;color:#e5e4e2;font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;transition:background-color 150ms cubic-bezier(0.2,0,0,1)}.ds-btn-tool:hover{background:#1c1d20}.ds-btn-tool:focus-visible{outline:2px solid #f1d27a;outline-offset:2px}"
+    },
+    {
+      "name": "Range Selector",
+      "kind": "chip",
+      "refersTo": "segmented-item-on",
+      "description": "A segmented group; the selected item is outlined in gold, not filled.",
+      "html": "<div class=\"ds-seg\"><button class=\"ds-seg-item\">1M</button><button class=\"ds-seg-item\" data-state=\"on\">6M</button><button class=\"ds-seg-item\">1Y</button></div>",
+      "css": ".ds-seg{display:inline-flex;padding:2px;gap:2px;border:1px solid #6a6e75;border-radius:8px}.ds-seg-item{height:24px;min-width:32px;padding:0 8px;border:0;border-radius:6px;background:none;color:#c0c0c0;font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer}.ds-seg-item:hover{color:#e5e4e2;background:#1c1d20}.ds-seg-item[data-state=on]{background:#1c1d20;color:#f1d27a;box-shadow:inset 0 0 0 1px #d4af37}.ds-seg-item:focus-visible{outline:2px solid #f1d27a;outline-offset:2px}"
+    },
+    {
+      "name": "Toggle Chip",
+      "kind": "chip",
+      "refersTo": "chip-on",
+      "description": "A pressed chip is outlined in gold with bright-gold text.",
+      "html": "<button class=\"ds-chip\" aria-pressed=\"true\">Nifty 50</button>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:1px solid #6a6e75;border-radius:6px;background:none;color:#c0c0c0;font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer}.ds-chip:hover{color:#e5e4e2;background:#1c1d20}.ds-chip[aria-pressed=true]{border-color:#d4af37;background:#1c1d20;color:#f1d27a}.ds-chip:focus-visible{outline:2px solid #f1d27a;outline-offset:2px}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "A graphite panel whose heading is its tracked uppercase section label.",
+      "html": "<section class=\"ds-panel\"><h3 class=\"ds-panel-title\">Breadth</h3><p class=\"ds-panel-body\">36 up &middot; 12 down &middot; 2 unchanged</p></section>",
+      "css": ".ds-root{font-family:system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;font-size:14px;line-height:20px;color:var(--platinum,#e5e4e2)}.ds-panel{padding:16px;background:#141416;border:1px solid #2c2e33;border-radius:10px;max-width:320px}.ds-panel-title{margin:0 0 12px;color:#8a8d91;font-size:11px;line-height:16px;font-weight:500;letter-spacing:0.12em;text-transform:uppercase}.ds-panel-body{margin:0}"
+    },
+    {
+      "name": "Sidebar Item",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "A 40px nav row; the active one has a 3px gold left edge.",
+      "html": "<ul class=\"ds-nav\"><li class=\"ds-nav-item\">Markets</li><li class=\"ds-nav-item ds-nav-active\">Stocks</li><li class=\"ds-nav-item\">Funds</li></ul>",
+      "css": ".ds-root{font-family:system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;font-size:14px;line-height:20px;color:var(--platinum,#e5e4e2)}.ds-nav{margin:0;padding:0;list-style:none;width:220px;background:#141416}.ds-nav-item{display:flex;align-items:center;height:40px;padding:0 16px;border-left:3px solid transparent;color:#c0c0c0;font-weight:500;cursor:pointer;transition:background-color 150ms cubic-bezier(0.2,0,0,1)}.ds-nav-item:hover{color:#e5e4e2;background:#1c1d20}.ds-nav-active,.ds-nav-active:hover{color:#e5e4e2;background:#1c1d20;border-left-color:#d4af37}"
+    },
+    {
+      "name": "Change Figure",
+      "kind": "custom",
+      "refersTo": "table-cell",
+      "description": "A signed change with its glyph: the first cue, with the hatch the second on fills.",
+      "html": "<span class=\"ds-change ds-up\">&#9650; +1.84%</span> <span class=\"ds-change ds-down\">&#9660; &minus;0.81%</span> <span class=\"ds-change ds-flat\">0.00%</span>",
+      "css": ".ds-root{font-family:system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;font-size:14px;line-height:20px;color:var(--platinum,#e5e4e2)}.ds-change{display:inline-flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;white-space:nowrap}.ds-up{color:#6fbf73}.ds-down{color:#e0605e}.ds-flat{color:#8a8d91}"
+    },
+    {
+      "name": "Data Table",
+      "kind": "custom",
+      "refersTo": "table-header",
+      "description": "Dense, tabular, right-aligned figures, sticky header on graphite.",
+      "html": "<table class=\"ds-table\"><thead><tr><th>Symbol</th><th class=\"ds-r\">Close</th><th class=\"ds-r\">1D</th></tr></thead><tbody><tr><td>MARUTI</td><td class=\"ds-r\">&#8377;858.28</td><td class=\"ds-r ds-upc\">&#9650; +2.69%</td></tr><tr><td>ADANIENT</td><td class=\"ds-r\">&#8377;1,285.13</td><td class=\"ds-r ds-upc\">&#9650; +2.64%</td></tr></tbody></table>",
+      "css": ".ds-root{font-family:system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;font-size:14px;line-height:20px;color:var(--platinum,#e5e4e2)}.ds-table{width:320px;border-collapse:separate;border-spacing:0;background:#141416;font-variant-numeric:tabular-nums}.ds-table th{padding:8px 12px;border-bottom:1px solid #2c2e33;color:#8a8d91;font-size:12px;line-height:16px;font-weight:500;text-align:left}.ds-table td{padding:8px 12px;border-bottom:1px solid #2c2e33;color:#e5e4e2}.ds-table tbody tr:last-child td{border-bottom:0}.ds-table tbody tr:hover td{background:#1c1d20}.ds-r{text-align:right!important}.ds-upc{color:#6fbf73!important}"
+    },
+    {
+      "name": "Stacked Sentiment Bar",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "Up, down (hatched) and unchanged segments with text in near-black.",
+      "html": "<div class=\"ds-bar\"><div class=\"ds-seg-up\">36</div><div class=\"ds-seg-down\">12</div><div class=\"ds-seg-flat\"></div></div>",
+      "css": ".ds-bar{display:flex;gap:2px;width:320px;height:28px;font-family:system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;font-size:12px;font-weight:600;color:#0b0b0c}.ds-bar>div{display:flex;align-items:center;justify-content:center;min-width:4px;overflow:hidden}.ds-seg-up{flex:36;background:#6fbf73;border-radius:4px 0 0 4px}.ds-seg-down{flex:12;background:#e0605e repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,#e5e4e2 28%,transparent) 3px 5px)}.ds-seg-flat{flex:2;background:#8a8d91;border-radius:0 4px 4px 0}"
+    },
+    {
+      "name": "vs Nifty Line Pair",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "The signature: the security in gold 1.5px over the market in silver 1px, rebased to the same start.",
+      "html": "<svg class=\"ds-pair\" viewBox=\"0 0 160 48\" width=\"160\" height=\"48\" aria-hidden=\"true\"><path class=\"ds-nifty\" d=\"M2 30 L28 26 L54 32 L80 22 L106 24 L132 16 L158 18\" fill=\"none\"/><path class=\"ds-stock\" d=\"M2 30 L28 20 L54 34 L80 14 L106 26 L132 10 L158 22\" fill=\"none\"/></svg>",
+      "css": ".ds-stock{stroke:#d4af37;stroke-width:1.5px;stroke-linecap:round;stroke-linejoin:round}.ds-nifty{stroke:#c0c0c0;stroke-width:1px;stroke-linecap:round;stroke-linejoin:round}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Evening Research Desk",
+    "overview": "A near-black desk, lit by two metals. The reader has come after the NSE close, in low light, to see what the market did and how one stock did against it. Surfaces are graphite and nearly flat, text is platinum, and nothing glows. Dense by default: tables, a chart that fills the height, a dock of facts on the right. The system extends the FinAiMine Data workspace's Black, Gold and Silver, so the two apps read as one product.\n\nTwo metals carry two meanings, and nothing else may borrow them. **Gold is the security**: the stock's own line, the thing selected, the one primary action. **Silver is the market**: the Nifty 50, reference lines, the \"vs Nifty\" figures. A sparkline, a card and a chart all draw the pair the same way, a 1.5px gold line over a 1px silver one. Up and down are muted green and red, and they appear only on change figures, candles, sentiment and the Nifty map. Colour never works alone: every up/down has a sign, a glyph or a texture beside it.\n\nThe system refuses the category look of a neon \"AI trading terminal\": no glass, no glows, no gradient text, no purple-cyan, no confidence badge. Depth comes from surface tone and a 1px rule. Motion is a 150ms state change and nothing else, because the data is end-of-day and has nothing to animate.",
+    "keyCharacteristics": [
+      "Near-black ground, graphite panels, platinum text, silver hairlines.",
+      "Gold is the security, the selection and the primary action; silver is the market.",
+      "Up and down always carry a second cue: a signed figure with a glyph, and a hatch on every down fill.",
+      "Tabular figures everywhere; money in rupees with Indian grouping; every number is dated.",
+      "One system-UI family, weights 400 to 600; the wordmark is the only 700.",
+      "Flat at rest; one shadow, for overlays.",
+      "Dense by default, with explanations a dotted underline away."
+    ],
+    "rules": [
+      {
+        "name": "The Two Metals Rule",
+        "body": "Gold is the security, the selection and the primary action; silver is the market and reference. If something is gold it is one of those three things, and if a line is silver it is the Nifty or a reference. A stock and the market drawn in the same colour is a defect.",
+        "section": "colors"
+      },
+      {
+        "name": "The Second Cue Rule",
+        "body": "Up and down differ by more than hue (only 7.5 apart in OKLab x100 for deuteranopia). A signed figure with a ▲ or ▼ is the first cue, and every down fill adds a 135-degree hatch (`--hatch` over a light-text fill, `--hatch-dark` over a dark-text one). Under forced colours the fills and hatch drop out, and tone is told by outline instead: solid for up, dashed for down, dotted or thin grey for unchanged.",
+        "section": "colors"
+      },
+      {
+        "name": "The Series Distance Rule",
+        "body": "A series colour is never gold, silver, up or down, and stays at least 12 OKLab x100 from both `up` and `down`, so a user's line never reads as gains or losses. `catalog.test.ts` enforces it. Bronze (3.9:1 on `surface-2`) is for lines, not text; a series colour used as text is lightened 15% toward platinum.",
+        "section": "colors"
+      },
+      {
+        "name": "The Rare Metal Rule",
+        "body": "Gold-deep is for notices and nothing else; bright gold is for focus and selected text. The brand gold is not used as a fill beyond the one primary action.",
+        "section": "colors"
+      },
+      {
+        "name": "The Label Is The Heading Rule",
+        "body": "A tracked uppercase section label is the panel's own heading (a real heading element, in `silver-dim`), as in MARKETS' NIFTY 50, BREADTH and MOVERS, and the stock dock's SESSION and TECHNICALS. It names its panel; it is never a small line floating above some other heading.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Every figure, table and axis is `tabular-nums`. A figure that does not align in a column is a defect.",
+        "section": "typography"
+      },
+      {
+        "name": "The Dated Figure Rule",
+        "body": "A figure carries its as-of date or session (\"Close of Wed 9 Dec 2026\", \"9 Dec\"). A missing figure is an em dash in `silver-dim` with a reason in its tooltip, never a zero.",
+        "section": "typography"
+      },
+      {
+        "name": "The Explain On Demand Rule",
+        "body": "A term that can be explained is underlined with a dotted line, three pixels off the baseline. It opens an explanation; it is not styled as a link.",
+        "section": "typography"
+      },
+      {
+        "name": "The Toolbar Rule",
+        "body": "The chart toolbar is a container-query component: it sizes by the width of its own bar, not the window. It holds one row from 1200px. The words on its buttons give way to icons in steps as the bar narrows: the chart-type and layout words at 1110px, Formula and Compare (the two that make the chart the user's own) at 840px, a fund's shorter bar at 820px. Under 970px the layout button and undo and redo move into the overflow menu, and under 440px (a phone) the bar is two rows that fill. Words that leave the screen stay in the page, clipped, so every button keeps its name.",
+        "section": "layout"
+      },
+      {
+        "name": "The Sparkline Rule",
+        "body": "A sparkline draws the Nifty line only at 96px wide or more. Narrower, it shows the security alone, since two lines in a small box read as a smudge.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat-At-Rest Rule",
+        "body": "Nothing lifts on hover and nothing carries a resting shadow. State shows as tone (`surface-2`), a gold outline or a colour shift of the text. No inner glows.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Motion Is State Rule",
+        "body": "Motion is 150ms on `cubic-bezier(0.2, 0, 0, 1)`, for state changes only: column collapse, menu enter (a fade), tab and hover colour. No page-load choreography, no tickers, no pulsing. `prefers-reduced-motion` turns it all off.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** draw the security in gold and the Nifty 50 in silver whenever a stock or fund is drawn against the market, with the Nifty rebased to the same start.",
+      "**Do** give every up and down a second cue: a sign and a ▲ or ▼ in figures, a hatch on down fills, and, under forced colours, a solid, dashed or dotted outline.",
+      "**Do** use one gold fill per screen for the primary action, and outline selections in gold.",
+      "**Do** keep a tracked uppercase label as the heading of its own panel, and nowhere else.",
+      "**Do** use `tabular-nums` on every figure, `₹` with Indian grouping, and `—` for a missing figure with its reason.",
+      "**Do** keep a series colour 12 OKLab x100 or more from `up` and `down` (`catalog.test.ts`).",
+      "**Do** show the Nifty line in a sparkline only at 96px wide or more.",
+      "**Do** read chart colours from the design tokens at runtime, so the chart and the page share one palette.",
+      "**Do** keep targets at 24px or more, and rings 2px in `gold-bright`."
+    ],
+    "donts": [
+      "**Don't** use gold as decoration, or for anything other than the security, the selection, the focus ring and the primary action. Gold-deep is for notices only.",
+      "**Don't** use `up`, `down`, `gold` or `silver` for a user series.",
+      "**Don't** let colour alone carry up or down, or let a down fill go without its hatch.",
+      "**Don't** add a glow, glass, gradient text, a purple-and-cyan gradient, a hover lift or a resting shadow. The one shadow is the overlay's.",
+      "**Don't** show a \"confidence %\", a verdict or a made-up figure; show the evidence beside what it is measured against.",
+      "**Don't** use a weight above 600 anywhere except the wordmark.",
+      "**Don't** zero-fill a missing value or let end-of-day data read as live.",
+      "**Don't** make the diamond from a font character; it is the brand's path.",
+      "**Don't** animate anything but a state change, and never a number."
+    ]
+  }
+}

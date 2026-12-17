@@ -45,3 +45,6 @@ playwright-report/
 # Misc
 *.local
 .cache/
+
+# impeccable finish-review screenshots (regenerated, not source)
+.impeccable/review/
