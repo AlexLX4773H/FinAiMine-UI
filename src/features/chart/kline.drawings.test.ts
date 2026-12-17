@@ -350,6 +350,15 @@ describe('the selection', () => {
     expect(fake.overlays[0].lock).toBe(false);
   });
 
+  it('does not reach into a chart store whose click calls are not functions (a library change), and still lets go', () => {
+    drawings.startDrawing('trend');
+    fake.place([A, B]);
+    // The names are there but are not what they were: `in` would say yes, and the call would throw.
+    (fake.chart as unknown as { getChartStore: () => unknown }).getChartStore = () => ({ getClickOverlayInfo: 'moved', setClickOverlayInfo: {} });
+    expect(() => drawings.setDrawingsLocked(true)).not.toThrow();
+    expect(selections[selections.length - 1]).toBeNull();
+  });
+
   it('hides and shows every drawing, and none stays selected while they are hidden', () => {
     drawings.setDrawings([{ name: 'segment', points: [A, B] }]);
     fake.click(fake.overlays[0]);

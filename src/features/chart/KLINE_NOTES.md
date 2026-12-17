@@ -1,6 +1,8 @@
 # KLineChart notes (verified against the installed package)
 
 Installed: `klinecharts` **10.1.1** (`node_modules/klinecharts/package.json`; `version()` returns `"10.1.1"`).
+
+**Pinned exactly** (`"klinecharts": "10.1.1"`, no range): the adapter reaches into the library's chart store (see "Drawings") and its overlay internals, and the unit tests mock the library, so they cannot see those change. An upgrade must run `e2e/chart.spec.ts` (`npx playwright test chart`), which drives the real library, before it is merged.
 Types: `node_modules/klinecharts/dist/index.d.ts`. Every call below was run in a real browser against that build, except where marked "read from source".
 
 ## Gate result: PASS

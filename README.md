@@ -57,7 +57,7 @@ npm run test:e2e               # browser tests (Playwright), desktop 1440x900 an
 npx tsc --noEmit               # types only
 ```
 
-The Playwright run builds the app in sample mode and serves it on port 4173 itself. First time only, install its browser with `npx playwright install chromium`. The end-to-end tests cover every route, the chart (an indicator, a trend line that survives a reload, a formula, a compare line) an accessibility scan (axe, with WCAG 2.2 AA and best-practice rules; serious and critical findings fail the run) and a forced-colours check (up and down still differ when the browser drops fills).
+The unit tests mock the chart library, so `klinecharts` is pinned to an exact version and an upgrade must run `e2e/chart.spec.ts` (`npx playwright test chart`) before it is merged. The Playwright run builds the app in sample mode and serves it on port 4173 itself. First time only, install its browser with `npx playwright install chromium`. The end-to-end tests cover every route, the chart (an indicator, a trend line that survives a reload, a formula, a compare line) an accessibility scan (axe, with WCAG 2.2 AA and best-practice rules; serious and critical findings fail the run) and a forced-colours check (up and down still differ when the browser drops fills).
 
 ## Stack
 

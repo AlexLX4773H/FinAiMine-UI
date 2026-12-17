@@ -22,7 +22,10 @@ interface ClickStore {
 }
 
 const hasClickStore = (store: unknown): store is ClickStore =>
-  typeof store === 'object' && store !== null && 'getClickOverlayInfo' in store && 'setClickOverlayInfo' in store;
+  typeof store === 'object' &&
+  store !== null &&
+  typeof (store as Partial<ClickStore>).getClickOverlayInfo === 'function' &&
+  typeof (store as Partial<ClickStore>).setClickOverlayInfo === 'function';
 
 export type DrawingsApi = Pick<
   ChartEngine,
