@@ -44,3 +44,19 @@
 .swatch {
   flex: none;
 }
+
+/*
+ * On a screen wider than a phone the row stays one line: a name gives up its end (the whole name is its title) rather than wrapping.
+ * While the chart settles, the range the % are measured from changes ("from 16 Dec 2025", then "from 9 Dec 2025"), and a row
+ * that wraps for one frame moves the whole chart down 16px and back.
+ */
+@media (min-width: 600px) {
+  .legend {
+    flex-wrap: nowrap;
+  }
+
+  .basis {
+    flex: none;
+    white-space: nowrap;
+  }
+}
