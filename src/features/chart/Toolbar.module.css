@@ -1,3 +1,9 @@
+/* The width the buttons have to work in: the container the queries below ask. */
+.bar {
+  container-type: inline-size;
+  container-name: chart-toolbar;
+}
+
 /* One row where there is room; it wraps below that. The icon buttons stay together at the far end. */
 .toolbar {
   display: flex;
@@ -24,6 +30,42 @@
   transition:
     background-color var(--dur) var(--ease),
     border-color var(--dur) var(--ease);
+}
+
+/* A button's icon stands alone only when the label is out of room. */
+.iconOnly {
+  display: none;
+}
+
+/*
+ * Under about 1110px the chart type, formula, compare and layout buttons keep their icons and lose their words (the
+ * threshold is ICON_ONLY_BELOW in Toolbar.tsx). The words stay in the page, clipped, so the buttons keep their names.
+ */
+@container chart-toolbar (max-width: 1110px) {
+  .trigger {
+    position: relative;
+    min-width: 32px;
+    justify-content: center;
+    padding: 0 var(--space-2);
+  }
+
+  .iconOnly {
+    display: inline;
+  }
+
+  .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .chevron {
+    display: none;
+  }
 }
 
 .trigger:hover,

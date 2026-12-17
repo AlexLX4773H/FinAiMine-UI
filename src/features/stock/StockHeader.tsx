@@ -36,6 +36,7 @@ export function StockHeader({ detail }: { detail: StockDetail }) {
           <Explain term="vs_nifty" value={quote.excess_1d_pts}>
             vs Nifty
           </Explain>{' '}
+          <span className={styles.period}>1 day</span>{' '}
           {quote.excess_1d_pts === null ? <Missing reason={NO_EXCESS} /> : <span className={styles.excess}>{pts(quote.excess_1d_pts)}</span>}
         </span>
         <span className={styles.range}>

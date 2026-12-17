@@ -8,7 +8,7 @@ import { seededPrefs } from '../../test/seededPrefs';
 import type { ChartLayout } from '../../lib/prefs/schema';
 import { bar, lastArg, makeFake, sessions, type Fake } from '../../test/chartFakes';
 import type { Bar } from './bars';
-import { ChartWorkspace } from './ChartWorkspace';
+import { ChartWorkspace, RANGE_FALLBACK_MS } from './ChartWorkspace';
 import type { ChartEngine } from './engine';
 
 const DASH = '\u2014';
@@ -89,8 +89,9 @@ describe('ChartWorkspace engine lifecycle', () => {
 
   it('asks the engine to resize when its element does, and stops watching at unmount', () => {
     const { unmount } = mount();
-    // The chart's element is watched for the engine, and the drawing bar watches its own height (for the fade where it scrolls).
-    expect(observers).toHaveLength(2);
+    // The chart's element is watched for the engine, the drawing bar watches its own height (for the fade where it scrolls),
+    // and the toolbar its own width (for what it moves into the overflow menu).
+    expect(observers).toHaveLength(3);
     observers.forEach((o) => expect(o.observed).toHaveLength(1));
     observers.forEach((o) => o.callback());
     expect(fakes[0].engine.resize).toHaveBeenCalledOnce();
@@ -179,6 +180,41 @@ describe('ChartWorkspace data', () => {
     mount({ onVisibleRange });
     act(() => fakes[0].range[0]({ from: '2026-06-09', to: '2026-12-09' }));
     expect(onVisibleRange).toHaveBeenCalledWith({ from: '2026-06-09', to: '2026-12-09' });
+  });
+
+  describe('when the engine has not reported a range', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('reports the range it asked for after a short wait, so what waits on it never waits for good', () => {
+      const onVisibleRange = vi.fn();
+      mount({ onVisibleRange });
+      act(() => {
+        vi.advanceTimersByTime(RANGE_FALLBACK_MS - 1);
+      });
+      expect(onVisibleRange).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(onVisibleRange).toHaveBeenCalledTimes(1);
+      const { from, to } = onVisibleRange.mock.calls[0][0] as { from: string; to: string };
+      expect(to).toBe(HISTORY[HISTORY.length - 1].date);
+      expect(from >= HISTORY[0].date && from < to).toBe(true);
+    });
+
+    it('says nothing of its own when the engine reported one in time', () => {
+      const onVisibleRange = vi.fn();
+      mount({ onVisibleRange });
+      act(() => fakes[0].range[0]({ from: '2026-06-09', to: '2026-12-09' }));
+      act(() => {
+        vi.advanceTimersByTime(RANGE_FALLBACK_MS * 2);
+      });
+      expect(onVisibleRange).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('hands the saved indicators to the engine once', () => {

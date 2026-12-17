@@ -96,3 +96,9 @@
   line-height: var(--t-xl-lh);
   font-weight: 600;
 }
+
+/* On a line of its own below the figure when the card is narrow, so the figure never wraps mid-number. */
+.period {
+  flex-basis: 100%;
+  color: var(--silver);
+}

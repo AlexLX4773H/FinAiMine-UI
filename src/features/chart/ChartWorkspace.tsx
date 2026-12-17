@@ -1,6 +1,7 @@
 import { FunctionSquare } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { Tip } from '../../app/layout/Tip';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndexBar } from '../../data/contract';
@@ -33,7 +34,7 @@ import type {
 } from './engine';
 import { IndicatorMenu } from './IndicatorMenu';
 import { catalogEntry, colorForNew, FORMULA_PREVIEW_ID, formulaKind, nextSeriesColor } from './indicators/catalog';
-import { announceIndicators } from './indicators/readout';
+import { announceIndicators, indicatorCells, type TableCells, type TableColumn } from './indicators/readout';
 import { createKlineEngine } from './kline';
 import { LayoutMenu } from './LayoutMenu';
 import { PaneLegend } from './Legend';
@@ -61,6 +62,20 @@ const TABLE_DRAWING_NOTE = 'Drawing is off while the bars are shown as a table';
 const LOADING_DRAWINGS = 'Your saved drawings are loading';
 const UNREADABLE_DRAWINGS = "Your saved drawings couldn't be loaded, so drawing is off rather than risk replacing them";
 
+/** What the table of bars is given: the bars on screen, and a column for each figure of the indicators the legend shows. */
+export interface TableView {
+  bars: Bar[];
+  interval: Interval;
+  /** In the legend's order and words. Stable while the same figures are shown. */
+  columns: TableColumn[];
+  /** An indicator's text by column id at a date, from the engine: the readings the legend gives for that bar. */
+  cell: (date: string) => TableCells;
+}
+
+/** How long the engine may take to report a range before the chart's own range is taken as the one on screen. */
+export const RANGE_FALLBACK_MS = 1500;
+const NO_COLUMNS: TableColumn[] = [];
+
 interface ChartWorkspaceProps {
   symbol: string;
   /** The whole daily history, oldest first. */
@@ -73,7 +88,7 @@ interface ChartWorkspaceProps {
    * The bars on screen as a table. When given, the toolbar's overflow menu offers *View as table*, which is only a view:
    * it is not in the layout, so it is never saved and never an undo step.
    */
-  renderTable?: (view: { bars: Bar[]; interval: Interval }) => ReactNode;
+  renderTable?: (view: TableView) => ReactNode;
   /** Builds the chart in an element. Replaced by a fake in tests. */
   createEngine?: (container: HTMLElement) => ChartEngine;
 }
@@ -226,6 +241,28 @@ export function ChartWorkspace({
   const tableBars = useMemo(
     () => (visible ? all.filter((b) => b.date >= visible.from && b.date <= visible.to) : shown),
     [all, shown, visible],
+  );
+  // A chart that never reports its range (it failed to draw, or has not yet) must not leave what waits on it waiting for good.
+  useEffect(() => {
+    if (visible !== null || shown.length === 0) return undefined;
+    const range: VisibleRange = { from: shown[0].date, to: shown[shown.length - 1].date };
+    const timer = setTimeout(() => {
+      setVisible(range);
+      visibleRangeRef.current?.(range);
+    }, RANGE_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [visible, shown]);
+  // The table's indicator columns are the figures the legend shows now, and each row's are read for its own date by the same
+  // words. `readouts` is a dependency of the reader because it changes when the engine has calculated the indicators.
+  const columnList = tableView && renderTable ? indicatorCells(indicators, readouts, all.length).map(({ id, label }) => ({ id, label })) : NO_COLUMNS;
+  const columnsKey = JSON.stringify(columnList);
+  const tableColumns = useMemo(() => JSON.parse(columnsKey) as TableColumn[], [columnsKey]);
+  const tableCell = useCallback(
+    (date: string): TableCells => {
+      const cells = indicatorCells(indicators, engine ? engine.readIndicatorsAt(date) : {}, all.length);
+      return Object.fromEntries(cells.map((c) => [c.id, c.text]));
+    },
+    [engine, indicators, all.length, readouts],
   );
   // The index's closes by date. They go to the indicators that read them, never into the bars, so their arrival leaves the view alone.
   const niftyCloses = useMemo(
@@ -686,17 +723,19 @@ export function ChartWorkspace({
           />
         }
         formula={
-          <button
-            ref={formulaButtonRef}
-            type="button"
-            className={toolbarStyles.trigger}
-            aria-expanded={formulaOpen}
-            aria-controls={formulaOpen ? formulaId : undefined}
-            onClick={() => (formulaOpen ? closeFormula() : setFormulaOpen(true))}
-          >
-            <FunctionSquare size={14} strokeWidth={1.5} aria-hidden />
-            Formula
-          </button>
+          <Tip label="Plot a formula" side="bottom" container={root}>
+            <button
+              ref={formulaButtonRef}
+              type="button"
+              className={toolbarStyles.trigger}
+              aria-expanded={formulaOpen}
+              aria-controls={formulaOpen ? formulaId : undefined}
+              onClick={() => (formulaOpen ? closeFormula() : setFormulaOpen(true))}
+            >
+              <FunctionSquare size={14} strokeWidth={1.5} aria-hidden />
+              <span className={toolbarStyles.label}>Formula</span>
+            </button>
+          </Tip>
         }
         compare={<ComparePopover symbol={symbol} chips={chips} onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })} container={root} />}
         layouts={<LayoutMenu layouts={layouts} container={root} onAnnounce={setAnnounce} onConfirm={confirm} />}
@@ -750,7 +789,7 @@ export function ChartWorkspace({
               />
             )}
             {noteEdit && <NoteEditor key={noteEdit.id} edit={noteEdit} onDone={finishNote} />}
-            {renderTable && tableView && <div className={styles.table}>{renderTable({ bars: tableBars, interval })}</div>}
+            {renderTable && tableView && <div className={styles.table}>{renderTable({ bars: tableBars, interval, columns: tableColumns, cell: tableCell })}</div>}
             <div className={styles.legends}>
               <PaneLegend indicators={previewConfig?.pane === 'price' ? [...pricePane, previewConfig] : pricePane} top={topOf('price')} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
               {ownPanes.map((cfg) => (

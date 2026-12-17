@@ -61,3 +61,29 @@
   font-size: var(--t-base);
   line-height: var(--t-base-lh);
 }
+
+/* Above the first row: the rows it adds go above it, and it stays where the pointer or the focus is. */
+.more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.button {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-btn);
+  background: none;
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--surface-2);
+  border-color: var(--silver);
+}

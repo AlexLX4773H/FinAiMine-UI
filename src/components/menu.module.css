@@ -86,3 +86,11 @@
 .check svg {
   color: var(--platinum);
 }
+
+/* The keys that do what an item does, at its far end. */
+.hint {
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
+}

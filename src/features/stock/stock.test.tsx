@@ -1,6 +1,6 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexBar, NewsResponse, StockBar, StockDetail } from '../../data/contract';
 import { UnavailableError } from '../../data/errors';
@@ -12,12 +12,13 @@ import { ChartTable } from './ChartTable';
 import { DetailsTab } from './DetailsTab';
 import { StockHeader } from './StockHeader';
 import { StockNewsTab } from './StockNewsTab';
-import { VsNiftyCard } from './VsNiftyCard';
+import { VsNiftyCard, type NiftyHistory } from './VsNiftyCard';
 
 const source = vi.hoisted(() => ({ news: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
 const MINUS = '\u2212';
+const ready = (bars: IndexBar[]): NiftyHistory => ({ status: 'success', bars });
 const DASH = '\u2014';
 const NOT_ADVICE = 'Not financial advice.';
 
@@ -53,6 +54,8 @@ describe('the stock header', () => {
     expect(screen.getByText('+1.24%')).toBeInTheDocument();
     expect(screen.getByText('+0.82 pts')).toBeInTheDocument();
     expect(screen.getByText('vs Nifty')).toBeInTheDocument();
+    // It is one session's figure, and says so: the card in the dock measures a range, and the two must not be mistaken for each other.
+    expect(screen.getByText('1 day')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add RELIANCE to watchlist' })).toBeInTheDocument();
   });
 
@@ -83,7 +86,7 @@ describe('the Details dock', () => {
   const noBars: StockBar[] = [];
   const noNifty: IndexBar[] = [];
   const renderDetails = (d: StockDetail, store: MemoryStore | null = null) =>
-    mount(<DetailsTab detail={d} bars={noBars} nifty={noNifty} range={null} />, store);
+    mount(<DetailsTab detail={d} bars={noBars} nifty={ready(noNifty)} range={null} />, store);
   const section = (name: RegExp) => screen.getByRole('region', { name });
 
   it('keeps the six sections in order, VS NIFTY 50 on top', async () => {
@@ -187,7 +190,7 @@ describe('VS NIFTY 50', () => {
   ];
 
   it('gives both returns and the excess over the dates it covers, and says which dates', async () => {
-    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={nifty} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={ready(nifty)} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
     expect(screen.getByText('+11.40%')).toBeInTheDocument();
     expect(screen.getByText('+4.18%')).toBeInTheDocument();
     expect(screen.getByText('+7.22 pts')).toBeInTheDocument();
@@ -195,7 +198,7 @@ describe('VS NIFTY 50', () => {
   });
 
   it('follows the visible range: zoomed in, it measures only what is on screen and says so', async () => {
-    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={nifty} range={{ from: '2026-09-01', to: '2026-11-02' }} />);
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={ready(nifty)} range={{ from: '2026-09-01', to: '2026-11-02' }} />);
     // 105 -> 98 is -6.67%, 1010 -> 990 is -1.98%: the stock is 4.69 points behind.
     expect(screen.getByText(`${MINUS}6.67%`)).toBeInTheDocument();
     expect(screen.getByText(`${MINUS}1.98%`)).toBeInTheDocument();
@@ -204,15 +207,44 @@ describe('VS NIFTY 50', () => {
   });
 
   it('tells the two lines apart without colour: a legend with a solid and a dashed key, and a labelled picture', async () => {
-    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={nifty} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={ready(nifty)} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
     const picture = screen.getByRole('img', { name: /RELIANCE .*11\.40%.* Nifty 50 .*4\.18%/ });
     expect(picture.querySelector('path[data-series="nifty"]')).toHaveAttribute('stroke-dasharray');
     expect(picture.querySelector('path[data-series="stock"]')).not.toHaveAttribute('stroke-dasharray');
     expect(screen.getByText('Nifty 50')).toBeInTheDocument();
   });
 
+  it('names its period on the figure itself, and keeps naming it while the pointer reads a session', async () => {
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={ready(nifty)} range={{ from: '2026-09-01', to: '2026-11-02' }} />);
+    const excess = screen.getByText(`${MINUS}4.69 pts`).closest('p');
+    expect(excess).toHaveTextContent(/over 1 Sep 2026 to 2 Nov 2026/);
+    const plot = screen.getByRole('img', { name: /RELIANCE/ });
+    plot.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 88, right: 100, bottom: 88, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerMove(plot, { clientX: 100 });
+    expect(screen.getByText(/: RELIANCE .*, Nifty 50 /)).toBeInTheDocument();
+    expect(excess).toHaveTextContent(/over 1 Sep 2026 to 2 Nov 2026/);
+  });
+
+  it('is a labelled skeleton while the Nifty 50 history loads, not a reason that is false', async () => {
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={{ status: 'pending' }} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
+    const loading = screen.getByRole('status', { name: /Loading the Nifty 50 history/ });
+    expect(loading).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText(/at least two sessions/)).toBeNull();
+  });
+
+  it('says the Nifty 50 history did not load, with a way to try again, when it fails', async () => {
+    const onRetry = vi.fn();
+    await mount(
+      <VsNiftyCard symbol="RELIANCE" bars={stock} nifty={{ status: 'error', error: new UnavailableError(), onRetry, dataUpdatedAt: 0 }} range={{ from: '2026-06-09', to: '2026-12-09' }} />,
+    );
+    expect(screen.getByText(/Nifty 50 history/)).toBeInTheDocument();
+    expect(screen.queryByText(/at least two sessions/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it('shows a dash with its reason when fewer than two sessions are on both lines', async () => {
-    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={[]} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
+    await mount(<VsNiftyCard symbol="RELIANCE" bars={stock} nifty={ready([])} range={{ from: '2026-06-09', to: '2026-12-09' }} />);
     expect(screen.getByText(/Not available: .*Nifty 50/)).toBeInTheDocument();
     expect(screen.queryByText(/pts$/)).toBeNull();
   });
@@ -241,6 +273,102 @@ describe('the chart as a table', () => {
     expect(within(rows[2]).getAllByText(/Not available/).length).toBe(6);
     expect(within(rows[2]).queryByText('0.00')).toBeNull();
     expect(within(rows[3]).getAllByText('102.50')).toHaveLength(2);
+  });
+
+  it('adds a column for each indicator figure, named as its legend names it, with a dash where it has no value', async () => {
+    const bars = [bar('2026-12-07', 100), bar('2026-12-08', 101), bar('2026-12-09', 102.5)];
+    const columns = [
+      { id: 'sma-1', label: 'SMA 20' },
+      { id: 'macd-1:dif', label: 'MACD 12, 26, 9 DIF' },
+    ];
+    const values: Record<string, Record<string, string | null>> = {
+      '2026-12-07': { 'sma-1': null, 'macd-1:dif': null },
+      '2026-12-08': { 'sma-1': '99.50', 'macd-1:dif': '-0.12' },
+      '2026-12-09': { 'sma-1': '100.25', 'macd-1:dif': '0.40' },
+    };
+    await mount(<ChartTable symbol="RELIANCE" interval="D" bars={bars} columns={columns} cell={(date) => values[date]} />);
+    const table = screen.getByRole('table', { name: /RELIANCE/ });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Date',
+      'Open',
+      'High',
+      'Low',
+      'Close',
+      'Volume',
+      'Delivery %',
+      'SMA 20',
+      'MACD 12, 26, 9 DIF',
+    ]);
+    const rows = within(table).getAllByRole('row');
+    expect(within(rows[3]).getByText('100.25')).toBeInTheDocument();
+    expect(within(rows[3]).getByText('0.40')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('99.50')).toBeInTheDocument();
+    // Before its warm-up an indicator has no value: a dash with the reason, never a zero.
+    expect(within(rows[1]).getAllByText(/Not available/)).toHaveLength(2);
+    expect(within(rows[1]).queryByText('0.00')).toBeNull();
+  });
+
+  it('calls for each indicator value from the same source for every row it draws, and not again for a re-render with the same props', async () => {
+    const bars = [bar('2026-12-07', 100), bar('2026-12-08', 101)];
+    const columns = [{ id: 'sma-1', label: 'SMA 20' }];
+    const cell = vi.fn(() => ({ 'sma-1': '1.00' }));
+    // A parent that renders again with the same props, as the workspace does with every readout it receives.
+    function Parent() {
+      const [ticks, setTicks] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setTicks(ticks + 1)}>
+            tick {ticks}
+          </button>
+          <ChartTable symbol="RELIANCE" interval="D" bars={bars} columns={columns} cell={cell} />
+        </>
+      );
+    }
+    await mount(<Parent />);
+    expect(cell).toHaveBeenCalledTimes(2);
+    await userEvent.click(screen.getByRole('button', { name: /tick/ }));
+    expect(screen.getByRole('button', { name: 'tick 1' })).toBeInTheDocument();
+    expect(cell).toHaveBeenCalledTimes(2);
+  });
+
+  describe('with a long history', () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, i) => bar(new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10), 100 + i));
+
+    it('draws the latest 250 rows first and says how many of the total', async () => {
+      const bars = many(780);
+      await mount(<ChartTable symbol="RELIANCE" interval="D" bars={bars} />);
+      const table = screen.getByRole('table', { name: /RELIANCE/ });
+      expect(within(table).getAllByRole('row')).toHaveLength(251);
+      expect(within(table).getByText(/latest 250 of 780 bars/)).toBeInTheDocument();
+      // The newest session is the last row, and the first row is the 250th from the end.
+      const rows = within(table).getAllByRole('row');
+      expect(within(rows[250]).getAllByText('879.00')).toHaveLength(2);
+      expect(within(rows[1]).getAllByText('630.00')).toHaveLength(2);
+    });
+
+    it('adds 250 earlier rows for each press of Show earlier, announces it, and keeps focus on the button until none are left', async () => {
+      const bars = many(600);
+      await mount(<ChartTable symbol="RELIANCE" interval="D" bars={bars} />);
+      const more = screen.getByRole('button', { name: /Show 250 earlier bars/ });
+      more.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(501);
+      expect(screen.getByRole('status')).toHaveTextContent('Showing the latest 500 of 600 bars');
+      expect(more).toHaveFocus();
+      // The last 100 only: the button says so, and once pressed it is gone and focus goes to the table's region.
+      await userEvent.click(screen.getByRole('button', { name: /Show 100 earlier bars/ }));
+      expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(601);
+      expect(screen.queryByRole('button', { name: /earlier bars/ })).toBeNull();
+      expect(screen.getByRole('status')).toHaveTextContent('Showing all 600 bars');
+      expect(screen.getByRole('region', { name: /bars as a table/ })).toHaveFocus();
+    });
+
+    it('has no button when every row is already drawn', async () => {
+      await mount(<ChartTable symbol="RELIANCE" interval="D" bars={many(250)} />);
+      expect(screen.queryByRole('button', { name: /earlier bars/ })).toBeNull();
+      expect(screen.getByText(/250 bars/)).toBeInTheDocument();
+    });
   });
 
   it('says there is nothing to list when no bar is visible', async () => {

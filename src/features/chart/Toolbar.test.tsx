@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Harness } from '../../test/harness';
 import type { Bar } from './bars';
 import { Toolbar } from './Toolbar';
@@ -154,7 +154,8 @@ describe('Toolbar', () => {
     expect(within(host).getByRole('menu')).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
     screen.getByRole('button', { name: 'Undo' }).focus();
-    expect(await within(host).findByRole('tooltip')).toHaveTextContent('Nothing to undo');
+    // The chart type button's own tooltip may still be up, as focus came back to it: look for undo's among them.
+    await waitFor(() => expect(within(host).getAllByRole('tooltip').map((t) => t.textContent)).toContain('Nothing to undo'));
     host.remove();
   });
 
@@ -174,5 +175,58 @@ describe('Toolbar', () => {
     setup({ drawingToolsHidden: true });
     await userEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByText('Drawing tools need a larger screen.')).toBeInTheDocument();
+  });
+
+  describe('when the bar is narrower than the buttons need', () => {
+    /** jsdom has no layout: say how wide the toolbar's container is. */
+    const barWidth = (px: number) => vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(px);
+    afterEach(() => vi.restoreAllMocks());
+
+    it('moves undo and redo into the overflow menu, with their shortcuts, and keeps fullscreen out', async () => {
+      barWidth(700);
+      const props = setup({ canUndo: true, canRedo: false });
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Redo' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Fullscreen' })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'More' }));
+      const undo = screen.getByRole('menuitem', { name: /Undo/ });
+      expect(undo).toHaveTextContent('Ctrl Z');
+      expect(undo).toHaveAttribute('aria-keyshortcuts', 'Control+Z');
+      expect(screen.getByRole('menuitem', { name: /Redo/ })).toHaveTextContent('Ctrl Shift Z');
+      // Nothing to redo: the item is off, as the button was.
+      expect(screen.getByRole('menuitem', { name: /Redo/ })).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(undo);
+      expect(props.onUndo).toHaveBeenCalledOnce();
+      expect(props.onRedo).not.toHaveBeenCalled();
+    });
+
+    it('keeps them on the bar when it is wide enough', () => {
+      barWidth(900);
+      setup();
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
+    });
+
+    it('follows the bar as it is resized', async () => {
+      const width = barWidth(900);
+      let notify: () => void = () => undefined;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(cb: () => void) {
+            notify = cb;
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      setup();
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+      width.mockReturnValue(760);
+      await act(async () => notify());
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+      vi.unstubAllGlobals();
+    });
   });
 });

@@ -341,8 +341,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   };
 
   /** Every added indicator's figures at a bar. A session with no prices shows none: its built-in values are carried ones. */
-  const readIndicators = (): IndicatorReadouts => {
-    const index = crossIndex ?? rows.length - 1;
+  const readIndicatorsAtIndex = (index: number): IndicatorReadouts => {
     const readouts: IndicatorReadouts = {};
     const held = rows[index];
     if (index < 0 || !held) return readouts;
@@ -365,6 +364,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     });
     return readouts;
   };
+  const readIndicators = (): IndicatorReadouts => readIndicatorsAtIndex(crossIndex ?? rows.length - 1);
   const emitReadouts = () => {
     if (readoutListeners.size === 0) return;
     const readouts = readIndicators();
@@ -787,6 +787,12 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     onIndicators(cb) {
       readoutListeners.add(cb);
       return () => readoutListeners.delete(cb);
+    },
+
+    readIndicatorsAt(date) {
+      const at = toTimestamp(date);
+      const index = rows.findIndex((r) => r.timestamp === at);
+      return index < 0 ? {} : readIndicatorsAtIndex(index);
     },
 
     onPanes(cb) {

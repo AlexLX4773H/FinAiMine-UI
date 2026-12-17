@@ -121,6 +121,7 @@ export function makeFake(): Fake {
       readouts.push(cb);
       return () => readouts.splice(readouts.indexOf(cb), 1);
     }),
+    readIndicatorsAt: vi.fn(() => ({})),
     onCompare: listen(compare),
     onPanes: vi.fn((cb) => {
       panes.push(cb);

@@ -2,6 +2,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, LayoutTemplate, Pencil, Trash2 } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
+import { Tip } from '../../app/layout/Tip';
 import menu from '../../components/menu.module.css';
 import styles from './LayoutMenu.module.css';
 import toolbar from './Toolbar.module.css';
@@ -176,11 +177,13 @@ export function LayoutMenu({ layouts, container, onAnnounce, onConfirm }: Layout
       <Popover.Anchor asChild>
         <span className={styles.anchor}>
           <DropdownMenu.Root>
-            <DropdownMenu.Trigger ref={triggerRef} className={toolbar.trigger}>
-              <LayoutTemplate size={14} strokeWidth={1.5} aria-hidden />
-              Layout
-              <ChevronDown size={14} strokeWidth={1.5} aria-hidden />
-            </DropdownMenu.Trigger>
+            <Tip label="Saved chart layouts" side="bottom" container={container}>
+              <DropdownMenu.Trigger ref={triggerRef} className={toolbar.trigger}>
+                <LayoutTemplate size={14} strokeWidth={1.5} aria-hidden />
+                <span className={toolbar.label}>Layout</span>
+                <ChevronDown className={toolbar.chevron} size={14} strokeWidth={1.5} aria-hidden />
+              </DropdownMenu.Trigger>
+            </Tip>
             <DropdownMenu.Portal container={container}>
               <DropdownMenu.Content
                 className={`${menu.menu} ${styles.menu}`}

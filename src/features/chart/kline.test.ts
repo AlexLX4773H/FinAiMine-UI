@@ -815,6 +815,18 @@ describe('createKlineEngine indicators', () => {
     ]);
   });
 
+  it('reads the same figures for the bar of a date, as the table of bars lists them, wherever the crosshair is', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars([bar('2026-12-07'), bar('2026-12-08', NOTHING), bar('2026-12-09')]);
+    library.indicators = [{ id: 'rsi', paneId: 'p1', figures: [{ key: 'rsi1', title: 'RSI14: ', type: 'line' }], result: [{ rsi1: 40 }, { rsi1: 41 }, { rsi1: 42.5 }] }];
+    engine.addIndicator(config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' }));
+    expect(engine.readIndicatorsAt('2026-12-07').rsi).toEqual([{ key: 'rsi1', title: 'RSI14', type: 'line', value: 40 }]);
+    expect(engine.readIndicatorsAt('2026-12-09').rsi).toEqual([{ key: 'rsi1', title: 'RSI14', type: 'line', value: 42.5 }]);
+    // A session with no prices has the library's carried value, which is not the session's: no value, as in the legend.
+    expect(engine.readIndicatorsAt('2026-12-08').rsi).toEqual([{ key: 'rsi1', title: 'RSI14', type: 'line', value: null }]);
+    expect(engine.readIndicatorsAt('2026-12-10')).toEqual({});
+  });
+
   it('shows nothing for a session with no prices, where a built-in would be showing a carried value', () => {
     const engine = createKlineEngine(document.createElement('div'));
     engine.setBars([bar('2026-12-07'), bar('2026-12-08', NOTHING)]);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useBand } from '../app/layout/bands';
 import { useDockSlot } from '../app/layout/DockContext';
@@ -8,13 +8,14 @@ import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import { NotFoundError } from '../data/errors';
 import { useNiftyHistory, useStock, useStockHistory } from '../data/queries';
-import { ChartWorkspace } from '../features/chart/ChartWorkspace';
+import { ChartWorkspace, type TableView } from '../features/chart/ChartWorkspace';
 import type { VisibleRange } from '../features/chart/engine';
 import { useRecordRecent } from '../features/search/useRecordRecent';
 import { ChartTable } from '../features/stock/ChartTable';
 import { DetailsTab } from '../features/stock/DetailsTab';
 import { StockHeader } from '../features/stock/StockHeader';
 import { StockNewsTab } from '../features/stock/StockNewsTab';
+import type { NiftyHistory } from '../features/stock/VsNiftyCard';
 import { usePref } from '../lib/prefs/usePref';
 import styles from './Stock.module.css';
 
@@ -44,9 +45,15 @@ export default function Stock() {
   }, [unknown, name, openPalette]);
 
   const bars = history.data?.bars;
-  const niftyBars = nifty.data?.bars;
+  // Not an empty list while it loads or has failed: the card says which of those it is, and not that there is too little to compare.
+  const { data: niftyData, isError: niftyFailed, error: niftyError, dataUpdatedAt: niftyUpdatedAt, refetch: refetchNifty } = nifty;
+  const niftyHistory = useMemo<NiftyHistory>(() => {
+    if (niftyData) return { status: 'success', bars: niftyData.bars };
+    if (niftyFailed) return { status: 'error', error: niftyError, onRetry: () => void refetchNifty(), dataUpdatedAt: niftyUpdatedAt };
+    return { status: 'pending' };
+  }, [niftyData, niftyFailed, niftyError, niftyUpdatedAt, refetchNifty]);
   const details = useMemo(() => {
-    if (stock.data) return <DetailsTab detail={stock.data} bars={bars ?? []} nifty={niftyBars ?? []} range={range} />;
+    if (stock.data) return <DetailsTab detail={stock.data} bars={bars ?? []} nifty={niftyHistory} range={range} />;
     if (stock.isError) return <PanelError error={stock.error} onRetry={() => void stock.refetch()} dataUpdatedAt={stock.dataUpdatedAt} />;
     return (
       <div className={styles.loading} aria-hidden="true">
@@ -55,7 +62,12 @@ export default function Stock() {
         <Skeleton height={120} />
       </div>
     );
-  }, [stock.data, stock.isError, stock.error, stock.dataUpdatedAt, stock.refetch, bars, niftyBars, range]);
+  }, [stock.data, stock.isError, stock.error, stock.dataUpdatedAt, stock.refetch, bars, niftyHistory, range]);
+  // One function for as long as the symbol is the same, so the table (which only draws again for a change) is not drawn for each render of the page.
+  const renderTable = useCallback(
+    ({ bars: shown, interval, columns, cell }: TableView) => <ChartTable symbol={name} interval={interval} bars={shown} columns={columns} cell={cell} />,
+    [name],
+  );
   const news = useMemo(() => <StockNewsTab symbol={name} />, [name]);
 
   // On a phone there is no dock: the sections go under the chart instead.
@@ -111,7 +123,7 @@ export default function Stock() {
             bars={history.data.bars}
             nifty={nifty.data?.bars}
             onVisibleRange={setRange}
-            renderTable={({ bars: shown, interval }) => <ChartTable symbol={name} interval={interval} bars={shown} />}
+            renderTable={renderTable}
           />
         )}
       </div>

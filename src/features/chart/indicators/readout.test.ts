@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { IndicatorReadouts, IndicatorValue } from '../engine';
 import { catalogEntry } from './catalog';
-import { announceIndicators, figureReadouts, spikeLine, spikeText } from './readout';
+import { announceIndicators, figureReadouts, indicatorCells, spikeLine, spikeText } from './readout';
 
 function config(kind: string, params: number[], over: Partial<IndicatorConfig> = {}): IndicatorConfig {
   return { id: kind, kind, params, color: null, width: 1, visible: true, pane: 'own', ...over };
@@ -90,5 +90,26 @@ describe('announceIndicators', () => {
 
   it('says when an indicator is still waiting for sessions', () => {
     expect(announceIndicators([config('sma', [50])], readouts, 30)).toBe('SMA 50 needs 50 sessions');
+  });
+});
+
+describe('indicatorCells', () => {
+  it('gives each visible figure a column named as the legend names it, with the legend\u2019s text', () => {
+    const configs = [config('sma', [50], { pane: 'price' }), config('macd', [12, 26, 9]), config('rsi', [14], { visible: false })];
+    const readouts: IndicatorReadouts = {
+      sma: [v('sma', 'line', 101.234, 'SMA')],
+      macd: [v('dif', 'line', 0.5, 'DIF'), v('dea', 'line', null, 'DEA')],
+      rsi: [v('rsi', 'line', 55, 'RSI')],
+    };
+    expect(indicatorCells(configs, readouts, 500)).toEqual([
+      { id: 'sma:sma', label: 'SMA 50', text: '101.23' },
+      { id: 'macd:dif', label: 'MACD 12, 26, 9 DIF', text: '0.50' },
+      { id: 'macd:dea', label: 'MACD 12, 26, 9 DEA', text: null },
+    ]);
+  });
+
+  it('leaves out what the table already has as a column: the delivery % and its spikes', () => {
+    const configs = [config('delivery_pct', []), config('delivery_spikes', [], { pane: 'price' })];
+    expect(indicatorCells(configs, { delivery_pct: [v('delivery', 'line', 50)], delivery_spikes: [] }, 500)).toEqual([]);
   });
 });

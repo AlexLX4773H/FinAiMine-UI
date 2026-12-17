@@ -72,6 +72,12 @@
   color: var(--silver);
 }
 
+/* One session's figure: it says so, so it is not mistaken for the range the Details card measures. */
+.period {
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+}
+
 .range {
   display: inline-flex;
   align-items: center;

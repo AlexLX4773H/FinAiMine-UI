@@ -298,11 +298,13 @@ export function ComparePopover(props: ComparePopoverProps) {
   const { chips, container, symbol } = props;
   return (
     <Popover.Root>
-      <Popover.Trigger className={toolbar.trigger}>
-        <GitCompareArrows size={14} strokeWidth={1.5} aria-hidden />
-        Compare
-        {chips.length > 0 && <span className={styles.count}>{chips.length}</span>}
-      </Popover.Trigger>
+      <Tip label="Compare with another stock, a fund or the Nifty 50" side="bottom" container={container}>
+        <Popover.Trigger className={toolbar.trigger}>
+          <GitCompareArrows size={14} strokeWidth={1.5} aria-hidden />
+          <span className={toolbar.label}>Compare</span>
+          {chips.length > 0 && <span className={styles.count}>{chips.length}</span>}
+        </Popover.Trigger>
+      </Tip>
       <Popover.Portal container={container}>
         <Popover.Content
           className={search.content}

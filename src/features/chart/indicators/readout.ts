@@ -3,7 +3,7 @@
 import { num, shares, signed } from '../../../lib/format';
 import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { IndicatorReadouts, IndicatorValue } from '../engine';
-import { indicatorTitle, isFormulaKind, specFor, type CatalogEntry } from './catalog';
+import { FORMULA_PREVIEW_ID, indicatorTitle, isFormulaKind, specFor, type CatalogEntry } from './catalog';
 
 const KEY_OF_SPIKE = 'spike';
 
@@ -96,4 +96,43 @@ export function announceIndicators(configs: readonly IndicatorConfig[], readouts
     if (figures.length > 0) parts.push(`${title} ${figures.join(', ')}`);
   });
   return parts.join('. ');
+}
+
+/** Added indicators whose figure the table of bars already has as a column of its own (the bar's delivery %), or that have a marker and no figure. */
+const ALREADY_COLUMNS: ReadonlySet<string> = new Set(['delivery_pct', 'delivery_spikes']);
+
+/** One figure of one added indicator, as a cell of the table of bars. */
+export interface IndicatorCell {
+  /** Stable for the figure: the indicator's id, and the figure's key unless it has only the one. */
+  id: string;
+  /** The column's name: the legend's name for the indicator, then the figure's own where it has several (`MACD 12, 26, 9 DIF`). */
+  label: string;
+  /** The figure as the legend writes it, or `null` for no value. */
+  text: string | null;
+}
+
+/** A column of the table of bars that is an indicator's figure. */
+export type TableColumn = Pick<IndicatorCell, 'id' | 'label'>;
+
+/** What a row of the table holds for the indicators, by column id; a column missing from it has no value. */
+export type TableCells = Record<string, string | null>;
+
+/**
+ * The visible indicators' figures as cells, from the same readings and the same wording as the legend, so the table and
+ * the legend can never disagree. The columns are the cells of the latest bar; a row's values are the cells of its own.
+ */
+export function indicatorCells(configs: readonly IndicatorConfig[], readouts: IndicatorReadouts, bars: number): IndicatorCell[] {
+  return configs.flatMap((config) => {
+    const spec = specFor(config);
+    if (!spec || !config.visible || config.id === FORMULA_PREVIEW_ID) return [];
+    const title = indicatorTitle(spec.label, config.params);
+    const values = readouts[config.id] ?? [];
+    // The table's own Delivery % column is this figure, and a spike is a marker on that same figure: neither is a column of its own.
+    if (ALREADY_COLUMNS.has(config.kind)) return [];
+    return figureReadouts(config, spec, values, bars).map((f) => ({
+      id: `${config.id}:${f.key}`,
+      label: f.label === null ? title : `${title} ${f.label}`,
+      text: f.text,
+    }));
+  });
 }

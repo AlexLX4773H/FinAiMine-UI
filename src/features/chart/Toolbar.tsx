@@ -1,6 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronDown, Ellipsis, Maximize2, Minimize2, Redo2, Undo2 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Check, ChartArea, ChartCandlestick, ChartLine, ChevronDown, Ellipsis, Maximize2, Minimize2, Redo2, Undo2, type LucideIcon } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Tip } from '../../app/layout/Tip';
 import menu from '../../components/menu.module.css';
 import { Segmented, type SegmentedOption } from '../../components/Segmented';
@@ -19,11 +19,20 @@ const INTERVALS: ReadonlyArray<SegmentedOption<Interval>> = [
   { value: 'M', label: 'M', name: 'Monthly' },
 ];
 
-const TYPES: ReadonlyArray<{ value: ChartType; label: string }> = [
-  { value: 'candles', label: 'Candles' },
-  { value: 'line', label: 'Line' },
-  { value: 'area', label: 'Area' },
+const TYPES: ReadonlyArray<{ value: ChartType; label: string; Icon: LucideIcon }> = [
+  { value: 'candles', label: 'Candles', Icon: ChartCandlestick },
+  { value: 'line', label: 'Line', Icon: ChartLine },
+  { value: 'area', label: 'Area', Icon: ChartArea },
 ];
+
+/**
+ * Under this width of the toolbar (container query in Toolbar.module.css, the same number) the type, formula, compare
+ * and layout buttons show only their icons. The room the labelled buttons need is about 1110px.
+ */
+export const ICON_ONLY_BELOW = 1110;
+
+/** Under this width undo and redo move into the overflow menu too (the 1200 to 1279 band); fullscreen stays on the bar. */
+export const NARROW_BELOW = 800;
 
 interface IconButtonProps {
   label: string;
@@ -119,17 +128,39 @@ export function Toolbar({
     const off = !rangeAvailable(bars, value);
     return { value, label: value, unavailable: off ? reason : undefined };
   });
-  const typeLabel = TYPES.find((t) => t.value === type)?.label ?? '';
+  const current = TYPES.find((t) => t.value === type);
+  const typeLabel = current?.label ?? '';
+  const TypeIcon = current?.Icon ?? ChartCandlestick;
+
+  // How wide the bar has to work in. A container that has no width yet (before layout) counts as wide.
+  const barRef = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const width = el.clientWidth;
+      if (width > 0) setNarrow(width < NARROW_BELOW);
+    };
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, []);
 
   return (
-    <div className={styles.toolbar}>
+    <div className={styles.bar} ref={barRef}>
+    <div className={styles.toolbar} data-chart-toolbar>
       <Segmented label="Range" value={range} onValueChange={onRange} options={rangeOptions} tipContainer={portalContainer} />
       <Segmented label="Interval" value={interval} onValueChange={onInterval} options={INTERVALS} />
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className={styles.trigger} aria-label={`Chart type: ${typeLabel}`}>
-          {typeLabel}
-          <ChevronDown size={14} strokeWidth={1.5} aria-hidden />
-        </DropdownMenu.Trigger>
+        <Tip label="Chart type" side="bottom" container={portalContainer}>
+          <DropdownMenu.Trigger className={styles.trigger} aria-label={`Chart type: ${typeLabel}`}>
+            <TypeIcon className={styles.iconOnly} size={14} strokeWidth={1.5} aria-hidden />
+            <span className={styles.label}>{typeLabel}</span>
+            <ChevronDown className={styles.chevron} size={14} strokeWidth={1.5} aria-hidden />
+          </DropdownMenu.Trigger>
+        </Tip>
         <DropdownMenu.Portal container={portalContainer}>
           <DropdownMenu.Content className={menu.menu} align="start" sideOffset={4} collisionPadding={8}>
             <DropdownMenu.RadioGroup value={type} onValueChange={(next) => onType(next as ChartType)}>
@@ -150,24 +181,28 @@ export function Toolbar({
       {compare}
       {layouts}
       <div className={styles.end}>
-        <IconButton
-          label="Undo"
-          tip={canUndo ? 'Undo (Ctrl Z)' : 'Nothing to undo'}
-          unavailable={!canUndo}
-          onClick={onUndo}
-          container={portalContainer}
-        >
-          <Undo2 size={16} strokeWidth={1.5} aria-hidden />
-        </IconButton>
-        <IconButton
-          label="Redo"
-          tip={canRedo ? 'Redo (Ctrl Shift Z)' : 'Nothing to redo'}
-          unavailable={!canRedo}
-          onClick={onRedo}
-          container={portalContainer}
-        >
-          <Redo2 size={16} strokeWidth={1.5} aria-hidden />
-        </IconButton>
+        {!narrow && (
+          <>
+            <IconButton
+              label="Undo"
+              tip={canUndo ? 'Undo (Ctrl Z)' : 'Nothing to undo'}
+              unavailable={!canUndo}
+              onClick={onUndo}
+              container={portalContainer}
+            >
+              <Undo2 size={16} strokeWidth={1.5} aria-hidden />
+            </IconButton>
+            <IconButton
+              label="Redo"
+              tip={canRedo ? 'Redo (Ctrl Shift Z)' : 'Nothing to redo'}
+              unavailable={!canRedo}
+              onClick={onRedo}
+              container={portalContainer}
+            >
+              <Redo2 size={16} strokeWidth={1.5} aria-hidden />
+            </IconButton>
+          </>
+        )}
         <IconButton
           label="Fullscreen"
           tip={canFullscreen ? (fullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen') : "This browser can't show the chart fullscreen"}
@@ -178,7 +213,7 @@ export function Toolbar({
         >
           {fullscreen ? <Minimize2 size={16} strokeWidth={1.5} aria-hidden /> : <Maximize2 size={16} strokeWidth={1.5} aria-hidden />}
         </IconButton>
-        {(drawingToolsHidden || onTableView) && (
+        {(drawingToolsHidden || onTableView || narrow) && (
           <DropdownMenu.Root>
             <Tip label="More" side="bottom" container={portalContainer}>
               <DropdownMenu.Trigger className={styles.icon} aria-label="More">
@@ -187,6 +222,29 @@ export function Toolbar({
             </Tip>
             <DropdownMenu.Portal container={portalContainer}>
               <DropdownMenu.Content className={menu.menu} align="end" sideOffset={4} collisionPadding={8}>
+                {narrow && (
+                  <>
+                    <DropdownMenu.Item
+                      className={`${menu.item} ${menu.spread}`}
+                      disabled={!canUndo}
+                      aria-keyshortcuts="Control+Z"
+                      onSelect={onUndo}
+                    >
+                      Undo
+                      <span className={menu.hint}>Ctrl Z</span>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      className={`${menu.item} ${menu.spread}`}
+                      disabled={!canRedo}
+                      aria-keyshortcuts="Control+Shift+Z"
+                      onSelect={onRedo}
+                    >
+                      Redo
+                      <span className={menu.hint}>Ctrl Shift Z</span>
+                    </DropdownMenu.Item>
+                    {(onTableView || drawingToolsHidden) && <DropdownMenu.Separator className={menu.separator} />}
+                  </>
+                )}
                 {onTableView && (
                   <DropdownMenu.CheckboxItem
                     className={`${menu.item} ${menu.spread}`}
@@ -205,6 +263,7 @@ export function Toolbar({
           </DropdownMenu.Root>
         )}
       </div>
+    </div>
     </div>
   );
 }

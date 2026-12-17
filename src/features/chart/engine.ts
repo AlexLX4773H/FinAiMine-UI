@@ -178,6 +178,11 @@ export interface ChartEngine {
   onCompare(cb: (readout: CompareReadout) => void): () => void;
   /** Called with the indicators' values after the crosshair moves and after they are calculated. */
   onIndicators(cb: (readouts: IndicatorReadouts) => void): () => void;
+  /**
+   * The same values as `onIndicators`, for the bar of a date (`yyyy-mm-dd`) rather than the one under the crosshair: what the
+   * table of bars lists. A date the chart has no bar for gives none.
+   */
+  readIndicatorsAt(date: string): IndicatorReadouts;
   /** Called with where the panes are, after indicators are added or removed, the chart is resized or a pane is dragged. */
   onPanes(cb: (panes: PaneBox[]) => void): () => void;
   /** Called when the user lets go of a separator they dragged, with the new height of each indicator pane it changed. */

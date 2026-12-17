@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
-import type { IndexBar, SentimentDay, StockBar, StockDetail, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
+import { VisuallyHidden } from '../../components/VisuallyHidden';
+import type { SentimentDay, StockBar, StockDetail, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
 import { fullDate, inr, inrBig, num, shares, signed } from '../../lib/format';
 import { usePref } from '../../lib/prefs/usePref';
 import type { VisibleRange } from '../chart/engine';
@@ -11,7 +12,7 @@ import type { TermId } from '../glossary/terms';
 import { counts, Strip } from '../markets/SentimentPanel';
 import styles from './DetailsTab.module.css';
 import { Section } from './Section';
-import { VsNiftyCard } from './VsNiftyCard';
+import { VsNiftyCard, type NiftyHistory } from './VsNiftyCard';
 
 const NOT_ADVICE = 'Not financial advice.';
 const NO_EDGE = "Doesn't beat a 'no change' guess. Treat as noise.";
@@ -93,7 +94,7 @@ function SessionRows({ q }: { q: StockQuote }) {
         {q.delivery_pct !== null && q.delivery_spike && (
           <span className={styles.spike} title="Delivery spike">
             <span aria-hidden="true">{SPIKE}</span>
-            <span className={styles.sr}>delivery spike</span>
+            <VisuallyHidden>delivery spike</VisuallyHidden>
           </span>
         )}
       </Row>
@@ -236,7 +237,7 @@ function FundamentalsBody({ f }: { f: StockFundamentals | null }) {
       </dl>
       {anyMissing && (
         <p className={styles.note}>
-          {'\u2014'} {reason}.
+          <span className={styles.dash}>{'\u2014'}</span> {reason}.
         </p>
       )}
     </div>
@@ -289,7 +290,7 @@ interface DetailsTabProps {
   detail: StockDetail;
   /** The whole daily history and the Nifty 50's, for the card that compares them. */
   bars: readonly StockBar[];
-  nifty: readonly IndexBar[];
+  nifty: NiftyHistory;
   /** What the chart is showing now; the VS NIFTY 50 card measures this. */
   range: VisibleRange | null;
 }

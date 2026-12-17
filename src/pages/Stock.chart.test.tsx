@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../styles/tokens.css';
 import { DockProvider, useDockSlotValue } from '../app/layout/DockContext';
 import type { StockBar } from '../data/contract';
+import { UnavailableError } from '../data/errors';
 import { makeFake, sessions, type Fake } from '../test/chartFakes';
 import { renderApp, setWidth } from '../test/harness';
 import { seededPrefs } from '../test/seededPrefs';
@@ -17,16 +18,14 @@ const source = vi.hoisted(() => ({ stock: vi.fn(), stockHistory: vi.fn(), niftyH
 vi.mock('../data/source', () => ({ dataSource: source }));
 
 const fakes = vi.hoisted(() => ({ list: [] as unknown[] }));
-vi.mock('../features/chart/kline', async () => {
-  const { makeFake: make } = await import('../test/chartFakes');
-  return {
-    createKlineEngine: () => {
-      const fake = make();
-      fakes.list.push(fake);
-      return fake.engine;
-    },
-  };
-});
+// The factory runs when the page first imports the chart, after the static import of `makeFake` above has been evaluated.
+vi.mock('../features/chart/kline', () => ({
+  createKlineEngine: () => {
+    const fake = makeFake();
+    fakes.list.push(fake);
+    return fake.engine;
+  },
+}));
 
 const MINUS = '\u2212';
 const HISTORY = sessions('2026-06-01', 140) as StockBar[];
@@ -113,6 +112,26 @@ describe('the stock page around the chart', () => {
     const earlier = HISTORY[20].date;
     act(() => fake().range.forEach((cb) => cb({ from: earlier, to })));
     expect(within(screen.getByTestId('dock')).getByText(/ to /, { selector: 'p' })).toHaveTextContent(new RegExp(`^${Number(earlier.slice(8))} `));
+  });
+
+  it('shows VS NIFTY 50 as a labelled skeleton while the Nifty 50 history loads, not a reason that is false', async () => {
+    source.niftyHistory.mockImplementation(() => new Promise(() => undefined));
+    await mount();
+    act(() => fake().range.forEach((cb) => cb({ from: HISTORY[10].date, to: HISTORY[60].date })));
+    const dock = within(screen.getByTestId('dock'));
+    expect(dock.getByRole('status', { name: /Loading the Nifty 50 history/ })).toHaveAttribute('aria-busy', 'true');
+    expect(dock.queryByText(/at least two sessions/)).toBeNull();
+  });
+
+  it('says the Nifty 50 history did not load, rather than that there is too little to compare, when it fails', async () => {
+    source.niftyHistory.mockImplementation(async () => {
+      throw new UnavailableError();
+    });
+    await mount();
+    act(() => fake().range.forEach((cb) => cb({ from: HISTORY[10].date, to: HISTORY[60].date })));
+    const dock = within(screen.getByTestId('dock'));
+    expect(dock.getByText(/Nifty 50 history/)).toBeInTheDocument();
+    expect(dock.queryByText(/at least two sessions/)).toBeNull();
   });
 
   it('does not hand the chart the same bars again after a background refetch with identical figures', async () => {

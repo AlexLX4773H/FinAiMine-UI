@@ -1,6 +1,7 @@
-import { useState, type PointerEvent } from 'react';
+import { useMemo, useState, type PointerEvent } from 'react';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
+import { PanelError } from '../../components/PanelError';
 import { Skeleton } from '../../components/Skeleton';
 import type { IndexBar, StockBar } from '../../data/contract';
 import { fullDate, pct, weekdayDate } from '../../lib/format';
@@ -63,11 +64,17 @@ function path(values: number[], y: (v: number) => number): string {
   return values.map((v, i) => `${i === 0 ? 'M' : 'L'}${(i * step).toFixed(1)} ${y(v).toFixed(1)}`).join('');
 }
 
+/** Where the Nifty 50's history is: what the card compares with must not be called missing while it is only on its way. */
+export type NiftyHistory =
+  | { status: 'pending' }
+  | { status: 'error'; error: unknown; onRetry: () => void; dataUpdatedAt: number }
+  | { status: 'success'; bars: readonly IndexBar[] };
+
 interface CardProps {
   symbol: string;
   /** The stock's whole daily history. */
   bars: readonly StockBar[];
-  nifty: readonly IndexBar[];
+  nifty: NiftyHistory;
   /** What the chart shows right now; `null` until it has said. */
   range: VisibleRange | null;
 }
@@ -79,8 +86,31 @@ interface CardProps {
  */
 export function VsNiftyCard({ symbol, bars, nifty, range }: CardProps) {
   const [hover, setHover] = useState<number | null>(null);
+  const niftyBars = nifty.status === 'success' ? nifty.bars : null;
+  // Measured again only when what it measures changes: the pointer moving over the plot only changes `hover`.
+  const m = useMemo(() => (range && niftyBars ? measure(bars, niftyBars, range) : null), [bars, niftyBars, range]);
+  switch (nifty.status) {
+    case 'pending':
+      return (
+        <div role="status" aria-busy="true" aria-label="Loading the Nifty 50 history">
+          <Skeleton height={168} />
+        </div>
+      );
+    case 'error':
+      return (
+        <div className={styles.card}>
+          <p className={styles.line}>The Nifty 50 history did not load, so {symbol} has nothing to be compared with.</p>
+          <PanelError error={nifty.error} onRetry={nifty.onRetry} dataUpdatedAt={nifty.dataUpdatedAt} />
+        </div>
+      );
+    case 'success':
+      break;
+    default: {
+      const unreachable: never = nifty;
+      return unreachable;
+    }
+  }
   if (range === null && bars.length > 0) return <Skeleton height={168} />;
-  const m = range ? measure(bars, nifty, range) : null;
   if (m === null) return <p className={styles.line}><Missing reason={NOT_ENOUGH} /></p>;
 
   const all = m.points.flatMap((p) => [p.stock, p.nifty, 0]);
@@ -172,6 +202,10 @@ export function VsNiftyCard({ symbol, bars, nifty, range }: CardProps) {
         <Explain term="vs_nifty" value={m.excess}>
           vs Nifty 50
         </Explain>
+        {/* The figure's own period, so it is never read as the one session of the header's. It is the dates measured, so it follows a zoom or a pan. */}
+        <span className={styles.period}>
+          over {fullDate(m.from)} to {fullDate(m.to)}
+        </span>
       </p>
     </div>
   );
