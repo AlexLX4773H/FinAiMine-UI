@@ -50,7 +50,7 @@ const COLUMNS: ReadonlyArray<Column<FundRow>> = [
     sortLabel: 'scheme',
     sticky: true,
     // Wide enough to tell schemes apart, narrow enough that the figures fit beside the sidebar and the dock.
-    width: '152px',
+    width: '184px',
     truncate: true,
     title: (r) => r.name,
   },

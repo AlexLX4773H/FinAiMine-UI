@@ -48,17 +48,18 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   overflow: hidden;
-  /* The densest page: the default columns have to fit beside the sidebar and the dock, so cells are padded 4px a side
-     (the one place this is set), and the table's own edges 8px. */
-  --cell-px: var(--space-1);
+  /* The densest page: the default columns have to fit beside the sidebar and the dock at 1440px, and the names come before
+     the padding, so cells are padded 3px a side (the one place this is set), the star's cell not at all (its button has room
+     of its own round the icon), and the table's far edge 8px. */
+  --cell-px: 3px;
 }
 
 .panel :is(th, td):first-child {
-  padding-left: var(--space-2);
+  padding-inline: 0;
 }
 
 .panel :is(th, td):last-child {
-  padding-right: var(--space-3);
+  padding-right: var(--space-2);
 }
 
 .panel > :first-child {

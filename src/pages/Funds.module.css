@@ -48,16 +48,16 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   overflow: hidden;
-  /* As dense as the stocks table, for the same reason: it sits beside the sidebar and the dock. */
-  --cell-px: var(--space-1);
+  /* As dense as the stocks table, for the same reason: it sits beside the sidebar and the dock, and the scheme names come before the padding. */
+  --cell-px: 3px;
 }
 
 .panel :is(th, td):first-child {
-  padding-left: var(--space-2);
+  padding-inline: 0;
 }
 
 .panel :is(th, td):last-child {
-  padding-right: var(--space-3);
+  padding-right: var(--space-2);
 }
 
 .panel > :first-child {

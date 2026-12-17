@@ -48,3 +48,17 @@ test('the stocks table at 1200px scrolls to a whole last column', async ({ page 
   });
   expect(room).toBeGreaterThanOrEqual(8);
 });
+
+// The names outrank the padding: at 1440px with the dock open the common names are not cut.
+test('the stocks table shows common company names whole at 1440px with the dock open', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'the desktop project covers the widths');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/stocks');
+  await expect(page.getByRole('columnheader', { name: /30 sessions/ })).toBeVisible();
+  for (const name of ['Asian Paints', 'Bajaj Finserv', 'Bharti Airtel', 'Bharat Electronics', 'Adani Enterprises', 'HDFC Bank', 'Eicher Motors']) {
+    const cell = page.locator('main td span[title]', { hasText: new RegExp(`^${name}$`) }).first();
+    await expect(cell, name).toBeVisible();
+    const cut = await cell.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(cut, `${name} is cut`).toBe(false);
+  }
+});

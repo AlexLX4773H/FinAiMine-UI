@@ -12,9 +12,9 @@ import styles from './columns.module.css';
 
 // Narrow enough for the default columns to fit beside the sidebar and the dock at 1440px (850px of table, the page's 24px gutters
 // taken), with room to spare for the last column's padding; wide enough to read two lines.
-const SPARK_WIDTH = 64;
+const SPARK_WIDTH = 56;
 const SPARK_HEIGHT = 28;
-const SPARK_NIFTY_MIN_WIDTH = 64;
+const SPARK_NIFTY_MIN_WIDTH = 56;
 
 const NOT_THERE = 'Not in the warehouse for this session';
 const NOT_YET = 'Not in the warehouse yet';
@@ -163,7 +163,7 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
         header: 'Name',
         cell: (r) => r.name,
         sortValue: (r) => r.name,
-        width: '80px',
+        width: '116px',
         truncate: true,
         title: (r) => r.name,
       };
