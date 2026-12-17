@@ -6,6 +6,7 @@ import { usePref } from '../../lib/prefs/usePref';
 import styles from './AppShell.module.css';
 import { effectiveDock, effectiveSidebar, useBand } from './bands';
 import { useDocumentTitle } from './pageTitle';
+import { useFocusOnRouteChange } from './routeFocus';
 import { AppToaster } from './AppToaster';
 import { BottomBar } from './BottomBar';
 import { Dock } from './Dock';
@@ -20,6 +21,7 @@ export function AppShell() {
   const band = useBand();
   useDocumentTitle();
   const mainRef = useRef<HTMLElement>(null);
+  useFocusOnRouteChange(mainRef);
   const [prefs, updatePrefs, prefsStatus] = usePref('prefs');
   // On compact windows the dock is a modal drawer; whether it is open is never saved, so a reload never opens it.
   const [drawerOpen, setDrawerOpen] = useState(false);

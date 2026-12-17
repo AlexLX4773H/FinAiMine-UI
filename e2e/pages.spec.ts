@@ -42,3 +42,28 @@ test('a page that does not exist says so, and links back to Markets', async ({ p
   await expect(page.getByText(RIBBON)).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('opening a stock row with Enter lands focus on the stock page heading', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/stocks');
+  const row = page.getByRole('row', { name: /RELIANCE/ });
+  await expect(row).toBeVisible();
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/stocks\/RELIANCE$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'RELIANCE' })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('going to a stock from the search lands focus on its heading too', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/stocks');
+  await expect(page.getByRole('row', { name: /ADANIENT/ })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const search = page.getByRole('combobox');
+  await search.fill('RELIANCE');
+  await page.getByRole('option', { name: /RELIANCE/ }).first().click();
+  await expect(page).toHaveURL(/\/stocks\/RELIANCE$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'RELIANCE' })).toBeFocused();
+  expect(errors).toEqual([]);
+});
