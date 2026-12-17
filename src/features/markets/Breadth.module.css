@@ -32,3 +32,8 @@
   color: var(--platinum);
   font-weight: 600;
 }
+
+/* The body's height once loaded, so the panels below do not move when it fills in. */
+.reserve {
+  min-height: 155px;
+}

@@ -55,3 +55,8 @@
   font-size: var(--t-sm);
   line-height: var(--t-sm-lh);
 }
+
+/* The body's height once loaded, so the panels below do not move when it fills in. */
+.reserve {
+  min-height: 256px;
+}

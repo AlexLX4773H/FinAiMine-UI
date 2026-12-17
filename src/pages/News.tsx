@@ -242,7 +242,18 @@ export default function News() {
     <div className={styles.page}>
       <header className={styles.header}>
         <h1 className={styles.title}>News</h1>
-        <p className={styles.asOf}>{newest ? `Times in IST \u00B7 newest ${newest}` : 'Times in IST'}</p>
+        <p className={styles.asOf}>
+          {newest ? (
+            `Times in IST \u00B7 newest ${newest}`
+          ) : query.isPending ? (
+            // The line is as long once it has loaded, so its arrival does not move the heading beside it.
+            <span className={styles.asOfLoading}>
+              Times in IST {'\u00B7'} newest <Skeleton width={128} height={16} />
+            </span>
+          ) : (
+            'Times in IST'
+          )}
+        </p>
       </header>
       <NewsFilters view={view} change={change} sources={summary?.sources ?? []} tracked={tracked} />
       <div className={styles.layout}>

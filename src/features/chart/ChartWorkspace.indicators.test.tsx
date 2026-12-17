@@ -279,6 +279,22 @@ describe('the legends', () => {
     expect(top('RSI 14')).toBe('310px');
   });
 
+  it('keeps a pane legend unseen until the chart has said where its pane is, so it never jumps down from the top', () => {
+    mount({ initial: { indicators: [config(), config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' })] } });
+    const legend = (name: string) => screen.getByRole('group', { name }).parentElement as HTMLElement;
+    expect(legend('RSI 14')).toHaveAttribute('data-placed', 'false');
+    expect(legend('RSI 14')).not.toBeVisible();
+    act(() =>
+      fakes[0].panes[0]([
+        { id: 'price', top: 0, height: 300 },
+        { id: 'rsi', top: 310, height: 100 },
+      ]),
+    );
+    expect(legend('RSI 14')).not.toHaveAttribute('data-placed');
+    expect(legend('RSI 14')).toBeVisible();
+    expect(legend('SMA 50')).toBeVisible();
+  });
+
   it('draws its tooltips inside the workspace, so they show in fullscreen', async () => {
     mount({ initial: { indicators: [config()] } });
     screen.getByRole('button', { name: 'Remove SMA 50' }).focus();

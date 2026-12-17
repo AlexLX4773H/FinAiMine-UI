@@ -11,6 +11,11 @@
   pointer-events: none;
 }
 
+/* Its pane is not known yet (the chart has not laid out): it takes its place unseen. */
+.legend[data-placed='false'] {
+  opacity: 0;
+}
+
 .row {
   display: inline-flex;
   flex-wrap: wrap;

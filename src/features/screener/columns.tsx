@@ -234,7 +234,8 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
           </span>
         ),
         sortValue: (r) => sparkChange(r.spark_30),
-        sortLabel: '30-session change',
+        // Holds the visible "30 sessions", so the name contains the words on the button (WCAG 2.5.3).
+        sortLabel: '30 sessions change',
       };
     default: {
       const unreachable: never = id;

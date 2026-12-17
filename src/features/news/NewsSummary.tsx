@@ -92,6 +92,22 @@ function Loading() {
 export function NewsSummary({ summary, className, compact = false }: { summary: Summary | undefined; className?: string; compact?: boolean }) {
   const headingId = useId();
   const classes = `${styles.panel} ${className ?? ''}`;
+  if (compact && !summary) {
+    // Folded to one line once it has loaded, so that is the room it holds while it loads (the full block would push the feed up).
+    return (
+      <section className={classes} aria-labelledby={headingId}>
+        <div className={styles.foldRow}>
+          <h2 id={headingId} className={styles.title}>
+            This selection
+          </h2>
+          <span className={styles.foldTotal}>
+            <Skeleton width={96} height={16} />
+          </span>
+          <span className={styles.foldChevron} style={{ width: 16, height: 16 }} />
+        </div>
+      </section>
+    );
+  }
   if (compact && summary) {
     return (
       <section className={classes} aria-labelledby={headingId}>

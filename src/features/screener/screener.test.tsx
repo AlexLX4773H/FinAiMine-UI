@@ -239,7 +239,7 @@ describe('Stocks page', () => {
     for (const th of within(table()).getAllByRole('columnheader').slice(1)) {
       expect(th.querySelector('svg.lucide-arrow-up-down, svg.lucide-arrow-up')).not.toBeNull();
     }
-    expect(within(header('30 sessions')).getByRole('button', { name: 'Sort by 30-session change' })).toBeInTheDocument();
+    expect(within(header('30 sessions')).getByRole('button', { name: 'Sort by 30 sessions change' })).toBeInTheDocument();
   });
 });
 
@@ -601,6 +601,15 @@ describe('Stocks page: states', () => {
     expect(table()).toHaveAttribute('aria-busy', 'true');
     expect(table().querySelectorAll(`.${skeletonStyles.skeleton}`).length).toBeGreaterThan(0);
     expect(screen.queryByText(/of \d+ stocks/)).not.toBeInTheDocument();
+  });
+
+  it('counts one stock as "1 of 1 stock", and none as "0 of 0 stocks"', async () => {
+    source.stocks.mockReset().mockResolvedValue({ ...sample, stocks: [ADANI] });
+    await mount();
+    expect(screen.getByText('1 of 1 stock')).toBeInTheDocument();
+    source.stocks.mockReset().mockResolvedValue({ ...sample, stocks: [] });
+    await mount();
+    expect(screen.getByText('0 of 0 stocks')).toBeInTheDocument();
   });
 
   it('says it cannot reach FinAiMine when the first read fails, with a way to try again', async () => {

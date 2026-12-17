@@ -1,4 +1,6 @@
 import { Missing } from '../../components/Missing';
+import { Skeleton } from '../../components/Skeleton';
+import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { CompareReadout } from './engine';
 import { fullDate, pct, shortDate } from '../../lib/format';
 import styles from './CompareLegend.module.css';
@@ -6,7 +8,6 @@ import type { CompareLoad } from './useCompareData';
 
 const NOT_THERE = 'Not in the warehouse for this session';
 const NO_DATA = 'No data in this range';
-const LOADING = 'Loading';
 
 /** One line of the legend: a series, and what to say about it at the bar under the crosshair. */
 export interface CompareRowView {
@@ -108,7 +109,13 @@ function Value({ row, container }: { row: CompareRowView; container: HTMLElement
     case 'none':
       return <span className={styles.note}>{NO_DATA}</span>;
     case 'loading':
-      return <span className={styles.note}>{LOADING}…</span>;
+      // A block a little narrower than a figure, not words: "Loading…" is wider than "+11.25%", so the row would wrap and then unwrap as the figure lands. The row's own name says it is loading.
+      return (
+        <span className={styles.value}>
+          <Skeleton width={40} height={12} />
+          <VisuallyHidden>Loading…</VisuallyHidden>
+        </span>
+      );
     case 'failed':
       return <Missing reason={`${row.label} could not be loaded`} focusable={false} container={container} />;
     default: {

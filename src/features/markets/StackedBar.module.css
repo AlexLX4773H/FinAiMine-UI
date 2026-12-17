@@ -34,9 +34,10 @@
   background: var(--up);
 }
 
+/* Down is also hatched: up and down are only 7.5 apart for a person with deuteranopia, so they differ in texture too. */
 .segment[data-tone='down'],
 .key[data-tone='down'] {
-  background: var(--down);
+  background: var(--down) var(--hatch);
 }
 
 .segment[data-tone='neutral'],

@@ -52,7 +52,7 @@
 }
 
 .part[data-tone='down'] {
-  background: var(--down);
+  background: var(--down) var(--hatch);
 }
 
 .part[data-tone='neutral'] {
@@ -111,4 +111,15 @@
 .coveredLink:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* The body's height once loaded (the counts wrap to a taller block on a phone), so the panels below do not move when it fills in. */
+.reserve {
+  min-height: 228px;
+}
+
+@media (max-width: 599px) {
+  .reserve {
+    min-height: 252px;
+  }
 }

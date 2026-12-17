@@ -105,7 +105,7 @@ function ModelBody({ model }: { model: OverviewModel }) {
 
 function ModelSkeleton() {
   return (
-    <div className={styles.body} aria-hidden="true">
+    <div className={`${styles.body} ${styles.reserve}`} aria-hidden="true">
       <Skeleton width="85%" height={20} />
       <Skeleton width="70%" height={20} />
       <Skeleton height={112} />

@@ -122,6 +122,14 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3) 0;
+  /* The tabs, the table and the link under it once loaded (on a phone the tabs take two lines), so the panels below do not move. */
+  min-height: 337px;
+}
+
+@media (max-width: 599px) {
+  .skeleton {
+    min-height: 412px;
+  }
 }
 
 /* On a phone the cells give up some padding, so symbol, close, move and star fit without scrolling sideways. */

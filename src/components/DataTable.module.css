@@ -239,6 +239,19 @@
   }
 }
 
+/* The word that opens the explanation is a target of its own: at least 24px each way (WCAG 2.5.8), however short the word is. */
+.termHeader [data-explain] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.right .termHeader [data-explain] {
+  justify-content: flex-end;
+}
+
 /* A header with an explanation: the label and, beside it, its own sort button. */
 .termHeader {
   display: inline-flex;

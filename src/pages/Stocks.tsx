@@ -43,7 +43,7 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
     const nothing = data.stocks.length === 0;
     return (
       <>
-        <p className={styles.count} role="status">{`0 of ${data.stocks.length} stocks`}</p>
+        <p className={styles.count} role="status">{`0 of ${data.stocks.length} ${data.stocks.length === 1 ? 'stock' : 'stocks'}`}</p>
         <div className={styles.panel}>
           <EmptyState
             action={
@@ -64,7 +64,7 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
   return (
     <>
       <p className={styles.count} role="status">
-        {data ? `${rows.length} of ${data.stocks.length} stocks` : <Skeleton width={96} height={16} />}
+        {data ? `${rows.length} of ${data.stocks.length} ${data.stocks.length === 1 ? 'stock' : 'stocks'}` : <Skeleton width={96} height={16} />}
       </p>
       <div className={styles.panel}>
         <DataTable

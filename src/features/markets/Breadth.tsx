@@ -41,7 +41,7 @@ function BreadthBody({ breadth }: { breadth: BreadthCounts }) {
 
 function BreadthSkeleton() {
   return (
-    <div className={styles.body} aria-hidden="true">
+    <div className={`${styles.body} ${styles.reserve}`} aria-hidden="true">
       <Skeleton width="70%" height={20} />
       <Skeleton height={28} />
       <Skeleton width="55%" height={20} />

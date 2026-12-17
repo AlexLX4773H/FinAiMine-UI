@@ -1,5 +1,6 @@
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
+import { Skeleton } from '../../components/Skeleton';
 import { Star } from '../../components/Star';
 import type { FundRow } from '../../data/contract';
 import { navFmt, weekdayDate } from '../../lib/format';
@@ -37,6 +38,32 @@ export function FundHeader({ fund }: { fund: FundRow }) {
         <span className={styles.change}>
           <Change value={fund.ret_1d_pct} pct glyph missingReason={NO_CHANGE} />
           <span className={styles.period}>1 day</span>
+        </span>
+      </div>
+    </header>
+  );
+}
+
+/** The header while the fund loads: the same rows as the loaded one (the code is already known), so the chart under it does not move. */
+export function FundHeaderSkeleton({ code }: { code: string }) {
+  return (
+    <header className={styles.header}>
+      <div className={styles.identity}>
+        <Star kind="fund" id={code} />
+        <h1 className={`${styles.name} ${styles.nameLoading}`}>{code}</h1>
+      </div>
+      <p className={styles.meta}>
+        <Skeleton width={200} height={16} />
+      </p>
+      <div className={styles.figures} aria-hidden="true">
+        <span className={styles.label}>
+          <Skeleton width={32} height={20} />
+        </span>
+        <span className={styles.price}>
+          <Skeleton width={152} height={40} />
+        </span>
+        <span className={styles.change}>
+          <Skeleton width={96} height={20} />
         </span>
       </div>
     </header>

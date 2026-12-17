@@ -51,8 +51,12 @@ const usableCap = (cap: number | null): cap is number => cap != null && Number.i
 
 /** The tile that stands for every stock too small to be tapped on a phone. Its id cannot be a symbol. */
 const OTHERS_ID = 'others:';
-/** On a phone no tile is allowed a short side under this many px: smaller ones are merged into Others. */
-export const MIN_TILE_SIDE = 24;
+/**
+ * On a phone no tile is allowed a short side under this many px: smaller ones are merged into Others.
+ * A tile is drawn 1px inside its cell on every side, so 26px of cell leaves the 24px a link needs to be hit (WCAG 2.5.8).
+ * A wide screen keeps every tile, because the area is the data (market cap): the exception 2.5.8 makes for an essential presentation.
+ */
+export const MIN_TILE_SIDE = 26;
 /** The map's shape on a phone (4:7 across the panel's inner width), for a DOM that has no layout. */
 const PHONE_FALLBACK: Size = { width: 326, height: 571 };
 
@@ -124,7 +128,8 @@ function layout(map: readonly MapTile[], size: Size, minSide: number): Placed[] 
 
 function othersName(p: Placed): string {
   const symbols = p.merged.map((t) => t.symbol).sort();
-  return `Others (${p.merged.length}): ${symbols.join(', ')}`;
+  // Starts with what the tile says ("Others", "19 stocks"), so the name holds the visible text (WCAG 2.5.3).
+  return `Others ${p.merged.length} stocks: ${symbols.join(', ')}`;
 }
 
 function tooltipText(p: Placed): string {
@@ -153,7 +158,7 @@ function OthersTile({ placed }: { placed: Placed }) {
         >
           {fits && (
             <>
-              <span className={styles.symbol}>Others</span>
+              <span className={styles.symbol}>Others</span>{' '}
               <span className={styles.change}>{`${placed.merged.length} stocks`}</span>
             </>
           )}
@@ -179,13 +184,14 @@ function Tile({ placed }: { placed: Placed }) {
           className={styles.tile}
           aria-label={name}
           data-step={colour.step}
+          data-pole={colour.pole ?? undefined}
           data-label={mode}
           data-large={large || undefined}
           style={{ background: colour.background, color: colour.color }}
         >
           {mode !== 'none' && (
             <>
-              <span className={styles.symbol}>{tile.symbol}</span>
+              <span className={styles.symbol}>{tile.symbol}</span>{' '}
               <span className={styles.change}>{change}</span>
             </>
           )}
@@ -201,7 +207,7 @@ function Legend() {
       <div className={styles.scale}>
         <span className={styles.swatches} aria-hidden="true">
           {LEGEND_SWATCHES.map((s, i) => (
-            <span key={i} className={styles.swatch} data-testid="swatch" style={{ background: s.background }} />
+            <span key={i} className={styles.swatch} data-testid="swatch" data-pole={s.pole ?? undefined} style={{ background: s.background }} />
           ))}
         </span>
         <span className={styles.ends}>
@@ -244,6 +250,7 @@ function MapSkeleton() {
       <div className={styles.map}>
         <Skeleton width="100%" height="100%" />
       </div>
+      <div className={styles.legendReserve} />
     </div>
   );
 }

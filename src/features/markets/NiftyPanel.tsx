@@ -76,7 +76,7 @@ function NiftyBody({ nifty, range }: { nifty: NiftyOverview; range: RangeId }) {
 
 function NiftySkeleton() {
   return (
-    <div className={styles.body} aria-hidden="true">
+    <div className={`${styles.body} ${styles.reserve}`} aria-hidden="true">
       <div className={styles.figures}>
         <Skeleton width={120} height={44} />
         <Skeleton width={140} height={44} />

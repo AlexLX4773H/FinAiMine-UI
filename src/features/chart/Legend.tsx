@@ -25,8 +25,8 @@ interface PaneLegendProps {
   /** Where tooltips and settings are drawn: the workspace root, so they show in fullscreen. */
   container: HTMLElement | null;
   dispatch: (action: LayoutAction, mergeKey?: string) => void;
-  /** Where the pane starts, in pixels from the top of the chart. */
-  top: number;
+  /** Where the pane starts, in pixels from the top of the chart; `null` until the chart has laid its panes out. */
+  top: number | null;
 }
 
 const NO_VALUE = 'Not available for this session';
@@ -184,9 +184,11 @@ function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: R
 /** The legend of one pane: a row for each indicator in it, with its values at the crosshair. */
 export function PaneLegend({ indicators, top, ...rest }: PaneLegendProps) {
   if (indicators.length === 0) return null;
-  const style: CSSProperties = { top };
+  // Before the chart has laid out its panes there is no place to put the legend: it waits there unseen, rather than
+  // showing at the top of the chart and then jumping down to its pane.
+  const style: CSSProperties = { top: top ?? 0 };
   return (
-    <div className={styles.legend} style={style} data-pane={indicators[0].pane}>
+    <div className={styles.legend} style={style} data-pane={indicators[0].pane} data-placed={top === null ? 'false' : undefined}>
       {indicators.map((config) => (
         <LegendRow key={config.id} config={config} {...rest} />
       ))}

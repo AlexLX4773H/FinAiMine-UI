@@ -87,6 +87,18 @@ describe('AppShell', () => {
     expect(screen.getByRole('main')).toHaveTextContent('Markets page');
   });
 
+  it('starts with a skip link that moves focus to the page, and keeps the title in step with the route', async () => {
+    const user = userEvent.setup();
+    await mountShell(1500);
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    expect(document.title).toBe('Markets \u00B7 FinAiMine');
+    await user.tab();
+    expect(skip).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(window.location.hash).toBe('');
+  });
+
   it('shows the dock open on wide windows, with the Watchlist tab and its panel', async () => {
     await mountShell(1500);
     expect(screen.getByRole('tab', { name: 'Watchlist', selected: true })).toBeInTheDocument();

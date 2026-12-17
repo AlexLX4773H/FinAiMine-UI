@@ -11,6 +11,10 @@ export type Freshness = 'fresh' | 'stale' | 'loading' | 'unknown';
 
 const CHECK_EVERY_MS = 60_000;
 
+/** The widest fresh answer (two-digit day, Wednesday): what the pill reserves while it is still checking. */
+const LOADED_SIZER = 'NSE close \u00b7 Wed 30 Dec';
+const LOADED_SIZER_SHORT = '! 30 Dec';
+
 /** The current moment, replaced only when the date in India changes, so a tab left open past midnight there is re-judged. */
 function useToday(): Date {
   const [today, setToday] = useState(() => new Date());
@@ -54,7 +58,7 @@ function describe(state: Freshness, asOf: string | null, short: boolean): Shown 
     }
     case 'loading':
       return {
-        text: short ? 'Checking\u2026' : 'Checking data date\u2026',
+        text: short ? 'Date\u2026' : 'Checking data date\u2026',
         full: 'Checking data date\u2026',
         tip: 'Looking up the date of the latest session in the data.',
       };
@@ -84,10 +88,22 @@ export function FreshnessPill({ short }: { short: boolean }) {
   else state = 'unknown';
 
   const shown = describe(state, asOf, short);
+  // While it checks, the pill already has the width of the usual answer (the widest date), so the answer arriving does not move it.
+  const text =
+    state === 'loading' ? (
+      <span className={styles.hold}>
+        <span className={styles.sizer} aria-hidden>
+          {short ? LOADED_SIZER_SHORT : LOADED_SIZER}
+        </span>
+        <span className={styles.holding}>{shown.text}</span>
+      </span>
+    ) : (
+      shown.text
+    );
   const content = (
     <>
       <span className={styles.dot} aria-hidden />
-      {shown.text}
+      {text}
     </>
   );
 

@@ -79,3 +79,10 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* The name is not known yet, but on a phone a scheme's name takes two lines: the room is held while it loads. */
+@media (max-width: 959px) {
+  .nameLoading {
+    min-height: calc(2 * var(--t-lg-lh));
+  }
+}

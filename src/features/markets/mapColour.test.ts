@@ -27,6 +27,13 @@ const fill = (pole: string, percent: number) => {
 const TEXT = { bg: token('bg'), platinum: token('platinum') };
 
 describe('tileColour', () => {
+  it('says which way a coloured tile moved, so a texture can back the colour up', () => {
+    expect(tileColour(-1.5).pole).toBe('down');
+    expect(tileColour(1.5).pole).toBe('up');
+    expect(tileColour(0.1).pole).toBeNull();
+    expect(tileColour(null).pole).toBeNull();
+  });
+
   it('is neutral at zero, inside the dead band, and for a missing change', () => {
     expect(tileColour(0)).toEqual(NEUTRAL);
     expect(tileColour(0.1)).toEqual(NEUTRAL);

@@ -20,6 +20,12 @@
   font-weight: 600;
 }
 
+.asOfLoading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .asOf {
   margin: 0;
   color: var(--silver-dim);

@@ -179,6 +179,15 @@ describe('Movers', () => {
     expect(within(cells[5]).getByText('Delivery spike')).toBeInTheDocument();
   });
 
+  it('cuts a long company name in its cell, with the whole name on hover, so the figures beside it stay in view', async () => {
+    const name = 'Mahindra & Mahindra Financial Services Limited - Equity Shares (Partly Paid Up Series)';
+    serve({ movers: { ...base.movers, gainers: [{ ...base.movers.gainers[0], name }] } });
+    await renderApp(<Movers />);
+    const cells = within(within(screen.getByRole('tabpanel')).getAllByRole('row')[1]).getAllByRole('cell');
+    expect(cells[1]).toHaveStyle({ maxWidth: '224px' });
+    expect(within(cells[1]).getByTitle(name)).toBeInTheDocument();
+  });
+
   it('shows a dash with a reason for a figure the data does not have', async () => {
     const row: StockRow = { ...base.movers.gainers[0], excess_1d_pts: null, delivery_pct: null, delivery_spike: false };
     serve({ movers: { ...base.movers, gainers: [row] } });
@@ -526,7 +535,7 @@ describe('Movers on a phone', () => {
 describe('NiftyMap on a phone', () => {
   const links = () => within(screen.getByRole('region', { name: /Nifty 50 map/ })).getAllByRole('link');
 
-  it('merges tiles too thin to tap into one Others tile that lists them, and leaves no other tile under 24px', async () => {
+  it('merges tiles too thin to tap into one Others tile that lists them, and leaves no other tile too thin to hit', async () => {
     setWidth(390);
     await renderApp(<NiftyMap />);
     const all = links();
@@ -534,20 +543,20 @@ describe('NiftyMap on a phone', () => {
     expect(others).toHaveLength(1);
     expect(others[0]).toHaveAttribute('href', '/stocks');
     // It says what it is on the tile, not only to a screen reader.
-    expect(others[0]).toHaveTextContent(/^Others\d+ stocks$/);
+    expect(others[0]).toHaveTextContent(/^Others \d+ stocks$/);
 
     const stockLinks = all.filter((l) => !l.dataset.others);
     const drawn = new Set(stockLinks.map((l) => (l.getAttribute('aria-label') as string).split(/[ ,]/)[0]));
     const merged = base.map.map((m) => m.symbol).filter((s) => !drawn.has(s));
     expect(merged.length).toBeGreaterThan(1);
-    expect(others[0]).toHaveAccessibleName(`Others (${merged.length}): ${[...merged].sort().join(', ')}`);
+    expect(others[0]).toHaveAccessibleName(`Others ${merged.length} stocks: ${[...merged].sort().join(', ')}`);
 
     for (const link of stockLinks) {
       const cell = link.closest('li') as HTMLElement;
-      expect(Math.min(parseFloat(cell.style.width), parseFloat(cell.style.height))).toBeGreaterThanOrEqual(24);
+      expect(Math.min(parseFloat(cell.style.width), parseFloat(cell.style.height))).toBeGreaterThanOrEqual(26);
     }
     const cell = others[0].closest('li') as HTMLElement;
-    expect(Math.min(parseFloat(cell.style.width), parseFloat(cell.style.height))).toBeGreaterThanOrEqual(24);
+    expect(Math.min(parseFloat(cell.style.width), parseFloat(cell.style.height))).toBeGreaterThanOrEqual(26);
     // Everything is accounted for: a tile or the merged one.
     expect(stockLinks.length + merged.length).toBe(base.map.length);
   });
@@ -558,8 +567,32 @@ describe('NiftyMap on a phone', () => {
     const others = links().find((l) => l.dataset.others) as HTMLElement;
     expect(others).toHaveAttribute('data-step', '0');
     await userEvent.setup().hover(others);
-    const tip = await screen.findAllByText(/^Others \(\d+\): /);
+    const tip = await screen.findAllByText(/^Others \d+ stocks: /);
     expect(tip[0].textContent).toContain(others.getAttribute('aria-label'));
+  });
+
+  it('names every tile with the words it shows, in order (WCAG 2.5.3), whatever its size', async () => {
+    setWidth(390);
+    await renderApp(<NiftyMap />);
+    const labelled = links().filter((l) => (l.textContent ?? '').trim() !== '');
+    expect(labelled.length).toBeGreaterThan(0);
+    for (const link of labelled) {
+      expect(link.getAttribute('aria-label')).toContain((link.textContent ?? '').trim().replace(/\s+/g, ' '));
+      // Words separated by a space in the markup, so the visible text reads as the name does.
+      expect(link.textContent).toMatch(/\S \S/);
+    }
+  });
+
+  it('marks a falling tile and the falling swatches, so a texture can back the colour up for deuteranopia', async () => {
+    setWidth(390);
+    await renderApp(<NiftyMap />);
+    const falling = links().filter((l) => l.dataset.pole === 'down');
+    const rising = links().filter((l) => l.dataset.pole === 'up');
+    expect(falling.length).toBeGreaterThan(0);
+    expect(rising.length).toBeGreaterThan(0);
+    for (const l of falling) expect(l.getAttribute('aria-label')).toMatch(/\u2212/);
+    const swatches = screen.getAllByTestId('swatch').map((s) => s.dataset.pole ?? 'neutral');
+    expect(swatches).toEqual(['down', 'down', 'down', 'down', 'neutral', 'up', 'up', 'up', 'up']);
   });
 
   it('does not merge anything on a wide screen', async () => {

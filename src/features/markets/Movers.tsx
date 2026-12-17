@@ -119,7 +119,8 @@ function columns(compact: boolean, list: ListId, spark: Array<number | null>): C
   if (compact) return list === 'delivery_spikes' ? [symbol, day, delivery, star] : [symbol, close, day, star];
   return [
     symbol,
-    { id: 'name', header: 'Name', cell: (r) => r.name, truncate: true, title: (r) => r.name },
+    // A cap, so a long company name is cut (full name on hover) instead of pushing 1D, vs Nifty and delivery off to a sideways scroll.
+    { id: 'name', header: 'Name', cell: (r) => r.name, truncate: true, title: (r) => r.name, width: '224px' },
     close,
     day,
     {

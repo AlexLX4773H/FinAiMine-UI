@@ -1,5 +1,6 @@
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
+import { Skeleton } from '../../components/Skeleton';
 import { Star } from '../../components/Star';
 import type { StockDetail } from '../../data/contract';
 import { inr, pts, weekdayDate } from '../../lib/format';
@@ -48,6 +49,41 @@ export function StockHeader({ detail }: { detail: StockDetail }) {
           ) : (
             <Missing reason={NO_52W} />
           )}
+        </span>
+      </div>
+    </header>
+  );
+}
+
+/**
+ * The header while the stock loads: the same rows as the loaded one (symbol and star are already known), with a block
+ * for each figure, so the chart under it does not move when the figures arrive.
+ */
+export function StockHeaderSkeleton({ symbol }: { symbol: string }) {
+  return (
+    <header className={styles.header}>
+      <div className={styles.identity}>
+        <Star kind="stock" id={symbol} />
+        <h1 className={styles.symbol}>{symbol}</h1>
+        <span className={styles.name}>
+          <Skeleton width={200} height={20} />
+        </span>
+        <span className={styles.session}>
+          <Skeleton width={160} height={16} />
+        </span>
+      </div>
+      <div className={styles.figures} aria-hidden="true">
+        <span className={styles.price}>
+          <Skeleton width={168} height={40} />
+        </span>
+        <span className={styles.change}>
+          <Skeleton width={136} height={24} />
+        </span>
+        <span className={styles.versus}>
+          <Skeleton width={152} height={20} />
+        </span>
+        <span className={styles.range}>
+          <Skeleton width={160} height={16} />
         </span>
       </div>
     </header>

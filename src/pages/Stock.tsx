@@ -13,7 +13,7 @@ import type { VisibleRange } from '../features/chart/engine';
 import { useRecordRecent } from '../features/search/useRecordRecent';
 import { ChartTable } from '../features/stock/ChartTable';
 import { DetailsTab } from '../features/stock/DetailsTab';
-import { StockHeader } from '../features/stock/StockHeader';
+import { StockHeader, StockHeaderSkeleton } from '../features/stock/StockHeader';
 import { StockNewsTab } from '../features/stock/StockNewsTab';
 import type { NiftyHistory } from '../features/stock/VsNiftyCard';
 import { usePref } from '../lib/prefs/usePref';
@@ -99,11 +99,13 @@ export default function Stock() {
         <StockHeader detail={stock.data} />
       ) : (
         <div className={styles.headerLoading}>
-          <h1 className={styles.title}>{name}</h1>
           {stock.isError ? (
-            <PanelError error={stock.error} onRetry={() => void stock.refetch()} dataUpdatedAt={stock.dataUpdatedAt} />
+            <>
+              <h1 className={styles.title}>{name}</h1>
+              <PanelError error={stock.error} onRetry={() => void stock.refetch()} dataUpdatedAt={stock.dataUpdatedAt} />
+            </>
           ) : (
-            <Skeleton width={240} height={40} />
+            <StockHeaderSkeleton symbol={name} />
           )}
         </div>
       )}

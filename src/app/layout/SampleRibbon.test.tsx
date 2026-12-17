@@ -15,6 +15,11 @@ describe('SampleRibbon', () => {
     expect(screen.getByText('SAMPLE DATA \u2014 not real prices')).toBeInTheDocument();
   });
 
+  it('is a named region, so the notice is inside a landmark', () => {
+    render(<SampleRibbon />);
+    expect(screen.getByRole('region', { name: 'Sample data notice' })).toHaveTextContent('SAMPLE DATA \u2014 not real prices');
+  });
+
   it('cannot be dismissed', () => {
     render(<SampleRibbon />);
     expect(screen.queryByRole('button')).toBeNull();

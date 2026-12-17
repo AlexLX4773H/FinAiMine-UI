@@ -12,7 +12,7 @@ import { ChartWorkspace, type TableView } from '../features/chart/ChartWorkspace
 import type { VisibleRange } from '../features/chart/engine';
 import { NIFTY_REFERENCE } from '../features/funds/copy';
 import { FundDetails, type NavHistory } from '../features/funds/FundDetails';
-import { FundHeader } from '../features/funds/FundHeader';
+import { FundHeader, FundHeaderSkeleton } from '../features/funds/FundHeader';
 import { navBars } from '../features/funds/navBars';
 import { useRecordRecent } from '../features/search/useRecordRecent';
 import { ChartTable } from '../features/stock/ChartTable';
@@ -102,11 +102,13 @@ export default function Fund() {
         <FundHeader fund={fund.data.fund} />
       ) : (
         <div className={styles.headerLoading}>
-          <h1 className={styles.title}>{code}</h1>
           {fund.isError ? (
-            <PanelError error={fund.error} onRetry={() => void fund.refetch()} dataUpdatedAt={fund.dataUpdatedAt} />
+            <>
+              <h1 className={styles.title}>{code}</h1>
+              <PanelError error={fund.error} onRetry={() => void fund.refetch()} dataUpdatedAt={fund.dataUpdatedAt} />
+            </>
           ) : (
-            <Skeleton width={240} height={40} />
+            <FundHeaderSkeleton code={code} />
           )}
         </div>
       )}

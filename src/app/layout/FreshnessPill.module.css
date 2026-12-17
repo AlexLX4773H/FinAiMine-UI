@@ -47,6 +47,22 @@
   background: var(--silver);
 }
 
+/* The answer's width, held while checking: the sizer is invisible and sets the width, the words sit over it. */
+.hold {
+  display: inline-grid;
+}
+
+.sizer,
+.holding {
+  grid-area: 1 / 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sizer {
+  visibility: hidden;
+}
+
 /* Mobile: the pill is a button, and its explanation opens in a popover. */
 button.pill {
   height: 40px;

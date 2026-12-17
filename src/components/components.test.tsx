@@ -1254,13 +1254,13 @@ describe('DataTable edge cues and sticky column', () => {
     render(
       <DataTable
         label="t"
-        columns={[{ id: 'spark', header: '30 sessions', sortLabel: '30-session change', cell: () => '', sortValue: () => 1 }]}
+        columns={[{ id: 'spark', header: '30 sessions', sortLabel: '30 sessions change', cell: () => '', sortValue: () => 1 }]}
         rows={ROWS}
         getKey={(r) => r.symbol}
         onSortChange={() => undefined}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Sort by 30-session change' })).toHaveTextContent('30 sessions');
+    expect(screen.getByRole('button', { name: 'Sort by 30 sessions change' })).toHaveTextContent('30 sessions');
   });
 
   it('gives each sort button a target of at least 24px', () => {

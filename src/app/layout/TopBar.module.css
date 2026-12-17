@@ -103,3 +103,11 @@
     gap: var(--space-2);
   }
 }
+
+/* At 320px (WCAG reflow width) the wordmark, search, freshness pill and user menu need 341px at the usual padding: tighten it so the page never scrolls sideways. */
+@media (max-width: 359px) {
+  .topbar {
+    gap: var(--space-1);
+    padding: 0 var(--space-2) 0 var(--space-4);
+  }
+}

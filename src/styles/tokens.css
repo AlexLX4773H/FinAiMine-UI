@@ -17,11 +17,15 @@
   --up: #6fbf73;
   --down: #e0605e;
 
+  /* A diagonal hatch, laid over a fill that stands for "down" so it differs from "up" in texture as well as hue (WCAG 1.4.1).
+     Light lines, so a near-black number on the fill only gains contrast. */
+  --hatch: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--platinum) 28%, transparent) 3px 5px);
+
   /* User series palette, assigned in order and cycled. Never gold, silver, up or down. */
-  --series-1: #6e9bd1;
+  --series-1: #689bd8;
   --series-2: #c97b4e;
   --series-3: #b27cc8;
-  --series-4: #8fc1cf;
+  --series-4: #3fb290;
 
   /* Type: system stack only. Mono is for the formula editor only. */
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;

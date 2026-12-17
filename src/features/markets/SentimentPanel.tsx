@@ -110,7 +110,7 @@ function SentimentBody({ sentiment }: { sentiment: OverviewSentiment }) {
 
 function SentimentSkeleton() {
   return (
-    <div className={styles.body} aria-hidden="true">
+    <div className={`${styles.body} ${styles.reserve}`} aria-hidden="true">
       <Skeleton width="75%" height={24} />
       <Skeleton height={28} />
       <Skeleton height={56} />

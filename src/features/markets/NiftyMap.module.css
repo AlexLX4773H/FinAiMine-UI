@@ -50,6 +50,16 @@
   box-shadow: inset 0 0 0 1px var(--border-control);
 }
 
+/* A tile with no label has only its colour to say which way it moved, so a falling one is hatched (up and down are close for deuteranopia). */
+.tile[data-pole='down'][data-label='none']::after,
+.swatch[data-pole='down']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--hatch);
+  pointer-events: none;
+}
+
 .tile:hover {
   outline: 1px solid var(--platinum);
   outline-offset: -1px;
@@ -109,6 +119,8 @@
 }
 
 .swatch {
+  position: relative;
+  overflow: hidden;
   display: block;
   height: 12px;
   border-radius: var(--radius-input);
@@ -126,4 +138,22 @@
 
 .nowrap {
   white-space: nowrap;
+}
+
+/* The room the legend under the map takes once it is drawn (it wraps to more lines on narrow screens). */
+.legendReserve {
+  height: 32px;
+  margin-top: var(--space-3);
+}
+
+@media (max-width: 959px) {
+  .legendReserve {
+    height: 56px;
+  }
+}
+
+@media (max-width: 599px) {
+  .legendReserve {
+    height: 72px;
+  }
 }

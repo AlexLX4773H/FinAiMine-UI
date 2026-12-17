@@ -13,7 +13,7 @@ import {
   sanitizeCompare,
 } from './compare';
 
-const PALETTE = ['#6E9BD1', '#C97B4E', '#B27CC8', '#8FC1CF'];
+const PALETTE = ['#689BD8', '#C97B4E', '#B27CC8', '#3FB290'];
 const SILVER = '#C0C0C0';
 
 const pts = (...closes: (number | null)[]) =>
