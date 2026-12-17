@@ -143,15 +143,18 @@ Black text on gold buttons: 9.4:1.
 - Gold is never decoration. If something is gold, it is the security in focus, the current selection or the primary action.
 - Silver lines always mean the market or a reference.
 - Neutral (unchanged) figures use `--silver-dim` with no glyph.
+- **Up against down, measured:** `--up` `#6FBF73` and `--down` `#E0605E` are 27.1 apart for normal vision but only **7.5** (OKLab ×100, deuteranopia) apart, in the validator's 6 to 8 floor band, where the validator allows them only with a second cue. Tokens are unchanged (a legible red and green are what the people reading a market expect, and a re-step that reached 8 would push `--up` further out of the band). The second cue is in place everywhere colour carries up and down: signed figures and the ▲/▼ glyph, hollow and filled candles, and, in the stacked sentiment bars, the strip and the Markets map, a hatch on the down parts, so they differ in texture as well as hue.
 
-**Data series palette** (user-added indicators, compare lines, formulas). These are candidates; validate them with the `dataviz` skill's validator before shipping.
+**Data series palette** (user-added indicators, compare lines, formulas). Validated with the `dataviz` skill's `validate_palette.js` (dark mode, against each of `--bg`, `--surface` and `--surface-2`): all five checks pass.
 
-| Name | Value | Contrast on `--bg` |
+| Name | Value | Contrast on `--bg` / `--surface` / `--surface-2` |
 |---|---|---|
-| Steel | `#6E9BD1` | 6.8 |
-| Copper | `#C97B4E` | 6.0 |
-| Orchid | `#B27CC8` | 6.2 |
-| Ice | `#8FC1CF` | 10.0 |
+| Steel | `#689BD8` | 6.8 / 6.4 / 5.8 |
+| Copper | `#C97B4E` | 6.0 / 5.6 / 5.2 |
+| Orchid | `#B27CC8` | 6.2 / 5.8 / 5.3 |
+| Jade | `#3FB290` | 7.5 / 7.0 / 6.4 |
+
+**Changed at the Task 24 validation** (the candidates `#6E9BD1` Steel and `#8FC1CF` Ice failed): Steel was at chroma 0.094 (floor 0.10), so it is now `#689BD8` (OKLCH L 0.68, C 0.106, same hue). Ice was a pale cyan at L 0.781 (band 0.48 to 0.70) and chroma 0.056, and a version pulled into the band (`#43AFC1`) fell to a deutan separation of 3.7 from Orchid, so the fourth slot is now **Jade** `#3FB290` (L 0.69, C 0.115, hue 170): worst adjacent deutan separation 9.7 (target 8), tritan 9.1, normal-vision floor 17.5 (Orchid and Copper). The order, the "never gold, silver, up or down" rule and the cycling are unchanged.
 
 They are assigned in that order and cycle. Gold, silver, `--up` and `--down` are **reserved** and never handed to a user series.
 
