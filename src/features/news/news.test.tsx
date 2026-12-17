@@ -503,7 +503,9 @@ describe('only my watchlist', () => {
     serve(page([article({ id: 'a' })]));
     await mount('/news?mine=1');
     expect(source.news).not.toHaveBeenCalled();
-    expect(screen.getByText("Your watchlist is empty. Star \u2606 any stock or fund to keep it here.")).toBeInTheDocument();
+    const copy = screen.getByText('Your watchlist is empty. Star any stock or fund to keep it here.');
+    expect(copy.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(copy.textContent).not.toMatch(/[\u2606\u2605]/);
     expect(screen.getByRole('link', { name: 'Browse stocks' })).toHaveAttribute('href', '/stocks');
     expect(articles()).toHaveLength(0);
   });

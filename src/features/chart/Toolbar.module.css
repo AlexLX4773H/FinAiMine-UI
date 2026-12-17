@@ -12,6 +12,19 @@
   gap: var(--space-2) var(--space-3);
 }
 
+/* On a phone the bar is two rows that fill: the ranges and the overflow menu, then everything else (the order puts the menu up beside the ranges). */
+.toolbar[data-phone='true'] {
+  gap: var(--space-2);
+}
+
+.toolbar[data-phone='true'] > :first-child {
+  order: -2;
+}
+
+.toolbar[data-phone='true'] > .end {
+  order: -1;
+}
+
 .trigger {
   display: inline-flex;
   align-items: center;
@@ -38,22 +51,24 @@
 }
 
 /*
- * Under about 1110px the chart type, formula, compare and layout buttons keep their icons and lose their words (the
- * threshold is ICON_ONLY_BELOW in Toolbar.tsx). The words stay in the page, clipped, so the buttons keep their names.
+ * The words give way to the icons as the bar runs out of room (the thresholds are the numbers exported from Toolbar.tsx).
+ * Formula and Compare (data-core) keep theirs longest, down to 970px, because they are what makes the chart the user's own;
+ * the chart type and layout buttons lose theirs under 1110px. A fund's bar has fewer buttons and keeps them all down to 820px.
+ * The words stay in the page, clipped, so every button keeps its name.
  */
 @container chart-toolbar (max-width: 1110px) {
-  .trigger {
+  .bar:not([data-reduced]) .trigger:not([data-core]):not(.primary) {
     position: relative;
     min-width: 32px;
     justify-content: center;
     padding: 0 var(--space-2);
   }
 
-  .iconOnly {
+  .bar:not([data-reduced]) .trigger:not([data-core]) .iconOnly {
     display: inline;
   }
 
-  .label {
+  .bar:not([data-reduced]) .trigger:not([data-core]) .label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -63,7 +78,49 @@
     white-space: nowrap;
   }
 
-  .chevron {
+  .bar:not([data-reduced]) .trigger:not([data-core]) .chevron {
+    display: none;
+  }
+}
+
+@container chart-toolbar (max-width: 969px) {
+  .bar:not([data-reduced]) .trigger[data-core] {
+    position: relative;
+    min-width: 32px;
+    justify-content: center;
+    padding: 0 var(--space-2);
+  }
+
+  .bar:not([data-reduced]) .trigger[data-core] .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container chart-toolbar (max-width: 819px) {
+  .bar[data-reduced] .trigger:not(.primary) {
+    position: relative;
+    min-width: 32px;
+    justify-content: center;
+    padding: 0 var(--space-2);
+  }
+
+  .bar[data-reduced] .trigger .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .bar[data-reduced] .trigger .chevron {
     display: none;
   }
 }
@@ -72,6 +129,27 @@
 .trigger[aria-expanded='true'],
 .trigger[data-state='open'] {
   background: var(--surface-2);
+}
+
+/*
+ * The primary action: + Indicators. Gold is the primary action (the selected range and bar size carry a gold outline; this is a
+ * gold fill with dark text, 9.4:1, so the two do not read alike), and it keeps its fill when open.
+ */
+.primary,
+.primary:hover,
+.primary[aria-expanded='true'],
+.primary[data-state='open'] {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.primary:hover,
+.primary[aria-expanded='true'],
+.primary[data-state='open'] {
+  background: var(--gold-bright);
+  border-color: var(--gold-bright);
 }
 
 .end {

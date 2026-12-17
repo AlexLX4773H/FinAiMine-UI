@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
-import { Activity, Check, Search } from 'lucide-react';
+import { Check, Plus, Search } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import menu from '../../components/menu.module.css';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
@@ -164,8 +164,8 @@ export function IndicatorMenu({
 
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
-      <Popover.Trigger className={toolbar.trigger} aria-keyshortcuts="/">
-        <Activity size={14} strokeWidth={1.5} aria-hidden />
+      <Popover.Trigger className={`${toolbar.trigger} ${toolbar.primary}`} aria-keyshortcuts="/">
+        <Plus size={14} strokeWidth={2} aria-hidden />
         Indicators
       </Popover.Trigger>
       <Popover.Portal container={container}>

@@ -1037,7 +1037,8 @@ describe('createKlineEngine compare', () => {
     const calls = library.overrideIndicator.mock.calls.filter(([o]) => (o as { id: string }).id === 'finai_compare');
     return calls[calls.length - 1][0].extendData as { lines: Record<string, { color: string; dashed: boolean; closes: Record<number, number | null> } | null> };
   };
-  const axisNames = () => library.overrideYAxis.mock.calls.map(([a]) => (a as { name: string }).name);
+  // The calls that switch the axis (the one that gives the price axis its tick filter at start-up names none).
+  const axisNames = () => library.overrideYAxis.mock.calls.map(([a]) => (a as { name?: string }).name).filter((name) => name !== undefined);
   /** What `getIndicators` answers with: the compare indicator as the library holds it, with its latest `extendData`. */
   const holdCompare = () => {
     library.indicators = [{ id: 'finai_compare', paneId: 'candle_pane', figures: [], result: [], extendData: lastExtend() } as (typeof library.indicators)[number]];
@@ -1084,6 +1085,17 @@ describe('createKlineEngine compare', () => {
     expect(lastExtend().lines).toEqual({ nifty50: null, TCS: null });
   });
 
+  it('gives the price pane an axis that leaves out a tick the last-price chip would cover, before and after a compare', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    const first = library.overrideYAxis.mock.calls[0][0] as { paneId: string; createTicks: unknown };
+    expect(first).toMatchObject({ paneId: 'candle_pane' });
+    expect(typeof first.createTicks).toBe('function');
+    library.overrideYAxis.mockClear();
+    engine.setBars(stock(30));
+    engine.setCompare([{ ...NIFTY, points: index(30) }]);
+    expect(typeof (library.overrideYAxis.mock.calls[0][0] as { createTicks: unknown }).createTicks).toBe('function');
+  });
+
   it('makes the compare indicator once, empty, in the price pane above the close line', () => {
     library.createIndicator.mockClear();
     createKlineEngine(document.createElement('div'));
@@ -1096,6 +1108,7 @@ describe('createKlineEngine compare', () => {
     const engine = createKlineEngine(document.createElement('div'));
     engine.setBars(stock(30));
     library.overrideIndicator.mockClear();
+    library.overrideYAxis.mockClear();
     engine.setCompare([]);
     expect(library.overrideYAxis).not.toHaveBeenCalled();
     expect(library.overrideIndicator).not.toHaveBeenCalled();

@@ -4,6 +4,7 @@ import { useBand } from '../app/layout/bands';
 import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
+import { StarGlyph } from '../components/StarGlyph';
 import type { NewsItem } from '../data/contract';
 import { useNewsInfinite, useStocks } from '../data/queries';
 import { NewsFilters } from '../features/news/NewsFilters';
@@ -99,11 +100,17 @@ interface WatchGuidanceProps {
 
 /** "Only my watchlist" with no stock to ask about: the API would read an empty list as every stock, so nothing is asked. */
 function WatchGuidance({ funds, failed, onShowAll }: WatchGuidanceProps) {
-  const message = failed
-    ? "Your watchlist couldn't be read just now, so its news can't be shown."
-    : funds
-      ? 'Your watchlist holds only funds, and news is about stocks. Star \u2606 a stock to see its news here.'
-      : 'Your watchlist is empty. Star \u2606 any stock or fund to keep it here.';
+  const message = failed ? (
+    "Your watchlist couldn't be read just now, so its news can't be shown."
+  ) : funds ? (
+    <>
+      Your watchlist holds only funds, and news is about stocks. Star <StarGlyph /> a stock to see its news here.
+    </>
+  ) : (
+    <>
+      Your watchlist is empty. Star <StarGlyph /> any stock or fund to keep it here.
+    </>
+  );
   return (
     <div className={styles.panel}>
       <EmptyState

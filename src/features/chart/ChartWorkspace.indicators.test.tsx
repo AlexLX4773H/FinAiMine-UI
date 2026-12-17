@@ -68,6 +68,15 @@ const engine = () => fakes[0].engine;
 const calls = (fn: unknown) => (fn as { mock: { calls: unknown[][] } }).mock.calls;
 
 describe('the indicator menu', () => {
+  it('is the toolbar\'s primary action: a "+" and the gold fill, with the same accessible name', () => {
+    mount();
+    const trigger = screen.getByRole('button', { name: 'Indicators' });
+    expect(trigger.querySelector('svg')).not.toBeNull();
+    expect(trigger.className).toMatch(/primary/);
+    // The other tools are not primary.
+    expect(screen.getByRole('button', { name: 'Formula' }).className).not.toMatch(/primary/);
+  });
+
   it('lists the catalog in groups and adds the highlighted one on Enter', async () => {
     mount();
     await userEvent.click(screen.getByRole('button', { name: 'Indicators' }));

@@ -200,6 +200,32 @@ describe('Toolbar', () => {
       expect(props.onRedo).not.toHaveBeenCalled();
     });
 
+    it('on a phone, leaves the ranges and one overflow menu in the first row: chart type and fullscreen move into the menu', async () => {
+      barWidth(366);
+      const props = setup({ canUndo: true });
+      expect(screen.queryByRole('button', { name: /^Chart type/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Fullscreen' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+      expect(document.querySelector('[data-chart-toolbar]')).toHaveAttribute('data-phone', 'true');
+      await userEvent.click(screen.getByRole('button', { name: 'More' }));
+      expect(screen.getByRole('menuitemradio', { name: 'Candles' })).toBeChecked();
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Line' }));
+      expect(props.onType).toHaveBeenCalledWith('line');
+      await userEvent.click(screen.getByRole('button', { name: 'More' }));
+      await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Fullscreen' }));
+      expect(props.onFullscreen).toHaveBeenCalledOnce();
+      await userEvent.click(screen.getByRole('button', { name: 'More' }));
+      expect(screen.getByRole('menuitem', { name: /Undo/ })).toBeInTheDocument();
+    });
+
+    it('on a phone, a fund bar (no chart type) keeps the other items in the menu', async () => {
+      barWidth(366);
+      setup({ reduced: true });
+      await userEvent.click(screen.getByRole('button', { name: 'More' }));
+      expect(screen.queryByRole('menuitemradio', { name: 'Candles' })).not.toBeInTheDocument();
+      expect(screen.getByRole('menuitemcheckbox', { name: 'Fullscreen' })).toBeInTheDocument();
+    });
+
     it('keeps them on the bar when it is wide enough', () => {
       barWidth(900);
       setup();

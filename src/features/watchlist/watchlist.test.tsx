@@ -22,7 +22,7 @@ const source = vi.hoisted(() => ({ stocks: vi.fn(), funds: vi.fn(), overview: vi
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
 const DASH = '—';
-const EMPTY_COPY = 'Your watchlist is empty. Star ☆ any stock or fund to keep it here.';
+const EMPTY_COPY = 'Your watchlist is empty. Star any stock or fund to keep it here.';
 
 const stock = (id: string): WatchItem => ({ kind: 'stock', id });
 const fund = (id: string): WatchItem => ({ kind: 'fund', id });
@@ -440,7 +440,11 @@ describe('WatchlistPanel reordering', () => {
 describe('WatchlistPanel empty state', () => {
   it('empty state shows copy and three largest by market cap', async () => {
     await mount([]);
-    expect(screen.getByText(EMPTY_COPY)).toBeInTheDocument();
+    const copy = screen.getByText(EMPTY_COPY);
+    expect(copy).toBeInTheDocument();
+    // The star in the sentence is the icon the toggle draws, not a text character; the word "Star" says it to a screen reader.
+    expect(copy.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(copy.textContent).not.toMatch(/[\u2606\u2605]/);
     const suggestions = screen.getAllByRole('button', { name: /^Add .* to watchlist$/ }).filter((b) => b.getAttribute('aria-pressed') !== null);
     expect(suggestions.map((b) => b.getAttribute('aria-label'))).toEqual([
       'Add ULTRACEMCO to watchlist',

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
-import { VisuallyHidden } from '../../components/VisuallyHidden';
+import { SpikeMark } from '../../components/SpikeMark';
 import type { SentimentDay, StockBar, StockDetail, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
 import { fullDate, inr, inrBig, num, shares, signed } from '../../lib/format';
 import type { VisibleRange } from '../chart/engine';
@@ -18,7 +18,6 @@ const NOT_ADVICE = 'Not financial advice.';
 const NO_EDGE = "Doesn't beat a 'no change' guess. Treat as noise.";
 const NOT_YET = 'Not in the warehouse yet';
 const NO_SESSION = 'Not in the warehouse for this session';
-const SPIKE = '\u25C6';
 
 const SECTION_IDS = ['vs_nifty', 'session', 'technicals', 'model', 'fundamentals', 'sentiment'] as const;
 type SectionId = (typeof SECTION_IDS)[number];
@@ -78,8 +77,7 @@ function SessionRows({ q }: { q: StockQuote }) {
         <Figure value={q.delivery_pct} text={(v) => `${num(v, 1)}%`} />
         {q.delivery_pct !== null && q.delivery_spike && (
           <span className={styles.spike} title="Delivery spike">
-            <span aria-hidden="true">{SPIKE}</span>
-            <VisuallyHidden>delivery spike</VisuallyHidden>
+            <SpikeMark label="delivery spike" />
           </span>
         )}
       </Row>

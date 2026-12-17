@@ -9,6 +9,7 @@ import { PanelError } from '../../components/PanelError';
 import { Skeleton } from '../../components/Skeleton';
 import { Sparkline } from '../../components/Sparkline';
 import { Star } from '../../components/Star';
+import { StarGlyph } from '../../components/StarGlyph';
 import type { StockRow } from '../../data/contract';
 import { useFunds, useOverview, useStocks } from '../../data/queries';
 import { level } from '../../lib/format';
@@ -255,7 +256,7 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
 
   const emptyState = empty && (
     <>
-      <EmptyState>Your watchlist is empty. Star {'☆'} any stock or fund to keep it here.</EmptyState>
+      <EmptyState>Your watchlist is empty. Star <StarGlyph /> any stock or fund to keep it here.</EmptyState>
       <ul className={styles.suggestions}>
         {suggestions === null
           ? Array.from({ length: SUGGESTIONS }, (_, i) => (

@@ -774,6 +774,7 @@ export function ChartWorkspace({
               ref={formulaButtonRef}
               type="button"
               className={toolbarStyles.trigger}
+              data-core=""
               aria-expanded={formulaOpen}
               aria-controls={formulaOpen ? formulaId : undefined}
               onClick={() => (formulaOpen ? closeFormula() : setFormulaOpen(true))}

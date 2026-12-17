@@ -100,7 +100,7 @@ I offered three layouts: top tabs + market strip (my recommendation), a Data-wor
   - **Chart:** a drawing-tools column, then the chart filling the remaining height, with the price pane plus a delivery % pane and ◆ spike markers.
   - **Right dock:** open on *Details*, with the gold-vs-silver "vs Nifty 50" card at the top.
   - **Primary actions:** *+ Indicators* in the toolbar; the ☆ watchlist toggle beside the symbol.
-- **FORM:** the established world (Data workspace), extended for market data. `seed: none (pinned)`, from *"The theme should be similar - Black Gold and Silver."*
+- **FORM:** the established world (Data workspace), extended for market data. `seed: none (pinned)`, from *"The theme should be similar - Black Gold and Silver."* The first surface is pinned too, in the owner's words: *"stock detail with a TradingView-like chart supporting added indicators/formulas and annotations"*.
 - **FINISH:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
 ### Signature move: gold is the security, silver is the market

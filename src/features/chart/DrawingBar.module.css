@@ -150,3 +150,19 @@
   background: var(--gold-bright);
   border-color: var(--gold-bright);
 }
+
+/*
+ * On a window under 960px tall the column is tighter (28px buttons, still over the 24px target floor) so all of its tools fit
+ * without scrolling down to a 900px-tall fund page, where it would otherwise stop on half an icon. A shorter window still
+ * scrolls, with the fade at the edge to say so.
+ */
+@media (max-height: 959px) {
+  .bar {
+    gap: 2px;
+  }
+
+  .button {
+    width: 28px;
+    height: 28px;
+  }
+}

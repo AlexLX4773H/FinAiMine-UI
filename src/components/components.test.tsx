@@ -690,11 +690,11 @@ describe('EmptyState', () => {
           </button>
         }
       >
-        Star {'☆'} any stock or fund to keep it here.
+        Star any stock or fund to keep it here.
       </EmptyState>,
     );
     expect(screen.getByText('Your watchlist is empty.')).toBeInTheDocument();
-    expect(screen.getByText(/Star ☆ any stock or fund to keep it here\./)).toBeInTheDocument();
+    expect(screen.getByText(/Star any stock or fund to keep it here\./)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Browse stocks' }));
     expect(onClick).toHaveBeenCalled();
   });

@@ -26,10 +26,21 @@ const TYPES: ReadonlyArray<{ value: ChartType; label: string; Icon: LucideIcon }
 ];
 
 /**
- * Under this width of the toolbar (container query in Toolbar.module.css, the same number) the type, formula, compare
- * and layout buttons show only their icons. The room the labelled buttons need is about 1110px.
+ * The widths of the toolbar at which its buttons give up their words and keep their icons (container queries in
+ * Toolbar.module.css, the same numbers, written there as one less). All four labelled buttons need about 1110px; the
+ * formula and compare buttons (the ones that make the chart the user's own) need about 970px; a fund's bar has fewer buttons
+ * and needs about 820px. The one-row floor at 1200px wins over the words.
  */
 export const ICON_ONLY_BELOW = 1110;
+export const CORE_ICON_ONLY_BELOW = 970;
+export const REDUCED_ICON_ONLY_BELOW = 820;
+
+/**
+ * Under this width (a phone) the bar is two rows that fill, not three with a button stranded on the last: the ranges and the
+ * overflow menu share the first, the rest the second. For that the chart type and fullscreen move into the overflow menu too
+ * (a phone browser rarely has fullscreen for a page anyway).
+ */
+export const PHONE_BELOW = 440;
 
 /** Under this width undo and redo move into the overflow menu too (the 1200 to 1279 band); fullscreen stays on the bar. */
 export const NARROW_BELOW = 800;
@@ -141,12 +152,16 @@ export function Toolbar({
   // How wide the bar has to work in. A container that has no width yet (before layout) counts as wide.
   const barRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
+  const [phone, setPhone] = useState(false);
   useLayoutEffect(() => {
     const el = barRef.current;
     if (!el) return undefined;
     const measure = () => {
       const width = el.clientWidth;
-      if (width > 0) setNarrow(width < NARROW_BELOW);
+      if (width > 0) {
+        setNarrow(width < NARROW_BELOW);
+        setPhone(width < PHONE_BELOW);
+      }
     };
     measure();
     const watcher = new ResizeObserver(measure);
@@ -155,11 +170,11 @@ export function Toolbar({
   }, []);
 
   return (
-    <div className={styles.bar} ref={barRef}>
-    <div className={styles.toolbar} data-chart-toolbar>
+    <div className={styles.bar} ref={barRef} data-reduced={reduced ? 'true' : undefined}>
+    <div className={styles.toolbar} data-chart-toolbar data-phone={phone ? 'true' : undefined}>
       <Segmented label="Range" value={range} onValueChange={onRange} options={rangeOptions} tipContainer={portalContainer} />
       {!reduced && <Segmented label="Interval" value={interval} onValueChange={onInterval} options={INTERVALS} />}
-      {!reduced && (
+      {!reduced && !phone && (
       <DropdownMenu.Root>
         <Tip label="Chart type" side="bottom" container={portalContainer}>
           <DropdownMenu.Trigger className={styles.trigger} aria-label={`Chart type: ${typeLabel}`}>
@@ -211,17 +226,19 @@ export function Toolbar({
             </IconButton>
           </>
         )}
-        <IconButton
-          label="Fullscreen"
-          tip={canFullscreen ? (fullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen') : "This browser can't show the chart fullscreen"}
-          pressed={fullscreen}
-          unavailable={!canFullscreen}
-          onClick={onFullscreen}
-          container={portalContainer}
-        >
-          {fullscreen ? <Minimize2 size={16} strokeWidth={1.5} aria-hidden /> : <Maximize2 size={16} strokeWidth={1.5} aria-hidden />}
-        </IconButton>
-        {(drawingToolsHidden || onTableView || narrow) && (
+        {!phone && (
+          <IconButton
+            label="Fullscreen"
+            tip={canFullscreen ? (fullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen') : "This browser can't show the chart fullscreen"}
+            pressed={fullscreen}
+            unavailable={!canFullscreen}
+            onClick={onFullscreen}
+            container={portalContainer}
+          >
+            {fullscreen ? <Minimize2 size={16} strokeWidth={1.5} aria-hidden /> : <Maximize2 size={16} strokeWidth={1.5} aria-hidden />}
+          </IconButton>
+        )}
+        {(drawingToolsHidden || onTableView || narrow || phone) && (
           <DropdownMenu.Root>
             <Tip label="More" side="bottom" container={portalContainer}>
               <DropdownMenu.Trigger className={styles.icon} aria-label="More">
@@ -230,6 +247,38 @@ export function Toolbar({
             </Tip>
             <DropdownMenu.Portal container={portalContainer}>
               <DropdownMenu.Content className={menu.menu} align="end" sideOffset={4} collisionPadding={8}>
+                {phone && !reduced && (
+                  <>
+                    <DropdownMenu.Label className={menu.label}>Chart type</DropdownMenu.Label>
+                    <DropdownMenu.RadioGroup value={type} onValueChange={(next) => onType(next as ChartType)}>
+                      {TYPES.map((t) => (
+                        <DropdownMenu.RadioItem key={t.value} className={`${menu.item} ${menu.spread}`} value={t.value}>
+                          {t.label}
+                          <DropdownMenu.ItemIndicator className={menu.check}>
+                            <Check size={14} strokeWidth={1.5} aria-hidden />
+                          </DropdownMenu.ItemIndicator>
+                        </DropdownMenu.RadioItem>
+                      ))}
+                    </DropdownMenu.RadioGroup>
+                    <DropdownMenu.Separator className={menu.separator} />
+                  </>
+                )}
+                {phone && (
+                  <>
+                    <DropdownMenu.CheckboxItem
+                      className={`${menu.item} ${menu.spread}`}
+                      checked={fullscreen}
+                      disabled={!canFullscreen}
+                      onCheckedChange={onFullscreen}
+                    >
+                      Fullscreen
+                      <DropdownMenu.ItemIndicator className={menu.check}>
+                        <Check size={14} strokeWidth={1.5} aria-hidden />
+                      </DropdownMenu.ItemIndicator>
+                    </DropdownMenu.CheckboxItem>
+                    <DropdownMenu.Separator className={menu.separator} />
+                  </>
+                )}
                 {narrow && (
                   <>
                     <DropdownMenu.Item

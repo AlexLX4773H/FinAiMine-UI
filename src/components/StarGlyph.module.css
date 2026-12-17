@@ -1,0 +1,6 @@
+.glyph {
+  display: inline-block;
+  /* Sits on the text's baseline, the way a letter would. */
+  vertical-align: -2px;
+  margin-inline: 2px;
+}

@@ -6,10 +6,10 @@
 
 .counts {
   margin: 0;
+  /* Plain data under the panel's heading, not a second heading: body size and weight. */
   color: var(--platinum);
-  font-size: var(--t-md);
-  line-height: var(--t-md-lh);
-  font-weight: 600;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
   font-variant-numeric: tabular-nums;
 }
 

@@ -17,6 +17,7 @@ import type {
 } from './engine';
 import { FORMULA_PREVIEW_ID, formulaKind, isFormulaKind, lineColors, specFor } from './indicators/catalog';
 import { registerFinAiMineIndicators, type FinaiFields, type FinaiStyle } from './indicators/finaimine';
+import { ticksClearOfLastPrice } from './kline.axisTicks';
 import { createCompare, registerCompare } from './kline.compare';
 import { toIso, toTimestamp } from './kline.dates';
 import { createDrawings } from './kline.drawings';
@@ -307,6 +308,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   );
   chart.overrideIndicator({ name: CLOSE_INDICATOR, id: CLOSE_ID, styles: { lines: [{ color: colors.gold, size: 2 }] } });
   // After the close line, so a compared line is drawn over it.
+  // The price axis leaves out a tick label the last-price chip would cover.
+  chart.overrideYAxis({ paneId: 'candle_pane', createTicks: ticksClearOfLastPrice(chart) });
   const compare = createCompare(chart);
 
   const emitCrosshair = (index: number | null) => {

@@ -19,6 +19,7 @@ import {
 import { pct } from '../../lib/format';
 import type { CompareReadout, CompareSeries } from './engine';
 import { alignToBars, firstVisibleIndex, pctChange, referenceIndex } from './compare';
+import { ticksClearOfLastPrice } from './kline.axisTicks';
 import { toIso } from './kline.dates';
 
 export const COMPARE_INDICATOR = 'FINAI_COMPARE';
@@ -239,7 +240,7 @@ export function createCompare(chart: Chart): Compare {
     });
     version += 1;
     chart.overrideIndicator({ name: COMPARE_INDICATOR, id: COMPARE_ID, extendData: { version, lines } satisfies CompareExtend });
-    chart.overrideYAxis({ name: series.length > 0 ? COMPARE_AXIS : 'normal', paneId: PRICE_PANE });
+    chart.overrideYAxis({ name: series.length > 0 ? COMPARE_AXIS : 'normal', paneId: PRICE_PANE, createTicks: ticksClearOfLastPrice(chart) });
   };
 
   return {

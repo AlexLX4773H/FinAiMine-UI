@@ -27,10 +27,10 @@
 
 .total {
   margin: 0;
+  /* Plain data under the panel's heading (which is "This selection"), not a headline of its own: body size and weight. */
   color: var(--platinum);
-  font-size: var(--t-xl);
-  line-height: var(--t-xl-lh);
-  font-weight: 600;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
   font-variant-numeric: tabular-nums;
 }
 
