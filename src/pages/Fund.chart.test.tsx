@@ -39,6 +39,8 @@ vi.mock('../features/chart/kline', () => ({
 const MINUS = '\u2212';
 const NIFTY_COPY = "Nifty 50 for reference, not this fund's benchmark";
 const silver = chartColors().silver;
+// The name is drawn with a no-break space before each " - " (so a wrapped line never starts with the hyphen): the same words.
+const plain = (expected: string) => (name: string) => name.replace(/\u00a0/g, ' ') === expected;
 const fake = (): Fake => fakes.list[fakes.list.length - 1] as Fake;
 
 // 140 weekdays of a NAV that rises from 50.0000 a tenth a day: the latest is 63.9000.
@@ -184,7 +186,7 @@ describe('the fund chart toolbar', () => {
 describe('NAV to 4 decimals', () => {
   it('shows it in the header, with the date of that NAV and the day change', async () => {
     await mount();
-    expect(screen.getByRole('heading', { level: 1, name: 'Axis Bluechip Fund - Direct Plan - Growth' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: plain('Axis Bluechip Fund - Direct Plan - Growth') })).toBeInTheDocument();
     expect(screen.getByText('₹86.4312')).toBeInTheDocument();
     expect(screen.getByText('Code 900101')).toBeInTheDocument();
     expect(screen.getByText('NAV of Tue 8 Dec')).toBeInTheDocument();
@@ -379,7 +381,7 @@ describe('a long scheme name', () => {
   it('stays one heading cut to one line, with the whole name as its text and its title', async () => {
     serve(POINTS, { name: LONG_NAME, code: '900108' });
     await mount('/funds/900108');
-    const heading = screen.getByRole('heading', { level: 1, name: LONG_NAME });
+    const heading = screen.getByRole('heading', { level: 1, name: plain(LONG_NAME) });
     expect(heading).toHaveAttribute('title', LONG_NAME);
     expect(LONG_NAME).toHaveLength(70);
     // The chart's own legend carries it too, cut the same way.

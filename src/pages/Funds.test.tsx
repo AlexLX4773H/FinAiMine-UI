@@ -91,8 +91,8 @@ describe('the funds table', () => {
 
   it('sorts by any column, with a fund that has no figure last in both directions', async () => {
     await mount();
-    const names = () => screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1].textContent);
-    // Default: by scheme name.
+    const names = () => screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1].textContent?.replace(/\u00a0/g, ' '));
+    // Default: by scheme name (drawn with a no-break space before " - ", the same words).
     expect(names()).toEqual([LONG_NAME, 'Axis Bluechip Fund', 'ICICI Prudential Nifty 50 Index Fund', 'Motilal Oswal Midcap Fund']);
     await userEvent.click(screen.getByRole('button', { name: 'Sort by 3Y a.y.' }));
     // Largest first, and the fund with no 3-year figure after all of them (not sorted as 0).
