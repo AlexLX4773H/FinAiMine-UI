@@ -352,12 +352,26 @@ describe('what Enter means while results are on the way', () => {
   it('does nothing on Enter while the search is still waiting out the pause', async () => {
     const { user } = await mount();
     await openWithKeys(user);
-    await user.keyboard('fu{Enter}');
-    expect(pathname()).toBe('/');
-    expect(palette()).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Funds' })).not.toBeInTheDocument();
-    await screen.findAllByRole('option', { name: /Fund/ });
-    expect(pathname()).toBe('/');
+    // The pause is a timer, so it is held still: Enter comes while it is running, however slow this machine is.
+    // (Events are fired directly: user-event waits on a real timer, which a held clock never gives it.)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.change(searchBox(), { target: { value: 'fu' } });
+      fireEvent.keyDown(searchBox(), { key: 'Enter', code: 'Enter' });
+      expect(pathname()).toBe('/');
+      expect(palette()).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Funds' })).not.toBeInTheDocument();
+      // The pause ends and the answer comes, on the same held clock.
+      for (let step = 0; step < 20 && screen.queryAllByRole('option', { name: /Fund/ }).length === 0; step++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+      }
+      expect(screen.getAllByRole('option', { name: /Fund/ }).length).toBeGreaterThan(0);
+      expect(pathname()).toBe('/');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never shows a slow answer for words that have since changed', async () => {
