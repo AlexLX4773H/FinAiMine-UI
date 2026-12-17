@@ -13,73 +13,8 @@
   list-style: none;
 }
 
-.item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.item:first-child {
+.list > :first-child {
   padding-top: 0;
-}
-
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-3);
-  margin: 0;
-  color: var(--silver-dim);
-  font-size: var(--t-xs);
-  line-height: var(--t-xs-lh);
-  font-variant-numeric: tabular-nums;
-}
-
-.label {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-1);
-  color: var(--silver);
-  font-weight: 500;
-}
-
-.label[data-label='bullish'] {
-  color: var(--up);
-}
-
-.label[data-label='bearish'] {
-  color: var(--down);
-}
-
-.headline {
-  margin: 0;
-  color: var(--platinum);
-  font-size: var(--t-base);
-  line-height: var(--t-base-lh);
-  font-weight: 500;
-  text-wrap: pretty;
-  overflow-wrap: anywhere;
-}
-
-.link {
-  color: inherit;
-  text-decoration: none;
-  border-radius: var(--radius-input);
-}
-
-.link:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.snippet {
-  margin: 0;
-  color: var(--silver);
-  font-size: var(--t-sm);
-  line-height: var(--t-sm-lh);
-  overflow-wrap: anywhere;
 }
 
 .all {

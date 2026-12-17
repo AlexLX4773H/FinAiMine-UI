@@ -14,6 +14,10 @@ import {
   shares,
   shortDate,
   fullDate,
+  istDay,
+  istToday,
+  longDate,
+  newsClock,
   signed,
   weekdayDate,
 } from './format';
@@ -378,5 +382,49 @@ describe('istClock', () => {
   it('gives an em dash for missing input', () => {
     for (const v of MISSING) expect(istClock(v)).toBe('\u2014');
     expect(istClock(0)).toBe('\u2014');
+  });
+});
+
+describe('istDay', () => {
+  it('names the IST calendar day of an instant, whatever offset it is written in', () => {
+    expect(istDay('2026-12-09T23:59:59+05:30')).toBe('2026-12-09');
+    expect(istDay('2026-12-10T00:00:01+05:30')).toBe('2026-12-10');
+    expect(istDay('2026-12-09T18:29:59Z')).toBe('2026-12-09');
+    expect(istDay('2026-12-09T18:30:00Z')).toBe('2026-12-10');
+    expect(istDay('2026-12-09T20:00:00-05:00')).toBe('2026-12-10');
+  });
+  it('is null for anything that is not a strict instant', () => {
+    expect(istDay('2026-12-09T18:42:00')).toBeNull();
+    expect(istDay('2026-12-09')).toBeNull();
+    expect(istDay(null)).toBeNull();
+    expect(istDay('soon')).toBeNull();
+  });
+});
+
+describe('istToday', () => {
+  it('is the IST date of the moment given, not the machine\'s', () => {
+    expect(istToday(new Date('2026-12-09T18:29:59Z'))).toBe('2026-12-09');
+    expect(istToday(new Date('2026-12-09T18:30:00Z'))).toBe('2026-12-10');
+  });
+});
+
+describe('longDate', () => {
+  it('spells the weekday and month out', () => {
+    expect(longDate('2026-12-09')).toBe('Wednesday 9 December');
+    expect(longDate('2026-12-10')).toBe('Thursday 10 December');
+  });
+  it('is a dash for a date that does not exist', () => {
+    expect(longDate('2026-02-30')).toBe('\u2014');
+    expect(longDate(null)).toBe('\u2014');
+  });
+});
+
+describe('newsClock', () => {
+  it('is the IST clock time alone', () => {
+    expect(newsClock('2026-12-09T13:12:00Z')).toBe('18:42');
+    expect(newsClock('2026-12-09T18:35:00Z')).toBe('00:05');
+  });
+  it('is a dash without an offset', () => {
+    expect(newsClock('2026-12-09T18:42:00')).toBe('\u2014');
   });
 });

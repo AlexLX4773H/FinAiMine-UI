@@ -43,8 +43,10 @@ export const useFund = (code: string) =>
 export const useFundNav = (code: string) =>
   useQuery({ queryKey: ['fund', code, 'nav'], queryFn: () => dataSource.fundNav(code) });
 
-export const useNewsInfinite = (q: NewsQuery) =>
+/** `enabled: false` holds the read back, for a page that cannot yet say what to ask for. */
+export const useNewsInfinite = (q: NewsQuery, options: { enabled?: boolean } = {}) =>
   useInfiniteQuery({
+    enabled: options.enabled ?? true,
     queryKey: ['news', q],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => dataSource.news({ ...q, cursor: pageParam }),

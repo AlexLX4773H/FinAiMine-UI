@@ -7,6 +7,8 @@ const MINUS = '\u2212';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const;
+const LONG_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
 const LAKH = 1e5;
 const CRORE = 1e7;
@@ -230,6 +232,35 @@ export function newsTime(input: string | null | undefined): string {
   const c = toIstCivil(input);
   if (!c) return MISSING;
   return `${c.day} ${MONTHS[c.month - 1]}, ${two(c.hour)}:${two(c.minute)} IST`;
+}
+
+/** Always IST, 24-hour `HH:MM`. Needs a strict ISO timestamp with "Z" or an explicit offset. */
+export function newsClock(input: string | null | undefined): string {
+  const c = toIstCivil(input);
+  if (!c) return MISSING;
+  return `${two(c.hour)}:${two(c.minute)}`;
+}
+
+function dayKey(c: Civil): string {
+  return `${String(c.year).padStart(4, '0')}-${two(c.month)}-${two(c.day)}`;
+}
+
+/** The IST calendar day (`YYYY-MM-DD`) a strict ISO timestamp falls on, or null when it is not one. The machine's own zone plays no part. */
+export function istDay(input: string | null | undefined): string | null {
+  const c = toIstCivil(input);
+  return c ? dayKey(c) : null;
+}
+
+/** The IST calendar day (`YYYY-MM-DD`) of a moment, today's unless one is given. */
+export function istToday(now: Date = new Date()): string {
+  return dayKey(civilInIst(now));
+}
+
+/** `Wednesday 9 December`: a calendar date spelt out, for the heading over a day of news. */
+export function longDate(input: string | null | undefined): string {
+  const c = toCalendarDate(input);
+  if (!c) return MISSING;
+  return `${LONG_WEEKDAYS[new Date(Date.UTC(c.year, c.month - 1, c.day)).getUTCDay()]} ${c.day} ${LONG_MONTHS[c.month - 1]}`;
 }
 
 /** Always IST, 24-hour `HH:MM`, from an epoch in milliseconds. Zero is "never", as react-query's `dataUpdatedAt` uses it. */

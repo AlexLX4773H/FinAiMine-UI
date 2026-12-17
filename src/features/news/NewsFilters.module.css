@@ -1,0 +1,198 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* One bordered box: the label, the stocks chosen, and the way to add one. It wraps rather than overflows. */
+.stocks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 3px var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+}
+
+.fieldLabel {
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  white-space: nowrap;
+}
+
+.hint {
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.symbol {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 24px;
+  padding-left: var(--space-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+}
+
+.symbolText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-input);
+  color: var(--silver-dim);
+  cursor: pointer;
+  transition: color var(--dur) var(--ease);
+}
+
+.remove:hover {
+  color: var(--platinum);
+}
+
+.plus,
+.addGo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-2);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-input);
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+
+.plus:hover,
+.addGo:hover {
+  color: var(--platinum);
+  background: var(--surface-2);
+}
+
+.add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.input {
+  width: 112px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  text-transform: uppercase;
+}
+
+.input::placeholder {
+  color: var(--silver-dim);
+  text-transform: none;
+}
+
+.problem {
+  flex-basis: 100%;
+  order: 1;
+  margin: 0;
+  color: var(--down);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+/* A select drawn in the app's own terms; the chevron is ours and ignores the pointer. */
+.field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+}
+
+.field:hover {
+  background: var(--surface-2);
+}
+
+.select {
+  height: 100%;
+  max-width: 112px;
+  padding: 0 var(--space-5) 0 0;
+  background: transparent;
+  border: 0;
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  appearance: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.select option {
+  background: var(--surface);
+  color: var(--platinum);
+}
+
+.chevron {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  transform: translateY(-50%);
+  color: var(--silver-dim);
+  pointer-events: none;
+}
+
+/* A phone: the stock box takes the whole row, and the selects share the next one. */
+@media (max-width: 959px) {
+  .stocks {
+    flex-basis: 100%;
+  }
+
+  .field {
+    flex: 1 1 calc(50% - var(--space-2));
+    min-width: 0;
+  }
+
+  .select {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+  }
+}

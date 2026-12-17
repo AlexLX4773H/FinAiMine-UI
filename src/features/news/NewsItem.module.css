@@ -1,0 +1,135 @@
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Focus is moved here after "Load more"; the ring is the app's, drawn inside the row's own padding. */
+.item:focus-visible {
+  outline-offset: -2px;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.source {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The sentiment sits at the far end of the line where there is room, as the design draws it. */
+.label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  margin-left: auto;
+  color: var(--silver);
+  font-weight: 500;
+}
+
+.label[data-label='bullish'] {
+  color: var(--up);
+}
+
+.label[data-label='bearish'] {
+  color: var(--down);
+}
+
+.headline {
+  margin: 0;
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-input);
+}
+
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.out {
+  display: inline;
+  margin-left: var(--space-1);
+  vertical-align: -2px;
+  color: var(--silver-dim);
+}
+
+.snippet {
+  margin: 0;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: background-color var(--dur) var(--ease);
+}
+
+.chip:hover {
+  background: var(--surface-2);
+}
+
+.score {
+  margin: 0 0 0 auto;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.scoreLabel {
+  color: var(--silver-dim);
+}

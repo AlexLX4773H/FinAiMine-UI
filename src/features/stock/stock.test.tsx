@@ -413,7 +413,7 @@ describe('the News tab', () => {
     expect(source.news).toHaveBeenCalledWith(expect.objectContaining({ symbols: ['RELIANCE'], limit: 20 }));
     expect(screen.getByText(/9 Dec, 14:05 IST/)).toBeInTheDocument();
     expect(screen.getByText(/9 Dec, 14:00 IST/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Reliance results' })).toHaveAttribute('href', 'https://example.com/a');
+    expect(screen.getByRole('link', { name: 'Reliance results (opens in a new tab)' })).toHaveAttribute('href', 'https://example.com/a');
     expect(screen.getByRole('link', { name: /All news for RELIANCE/ })).toHaveAttribute('href', '/news?symbols=RELIANCE');
     // A label is a word, never only a colour.
     expect(screen.getByText('Bullish')).toBeInTheDocument();
