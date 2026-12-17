@@ -18,6 +18,8 @@ interface PrefsProviderProps {
   apiUrl?: string;
   fetchFn?: typeof fetch;
   storage?: Storage;
+  /** A read or save was refused because the session is gone. The app shows sign-in. */
+  onAuthError?: () => void;
 }
 
 /**
@@ -31,7 +33,7 @@ interface PrefsProviderProps {
  * Switching user: each user gets a new controller and the old one is disposed. Changes it had not yet sent are
  * dropped, and nothing in flight is applied, so one user's edits are never written into another's state.
  */
-export function PrefsProvider({ children, mode = env.prefs, apiUrl = env.apiUrl, fetchFn, storage }: PrefsProviderProps) {
+export function PrefsProvider({ children, mode = env.prefs, apiUrl = env.apiUrl, fetchFn, storage, onAuthError }: PrefsProviderProps) {
   const username = useMe().data?.username;
   // Usernames whose local state has been through the migration. A late answer for a previous user can't mark this one.
   const [migrated, setMigrated] = useState<Record<string, true>>({});
@@ -60,10 +62,12 @@ export function PrefsProvider({ children, mode = env.prefs, apiUrl = env.apiUrl,
 
   // The controller is made in the effect, not memoised: a StrictMode cleanup disposes it for good, and the re-run
   // makes a fresh one. It is only handed out while it belongs to the current store.
+  const authError = useRef(onAuthError);
+  authError.current = onAuthError;
   const [made, setMade] = useState<{ store: PrefsStore; controller: PrefsController } | null>(null);
   useEffect(() => {
     if (!store) return;
-    const controller = createPrefsController(store);
+    const controller = createPrefsController(store, undefined, { onAuthError: () => authError.current?.() });
     setMade({ store, controller });
     const flush = () => void controller.flushAll();
     const onVisibility = () => {

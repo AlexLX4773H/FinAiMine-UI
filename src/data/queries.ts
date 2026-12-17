@@ -1,6 +1,7 @@
-import { QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { QueryCache, QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { NewsQuery } from './contract';
 import { AuthError, NotFoundError } from './errors';
+import { reportSessionExpired } from './session';
 import { dataSource } from './source';
 
 const STALE_TIME_MS = 5 * 60 * 1000;
@@ -16,8 +17,20 @@ export const queryDefaults = {
   queries: { staleTime: STALE_TIME_MS, retry: shouldRetry },
 };
 
+/**
+ * Any query refused with 401 means the session has ended, wherever it was asked. (The user's own query is the gate's to
+ * read, and the app has no mutations.)
+ */
 export function createQueryClient(): QueryClient {
-  return new QueryClient({ defaultOptions: queryDefaults });
+  const client: QueryClient = new QueryClient({
+    defaultOptions: queryDefaults,
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        if (error instanceof AuthError && query.queryKey[0] !== 'me') reportSessionExpired(client);
+      },
+    }),
+  });
+  return client;
 }
 
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => dataSource.me() });

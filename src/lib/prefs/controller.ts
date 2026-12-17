@@ -1,4 +1,4 @@
-import { ConflictError } from '../../data/errors';
+import { AuthError, ConflictError } from '../../data/errors';
 import { defaultFor, isDrawingsKey, type StateKey, type StateValue } from './schema';
 import type { PrefsStore } from './store';
 
@@ -70,13 +70,18 @@ export interface PrefsController {
   dispose(): void;
 }
 
+export interface PrefsControllerOptions {
+  /** A read or save was refused with 401: the session is gone. Called for each refusal. */
+  onAuthError?: () => void;
+}
+
 const apply = (value: unknown, fn: AnyUpdater) => fn(value);
 
 /**
  * One shared copy of each saved key, so every `usePref` on the same key sees the same value. Updates apply at once,
  * and a burst of them becomes one put. Nothing here throws: a failed save sets status "error" and keeps the value.
  */
-export function createPrefsController(store: PrefsStore, debounceMs?: number): PrefsController {
+export function createPrefsController(store: PrefsStore, debounceMs?: number, options: PrefsControllerOptions = {}): PrefsController {
   const entries = new Map<StateKey, Entry>();
   let disposed = false;
 
@@ -158,10 +163,11 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number): P
         entry.current = entry.pending.reduce(apply, entry.base);
         emit(entry, entry.pending.length > 0 ? 'saving' : 'ready');
       }
-    } catch {
+    } catch (error) {
       // Defaults stay. The next update puts at version 0 and a 409 brings in whatever the store holds,
       // and the next subscribe reads again.
       if (!disposed) {
+        if (error instanceof AuthError) options.onAuthError?.();
         entry.readFailed = true;
         emit(entry, 'error');
       }
@@ -187,6 +193,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number): P
       } catch (error) {
         if (disposed) return;
         if (!(error instanceof ConflictError)) {
+          if (error instanceof AuthError) options.onAuthError?.();
           emit(entry, 'error'); // the value stays; the next update retries with everything pending
           return;
         }
