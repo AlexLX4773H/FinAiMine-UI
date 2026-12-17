@@ -32,7 +32,7 @@ const formulaConfig = (name: string, expr: string): IndicatorConfig => ({
   id: 'formula',
   kind: `formula:${name}`,
   params: [],
-  color: '#6E9BD1',
+  color: '#336699',
   width: 1,
   visible: true,
   pane: 'own',

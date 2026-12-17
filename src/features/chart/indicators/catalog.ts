@@ -460,7 +460,7 @@ export function indicatorTitle(label: string, params: readonly number[]): string
 }
 
 /** The palette's colours by name, in the order they are handed out (design 6.1). */
-export const SERIES_NAMES: readonly string[] = ['Steel', 'Copper', 'Orchid', 'Ice'];
+export const SERIES_NAMES: readonly string[] = ['Steel', 'Bronze', 'Orchid', 'Teal'];
 
 /**
  * The next free colour in the series palette. Colours are handed out in order; once every one is in use the palette

@@ -185,6 +185,7 @@ function Tile({ placed }: { placed: Placed }) {
           aria-label={name}
           data-step={colour.step}
           data-pole={colour.pole ?? undefined}
+          data-ink={colour.text}
           data-label={mode}
           data-large={large || undefined}
           style={{ background: colour.background, color: colour.color }}
@@ -207,7 +208,7 @@ function Legend() {
       <div className={styles.scale}>
         <span className={styles.swatches} aria-hidden="true">
           {LEGEND_SWATCHES.map((s, i) => (
-            <span key={i} className={styles.swatch} data-testid="swatch" data-pole={s.pole ?? undefined} style={{ background: s.background }} />
+            <span key={i} className={styles.swatch} data-testid="swatch" data-pole={s.pole ?? undefined} data-ink={s.text} style={{ background: s.background }} />
           ))}
         </span>
         <span className={styles.ends}>
@@ -216,7 +217,7 @@ function Legend() {
         </span>
       </div>
       <span className={styles.legendNote}>
-        {`Steps at ${STEP_FROM.slice(0, -1).map((v) => `${v}%`).join(', ')} and ${STEP_FROM[STEP_FROM.length - 1]}%. Grey: under ${STEP_FROM[0]}% either way, or no change figure.`}
+        {`Steps at ${STEP_FROM.slice(0, -1).map((v) => `${v}%`).join(', ')} and ${STEP_FROM[STEP_FROM.length - 1]}%. Grey: under ${STEP_FROM[0]}% either way, or no change figure. Hatched: down.`}
       </span>
     </div>
   );

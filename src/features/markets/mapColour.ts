@@ -38,18 +38,20 @@ export interface TileColour {
   step: number;
   /** Which way the tile moved; null for neutral. The colour alone does not say it to everyone, so the map adds a texture to a falling tile. */
   pole: Pole | null;
+  /** The ink the tile's label is set in; the texture on a falling tile is lighter or darker to keep that label legible. */
+  text: LabelInk;
   background: string;
   color: string;
 }
 
-export const NEUTRAL: TileColour = { step: 0, pole: null, background: 'var(--surface-2)', color: 'var(--platinum)' };
+export const NEUTRAL: TileColour = { step: 0, pole: null, text: 'platinum', background: 'var(--surface-2)', color: 'var(--platinum)' };
 
 const mixed = (pole: Pole, percent: number) => `color-mix(in srgb, var(--${pole}) ${percent}%, var(--surface-2))`;
 const ink = (text: LabelInk) => `var(--${text === 'bg' ? 'bg' : 'platinum'})`;
 
 function colourOf(pole: Pole, step: number): TileColour {
   const arm = ARMS[pole][step - 1];
-  return { step, pole, background: mixed(pole, arm.percent), color: ink(arm.text) };
+  return { step, pole, text: arm.text, background: mixed(pole, arm.percent), color: ink(arm.text) };
 }
 
 /** The colour of a tile for a 1-day change in %. A missing change is neutral, as is a move too small to colour. */
@@ -64,12 +66,11 @@ export function tileColour(change: number | null | undefined): TileColour {
 
 export interface Swatch extends TileColour {
   percent: number;
-  text: LabelInk;
 }
 
 /** The legend, from -3% or worse to +3% or better. Painted from the same numbers as the tiles. */
 export const LEGEND_SWATCHES: readonly Swatch[] = [
   ...[4, 3, 2, 1].map((step) => ({ ...colourOf('down', step), ...ARMS.down[step - 1] })),
-  { ...NEUTRAL, percent: 0, text: 'platinum' as const },
+  { ...NEUTRAL, percent: 0 },
   ...[1, 2, 3, 4].map((step) => ({ ...colourOf('up', step), ...ARMS.up[step - 1] })),
 ];

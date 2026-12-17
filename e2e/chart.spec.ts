@@ -1,16 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { watchErrors } from './support';
 
 // The chart is drawn on a canvas, so these specs act the way a person does (keyboard and pointer) and read the result
 // from the page's own text: the legend, the compare legend, the drawing bar and what was saved.
-
-function watchErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  return errors;
-}
 
 /** Opens a stock and waits for the chart and its saved drawings, which the drawing bar enables once they are on it. */
 async function openStock(page: Page, symbol = 'RELIANCE') {

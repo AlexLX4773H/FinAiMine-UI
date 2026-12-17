@@ -1,14 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-
-/** Every console error and uncaught exception the page raises while it is used. */
-function watchErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  return errors;
-}
+import { expect, test } from '@playwright/test';
+import { READY, watchErrors } from './support';
 
 const RIBBON = 'SAMPLE DATA \u2014 not real prices';
 
@@ -29,8 +20,8 @@ for (const { path, title } of ROUTES) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
     await expect(page.getByText(RIBBON)).toBeVisible();
-    // Let the data, the chart and the saved state settle, so a late error is still counted.
-    await page.waitForLoadState('networkidle');
+    // Let the data and the chart arrive, so an error they raise is still counted.
+    await expect(READY[path](page)).toBeVisible();
     expect(errors).toEqual([]);
   });
 }

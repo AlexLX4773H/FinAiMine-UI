@@ -434,7 +434,7 @@ describe('the formula panel', () => {
     await mount();
     await user.click(opener());
     await user.click(screen.getByRole('radio', { name: 'Price pane' }));
-    await user.click(screen.getByRole('radio', { name: 'Copper' }));
+    await user.click(screen.getByRole('radio', { name: 'Bronze' }));
     await user.click(screen.getByRole('radio', { name: 'Line width 2' }));
     await user.type(expression(), 'sma(close, 20)');
     await user.click(screen.getByRole('button', { name: 'Apply once' }));

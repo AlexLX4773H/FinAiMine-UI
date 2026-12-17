@@ -40,6 +40,12 @@ export function seriesPalette(root: Element = document.documentElement): string[
   return SERIES_TOKENS.map((name) => token(s, name));
 }
 
+/** One slot of the palette, or `null` where the page does not define it (the caller keeps what it has rather than failing). */
+export function seriesSlot(slot: number, root: Element = document.documentElement): string | null {
+  const value = getComputedStyle(root).getPropertyValue(SERIES_TOKENS[slot]).trim();
+  return value === '' ? null : value;
+}
+
 /** A token colour at a given opacity, for canvas fills that should sit back (volume, histograms). */
 export function withAlpha(colour: string, alpha: number): string {
   return `color-mix(in srgb, ${colour} ${Math.round(alpha * 100)}%, transparent)`;

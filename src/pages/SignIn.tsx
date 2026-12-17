@@ -1,4 +1,5 @@
-import type { MouseEvent } from 'react';
+import { useEffect, type MouseEvent } from 'react';
+import { SIGN_IN_TITLE } from '../app/layout/pageTitle';
 import { Wordmark } from '../app/layout/Wordmark';
 import { env } from '../env';
 import styles from './fullPage.module.css';
@@ -6,6 +7,9 @@ import styles from './fullPage.module.css';
 /** Shown in place of the whole app when `/api/me` says nobody is signed in. The password is only ever typed at the workspace. */
 export default function SignIn() {
   const login = `${env.workspaceUrl}/login`;
+  useEffect(() => {
+    document.title = SIGN_IN_TITLE;
+  }, []);
 
   // `next` is read when the link is used, not when the page drew: the address may have changed since.
   const signIn = (event: MouseEvent<HTMLAnchorElement>) => {

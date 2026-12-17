@@ -299,7 +299,7 @@ describe('layouts', () => {
           id: 'formula',
           kind: 'formula:Spread',
           params: [],
-          color: '#6E9BD1',
+          color: '#336699',
           width: 2,
           visible: true,
           pane: 'own',

@@ -69,3 +69,32 @@
   height: 12px;
   border-radius: var(--radius-input);
 }
+
+/*
+ * Forced colours drop the fills and the hatch, and put a plate of the page colour behind text, so a number on a system-colour
+ * fill can vanish. Each tone is told by its outline instead: up is a solid line, down a dashed one, unchanged a dotted one.
+ * A key has no text, so a rising key is filled as well.
+ */
+@media (forced-colors: active) {
+  .segment,
+  .key {
+    background: Canvas !important;
+    color: CanvasText !important;
+    border: 2px dotted GrayText;
+  }
+
+  .segment[data-tone='up'],
+  .key[data-tone='up'] {
+    border: 2px solid CanvasText;
+  }
+
+  .key[data-tone='up'] {
+    background: Highlight !important;
+    border-color: Highlight;
+  }
+
+  .segment[data-tone='down'],
+  .key[data-tone='down'] {
+    border: 2px dashed CanvasText;
+  }
+}

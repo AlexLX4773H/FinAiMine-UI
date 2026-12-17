@@ -48,6 +48,7 @@ describe('AuthGate', () => {
     await mount();
     expect(screen.getByRole('heading', { name: 'Sign in with your FinAiMine account' })).toBeInTheDocument();
     expect(screen.getByText('Accounts are created by your FinAiMine admin.')).toBeInTheDocument();
+    expect(document.title).toBe('Sign in \u00B7 FinAiMine');
     expect(screen.getByText('FINAIMINE')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'The shell' })).toBeNull();
     expect(screen.queryByRole('navigation')).toBeNull();

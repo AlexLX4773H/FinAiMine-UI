@@ -13,6 +13,8 @@ import {
 } from '../../lib/prefs/schema';
 import { FUND_LAYOUT, isFundLayoutKey } from './fundLayout';
 import { catalogEntry, isFormulaKind } from './indicators/catalog';
+import { supersededSlot } from './supersededColours';
+import { seriesSlot } from './theme';
 
 // Each list is made from a record that must name every member of the schema's union and nothing else, so a member added
 // to (or taken from) a union fails the compiler here until what is accepted is decided.
@@ -41,6 +43,13 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 const isNumbers = (value: unknown): value is number[] =>
   Array.isArray(value) && value.every((n) => typeof n === 'number' && Number.isFinite(n));
 
+/** A saved colour, moved to the palette's current colour when it is one the palette used to have; any other colour as it was. */
+function colour(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const slot = supersededSlot(raw);
+  return slot === null ? raw : (seriesSlot(slot) ?? raw);
+}
+
 /** An indicator the chart can draw, or `null` when what was saved cannot be one (it is dropped, not guessed at). */
 function indicator(raw: unknown): IndicatorConfig | null {
   if (!isRecord(raw)) return null;
@@ -57,7 +66,7 @@ function indicator(raw: unknown): IndicatorConfig | null {
     id,
     kind,
     params: isNumbers(raw.params) ? raw.params : spec ? [...spec.defaults] : [],
-    color: typeof raw.color === 'string' ? raw.color : null,
+    color: colour(raw.color),
     width: raw.width === 2 ? 2 : 1,
     visible: typeof raw.visible === 'boolean' ? raw.visible : true,
     pane: oneOf(raw.pane, ['price', 'own'], spec?.pane ?? 'own'),

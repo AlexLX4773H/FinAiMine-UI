@@ -20,6 +20,9 @@ function decode(part: string): string {
   }
 }
 
+/** The sign-in page sits outside the shell, so it names itself. */
+export const SIGN_IN_TITLE = `Sign in \u00B7 ${APP}`;
+
 /** What the browser tab and a screen reader's page announcement say for a route (WCAG 2.4.2): the page first, then the app. */
 export function pageTitle(pathname: string): string {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;

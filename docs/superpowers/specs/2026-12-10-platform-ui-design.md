@@ -143,18 +143,20 @@ Black text on gold buttons: 9.4:1.
 - Gold is never decoration. If something is gold, it is the security in focus, the current selection or the primary action.
 - Silver lines always mean the market or a reference.
 - Neutral (unchanged) figures use `--silver-dim` with no glyph.
-- **Up against down, measured:** `--up` `#6FBF73` and `--down` `#E0605E` are 27.1 apart for normal vision but only **7.5** (OKLab ×100, deuteranopia) apart, in the validator's 6 to 8 floor band, where the validator allows them only with a second cue. Tokens are unchanged (a legible red and green are what the people reading a market expect, and a re-step that reached 8 would push `--up` further out of the band). The second cue is in place everywhere colour carries up and down: signed figures and the ▲/▼ glyph, hollow and filled candles, and, in the stacked sentiment bars, the strip and the Markets map, a hatch on the down parts, so they differ in texture as well as hue.
+- **Up against down, measured:** `--up` `#6FBF73` and `--down` `#E0605E` are 27.1 apart for normal vision but only **7.5** (OKLab ×100, deuteranopia) apart, in the validator's 6 to 8 floor band, where the validator allows them only with a second cue. Tokens are unchanged (a legible red and green are what the people reading a market expect, and a re-step that reached 8 would push `--up` further out of the band). The second cue is in place everywhere colour carries up and down: signed figures and the ▲/▼ glyph, hollow and filled candles, and, in the stacked sentiment bars, the strip and the Markets map, a hatch on the down parts (every falling map tile, labelled or not, and the legend's swatches say so), so they differ in texture as well as hue. Under forced colours (Windows high contrast) the browser drops fills and gradients, so the same parts differ by outline instead: a solid line for up, a dashed one for down, a dotted or thin grey one for unchanged (`forced-colors.spec.ts`).
 
 **Data series palette** (user-added indicators, compare lines, formulas). Validated with the `dataviz` skill's `validate_palette.js` (dark mode, against each of `--bg`, `--surface` and `--surface-2`): all five checks pass.
 
-| Name | Value | Contrast on `--bg` / `--surface` / `--surface-2` |
-|---|---|---|
-| Steel | `#689BD8` | 6.8 / 6.4 / 5.8 |
-| Copper | `#C97B4E` | 6.0 / 5.6 / 5.2 |
-| Orchid | `#B27CC8` | 6.2 / 5.8 / 5.3 |
-| Jade | `#3FB290` | 7.5 / 7.0 / 6.4 |
+| Name | Value | Contrast on `--bg` / `--surface` / `--surface-2` | OKLab ×100 from `--up` / `--down` |
+|---|---|---|---|
+| Steel | `#689BD8` | 6.8 / 6.4 / 5.8 | 20.3 / 24.5 |
+| Bronze | `#A07020` | 4.5 / 4.2 / 3.9 | 20.8 / 14.4 |
+| Orchid | `#B27CC8` | 6.2 / 5.8 / 5.3 | 26.5 / 16.3 |
+| Teal | `#19966E` | 5.3 / 4.9 / 4.5 | 14.3 / 27.0 |
 
-**Changed at the Task 24 validation** (the candidates `#6E9BD1` Steel and `#8FC1CF` Ice failed): Steel was at chroma 0.094 (floor 0.10), so it is now `#689BD8` (OKLCH L 0.68, C 0.106, same hue). Ice was a pale cyan at L 0.781 (band 0.48 to 0.70) and chroma 0.056, and a version pulled into the band (`#43AFC1`) fell to a deutan separation of 3.7 from Orchid, so the fourth slot is now **Jade** `#3FB290` (L 0.69, C 0.115, hue 170): worst adjacent deutan separation 9.7 (target 8), tritan 9.1, normal-vision floor 17.5 (Orchid and Copper). The order, the "never gold, silver, up or down" rule and the cycling are unchanged.
+**Changed at the Task 24 validation.** The candidates failed: Steel `#6E9BD1` was at chroma 0.094 (floor 0.10), and Ice `#8FC1CF` was a pale cyan at L 0.781 (band 0.48 to 0.70) and chroma 0.056. A first repair (Steel `#689BD8`, Jade `#3FB290`) passed the validator but put Jade 7.2 (OKLab ×100) from `--up`, and Copper `#C97B4E` was only 7.7 from `--down`, so a user's line could read as "gains" or "losses". The ruling is that **every series colour is at least 12 from both `--up` and `--down`**, and `catalog.test.ts` fails if one comes nearer. Searching the colours that meet it, with the validator's checks on each surface, left the warm slot to a bronze (the orange hues nearer the gold focus colour than 15 were refused, since gold is the security's own line) and the fourth slot to a teal. The set: worst adjacent deutan separation **12.3** (Teal and Orchid; target 8), tritan 10.0, normal-vision floor 22.0 (Orchid and Bronze), lightness band, chroma floor and 3:1 contrast pass on `--bg`, `--surface` and `--surface-2`. The order, the "never gold, silver, up or down" rule and the cycling are unchanged. Layouts saved with the earlier colours (`#6E9BD1`, `#C97B4E`, `#8FC1CF`, `#3FB290`) are read as their replacement.
+
+Bronze is 3.9:1 on `--surface-2`, enough for a line (3:1) but not for text, so the one place a series colour is text (the number tokens of the formula editor) is lightened 15% toward `--platinum` (4.75:1). Under all-pairs, Steel and Orchid stay close (deutan 2.7, normal 12.0): they are never adjacent in the order, and every line is named in a legend.
 
 They are assigned in that order and cycle. Gold, silver, `--up` and `--down` are **reserved** and never handed to a user series.
 

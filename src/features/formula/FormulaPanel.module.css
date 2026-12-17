@@ -325,7 +325,8 @@
 }
 
 .number {
-  color: var(--series-2);
+  /* The bronze on its own is 3.9:1 on the input's surface; text needs 4.5, so it is lightened toward the main text colour. */
+  color: color-mix(in srgb, var(--series-2) 85%, var(--platinum));
 }
 
 .field {

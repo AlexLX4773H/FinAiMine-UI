@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import '../../styles/tokens.css';
 import { DEFAULTS } from '../../lib/prefs/schema';
 import { FUND_LAYOUT, fundLayoutKey } from './fundLayout';
+import { nextSeriesColor } from './indicators/catalog';
 import { normaliseLayout, normaliseLayouts } from './normaliseLayouts';
+import { seriesPalette } from './theme';
 
 const BUILT_IN = DEFAULTS.layouts.default;
 const RSI = { id: 'rsi', kind: 'rsi', params: [14], color: null, width: 1, visible: true, pane: 'own' };
@@ -12,11 +15,22 @@ describe('normaliseLayout', () => {
       type: 'line',
       range: '1Y',
       interval: 'W',
-      indicators: [RSI, { id: 'formula', kind: 'formula:Spread', params: [], color: '#6E9BD1', width: 2, visible: false, pane: 'own', formula: { expr: 'close', style: 'histogram' } }],
+      indicators: [RSI, { id: 'formula', kind: 'formula:Spread', params: [], color: '#336699', width: 2, visible: false, pane: 'own', formula: { expr: 'close', style: 'histogram' } }],
       compare: ['nifty50', 'TCS'],
       paneHeights: { rsi: 160 },
     };
     expect(normaliseLayout(good)).toEqual(good);
+  });
+
+  it('moves a colour the palette used to have to the colour that took its place, so it counts as used', () => {
+    const palette = seriesPalette();
+    const saved = (id: string, color: string) => ({ ...RSI, id, kind: 'sma', params: [50], pane: 'price', color });
+    const out = normaliseLayout({
+      indicators: [saved('a', '#6E9BD1'), saved('b', '#c97b4e'), saved('c', '#8FC1CF'), saved('d', '#3FB290'), saved('e', '#336699'), saved('f', '#689bd8')],
+    });
+    expect(out.indicators.map((i) => i.color)).toEqual([palette[0], palette[1], palette[3], palette[3], '#336699', palette[0]]);
+    // The moved colours are used, so the next one handed out is the free slot.
+    expect(nextSeriesColor(out.indicators.flatMap((i) => (i.color === null ? [] : [i.color])).slice(0, 3), palette)).toBe(palette[2]);
   });
 
   it('fills what a partial layout lacks from the built-in default', () => {
@@ -67,7 +81,7 @@ describe('normalising twice', () => {
     },
     full: {
       default: { type: 'line', range: '1Y', interval: 'W', indicators: [RSI], compare: ['nifty50'], paneHeights: { rsi: 120 } },
-      perSymbol: { TCS: { ...BUILT_IN, indicators: [RSI, { id: 'formula', kind: 'formula:S', params: [], color: '#6E9BD1', width: 2, visible: false, pane: 'own', formula: { expr: 'close', style: 'histogram' } }] } },
+      perSymbol: { TCS: { ...BUILT_IN, indicators: [RSI, { id: 'formula', kind: 'formula:S', params: [], color: '#336699', width: 2, visible: false, pane: 'own', formula: { expr: 'close', style: 'histogram' } }] } },
       named: [{ name: 'Full', layout: { ...BUILT_IN, paneHeights: { a: 1 } } }],
     },
     nothing: undefined,
@@ -118,7 +132,7 @@ describe('normaliseLayouts', () => {
 });
 
 describe('a fund layout in the saved layouts', () => {
-  const FORMULA = { id: 'formula', kind: 'formula:Spread', params: [], color: '#6E9BD1', width: 1, visible: true, pane: 'own', formula: { expr: 'close', style: 'line' } };
+  const FORMULA = { id: 'formula', kind: 'formula:Spread', params: [], color: '#336699', width: 1, visible: true, pane: 'own', formula: { expr: 'close', style: 'line' } };
   const KEY = fundLayoutKey('122639');
 
   it('is kept under its own key as it is, and a good one comes out equal', () => {

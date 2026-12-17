@@ -123,3 +123,20 @@
     min-height: 252px;
   }
 }
+
+/* Forced colours drop the fills: up is solid, down is hollow with a dashed line, neutral is hollow with a dotted one (the stack order is fixed too). */
+@media (forced-colors: active) {
+  .part {
+    background: Canvas !important;
+    border: 1px dotted GrayText;
+  }
+
+  .part[data-tone='up'] {
+    background: Highlight !important;
+    border: 1px solid Highlight;
+  }
+
+  .part[data-tone='down'] {
+    border: 1px dashed CanvasText;
+  }
+}

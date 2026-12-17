@@ -494,7 +494,7 @@ describe('the selected drawing', () => {
     const styleBar = screen.getByRole('toolbar', { name: 'Selected drawing' });
     const swatches = within(within(styleBar).getByRole('group', { name: 'Colour' })).getAllByRole('button');
     expect(swatches.map((s) => s.style.background)).toEqual(series.map(rgb));
-    expect(swatches.map((s) => s.getAttribute('aria-label'))).toEqual(['Steel', 'Copper', 'Orchid', 'Ice']);
+    expect(swatches.map((s) => s.getAttribute('aria-label'))).toEqual(['Steel', 'Bronze', 'Orchid', 'Teal']);
     for (const forbidden of [colors.gold, colors.silver, colors.up, colors.down]) expect(series).not.toContain(forbidden);
     act(() => fake().selection.forEach((cb) => cb(null)));
     expect(screen.queryByRole('toolbar', { name: 'Selected drawing' })).not.toBeInTheDocument();
@@ -507,7 +507,7 @@ describe('the selected drawing', () => {
     expect(within(styleBar).getByRole('button', { name: 'Steel' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(styleBar).getByRole('radio', { name: 'Line width 2' })).toBeChecked();
     expect(within(styleBar).getByRole('radio', { name: 'Dashed' })).toBeChecked();
-    await userEvent.click(within(styleBar).getByRole('button', { name: 'Copper' }));
+    await userEvent.click(within(styleBar).getByRole('button', { name: 'Bronze' }));
     expect(engine().styleSelectedDrawing).toHaveBeenLastCalledWith({ color: series[1] });
     await userEvent.click(within(styleBar).getByRole('radio', { name: 'Line width 3' }));
     expect(engine().styleSelectedDrawing).toHaveBeenLastCalledWith({ width: 3 });

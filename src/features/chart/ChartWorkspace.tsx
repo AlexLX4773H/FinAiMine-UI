@@ -719,7 +719,7 @@ export function ChartWorkspace({
 
   const pricePane = indicators.filter((i) => i.pane === 'price');
   const ownPanes = indicators.filter((i) => i.pane === 'own');
-  // The price pane starts at the top; an indicator's own pane has no place until the chart reports it.
+  // No pane has a place (the price pane included) until the chart reports where it laid it out; `null` keeps its legend unseen meanwhile.
   const topOf = (id: string) => panes.find((p) => p.id === id)?.top ?? null;
   const addIndicator = (kind: string) => {
     const spec = catalogEntry(kind);

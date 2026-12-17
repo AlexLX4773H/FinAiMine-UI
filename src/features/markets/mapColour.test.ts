@@ -72,6 +72,18 @@ describe('map colour scale: every label is readable on its tile', () => {
     expect(contrast(TEXT[text], fill(pole as string, percent))).toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each(steps.filter((s) => s.pole === 'down'))(
+    'the label on the falling step $step is still 4.5:1 on the lines of its hatch (the lines go the way that helps the label)',
+    ({ percent, text }) => {
+      const base = fill('down', percent);
+      // tokens.css: --hatch-dark lays --bg at 40%, --hatch lays --platinum at 28%.
+      const [toward, share] = text === 'platinum' ? [TEXT.bg, 0.4] : [TEXT.platinum, 0.28];
+      const line = base.map((v, i) => v * (1 - share) + toward[i] * share);
+      expect(contrast(TEXT[text], line)).toBeGreaterThanOrEqual(4.5);
+      expect(tokensCss).toContain(text === 'platinum' ? '--hatch-dark:' : '--hatch:');
+    },
+  );
+
   it('the neutral tile keeps platinum text at 4.5:1 or better', () => {
     expect(contrast(TEXT.platinum, token('surface-2'))).toBeGreaterThanOrEqual(4.5);
   });

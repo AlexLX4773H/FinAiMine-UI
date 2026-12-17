@@ -50,14 +50,31 @@
   box-shadow: inset 0 0 0 1px var(--border-control);
 }
 
-/* A tile with no label has only its colour to say which way it moved, so a falling one is hatched (up and down are close for deuteranopia). */
-.tile[data-pole='down'][data-label='none']::after,
+/*
+ * A falling tile is hatched, every one, the legend's swatches the same: up and down are close for a person with deuteranopia,
+ * and a tile too small for a label has only its colour. The lines go lighter on a fill that carries dark text and darker on
+ * one that carries light text, so the label keeps 4.5:1 (mapColour.test.ts), and sit under the label.
+ */
+.tile {
+  isolation: isolate;
+}
+
+.tile[data-pole='down']::after,
 .swatch[data-pole='down']::after {
   content: '';
   position: absolute;
   inset: 0;
   background: var(--hatch);
   pointer-events: none;
+}
+
+.tile[data-pole='down']::after {
+  z-index: -1;
+}
+
+.tile[data-pole='down'][data-ink='platinum']::after,
+.swatch[data-pole='down'][data-ink='platinum']::after {
+  background: var(--hatch-dark);
 }
 
 .tile:hover {
@@ -155,5 +172,55 @@
 @media (max-width: 599px) {
   .legendReserve {
     height: 72px;
+  }
+}
+
+/*
+ * Forced colours drop the fills, the gradients and the shadows (and put a plate of the page colour behind text, so text on a
+ * system-colour fill can vanish). What is left says it with borders: a rising tile has a solid line, a falling one a dashed
+ * line, a flat one a thin grey line, and the merged tile a ring. A tile or swatch with no text in it is also filled when it
+ * rises. (The steps of the scale are not drawn; every tile still has its signed figure, as text or as its name.)
+ */
+@media (forced-colors: active) {
+  .tile {
+    background: Canvas !important;
+    color: CanvasText !important;
+    border: 1px solid GrayText;
+  }
+
+  .tile[data-pole='up'] {
+    border: 2px solid CanvasText;
+  }
+
+  .tile[data-pole='up'][data-label='none'] {
+    background: Highlight !important;
+    border-color: Highlight;
+  }
+
+  .tile[data-pole='down'] {
+    border: 2px dashed CanvasText;
+  }
+
+  .tile[data-others] {
+    border: 2px solid CanvasText;
+  }
+
+  .tile[data-pole='down']::after,
+  .swatch[data-pole='down']::after {
+    display: none;
+  }
+
+  .swatch {
+    background: Canvas !important;
+    border: 1px solid GrayText;
+  }
+
+  .swatch[data-pole='up'] {
+    background: Highlight !important;
+    border: 2px solid Highlight;
+  }
+
+  .swatch[data-pole='down'] {
+    border: 2px dashed CanvasText;
   }
 }

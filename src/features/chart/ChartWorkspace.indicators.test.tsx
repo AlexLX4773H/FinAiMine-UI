@@ -313,9 +313,9 @@ describe('the settings', () => {
     const settings = await open();
     expect(root().contains(settings)).toBe(true);
     expect(within(settings).getByLabelText('Period')).toHaveValue(50);
-    const colours = within(settings).getAllByRole('radio', { name: /Steel|Copper|Orchid|Ice/ });
-    expect(colours.map((c) => c.getAttribute('aria-label'))).toEqual(['Steel', 'Copper', 'Orchid', 'Ice']);
-    expect(within(settings).getByRole('radio', { name: 'Copper' })).toBeChecked();
+    const colours = within(settings).getAllByRole('radio', { name: /Steel|Bronze|Orchid|Teal/ });
+    expect(colours.map((c) => c.getAttribute('aria-label'))).toEqual(['Steel', 'Bronze', 'Orchid', 'Teal']);
+    expect(within(settings).getByRole('radio', { name: 'Bronze' })).toBeChecked();
     expect(within(settings).getByRole('radio', { name: 'Line width 1' })).toBeChecked();
     expect(within(settings).getByRole('button', { name: 'Visible' })).toHaveAttribute('aria-pressed', 'true');
   });
