@@ -13,8 +13,16 @@ export function withDevAuth(source: DataSource): DataSource {
   return { ...source, me: async () => DEV_USER };
 }
 
+/**
+ * Vite swaps `import.meta.env.VITE_DATA_MODE` for its literal value at build time. In an api bundle
+ * this folds to `false`, so the sample generator and everything only it imports are tree-shaken out
+ * (static top-level imports only; there is no lazy `import()`). `env.dataMode` is parsed from the
+ * same variable, so the two always agree.
+ */
+const SAMPLE_BUILD = import.meta.env.VITE_DATA_MODE === 'sample';
+
 function pickSource(): DataSource {
-  const base = env.dataMode === 'sample' ? createSampleSource() : createHttpSource(env.apiUrl);
+  const base = SAMPLE_BUILD ? createSampleSource() : createHttpSource(env.apiUrl);
   return env.authMode === 'dev' ? withDevAuth(base) : base;
 }
 
