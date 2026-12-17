@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../styles/tokens.css';
@@ -408,9 +408,34 @@ describe('confirming and announcing', () => {
   it('confirms Save as default with a toast, once, and not again in the status line', async () => {
     await mount({ perSymbol: { RELIANCE: MORNING } });
     await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Save as default for all stocks' }));
-    expect(toasts.toast).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(toasts.toast).toHaveBeenCalledTimes(1));
     expect(toasts.toast).toHaveBeenCalledWith('Saved as the default chart for stocks without their own layout.');
+    expect(store.puts[store.puts.length - 1]?.key).toBe('layouts');
     expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+
+  it('confirms Save as default only after the save has landed, not when it was asked for', async () => {
+    await mount({ perSymbol: { RELIANCE: MORNING } });
+    const release = store.holdWrites('layouts');
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Save as default for all stocks' }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(toasts.toast).not.toHaveBeenCalled();
+
+    release();
+    await waitFor(() => expect(toasts.toast).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not confirm Save as default when the save failed', async () => {
+    await mount({ perSymbol: { RELIANCE: MORNING } });
+    store.failWrites('layouts');
+    await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Save as default for all stocks' }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(toasts.toast).not.toHaveBeenCalled();
+    expect(store.controller.failures()).toEqual([{ key: 'layouts', kind: 'unavailable' }]);
   });
 
   it('says it in the status line instead when the chart is fullscreen, where a toast would be hidden', async () => {
@@ -420,8 +445,10 @@ describe('confirming and announcing', () => {
     try {
       act(() => document.dispatchEvent(new Event('fullscreenchange')));
       await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Save as default for all stocks' }));
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('Saved as the default chart for stocks without their own layout.'),
+      );
       expect(toasts.toast).not.toHaveBeenCalled();
-      expect(screen.getByRole('status')).toHaveTextContent('Saved as the default chart for stocks without their own layout.');
     } finally {
       Reflect.deleteProperty(document, 'fullscreenElement');
     }

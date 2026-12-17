@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
-import type { PrefStatus, PrefsController, Updater } from './controller';
+import type { PrefStatus, PrefsController, SaveFailure, Updater } from './controller';
 import { defaultFor, type StateKey, type StateValue } from './schema';
 
-export type { PrefStatus, Updater } from './controller';
+export type { PrefStatus, SaveFailure, SaveFailureKind, Updater } from './controller';
 
 /** Null until the signed-in user is known (and, in server mode, until local state has moved to the server). */
 export const PrefsContext = createContext<PrefsController | null>(null);
@@ -40,4 +40,38 @@ export function usePref<K extends StateKey>(key: K): [StateValue<K>, (fn: Update
 export function usePrefsFlush(): () => Promise<void> {
   const controller = useContext(PrefsContext);
   return useCallback(() => (controller ? controller.flushAll() : Promise.resolve()), [controller]);
+}
+
+const NO_FAILURES: readonly SaveFailure[] = [];
+const noFailures = () => NO_FAILURES;
+
+/** Every save that has not landed (one per key), for the shell's notice. The same array until it changes. */
+export function useSaveFailures(): readonly SaveFailure[] {
+  const controller = useContext(PrefsContext);
+  const subscribe = useCallback(
+    (listener: () => void) => (controller ? controller.subscribeFailures(listener) : noSubscription()),
+    [controller],
+  );
+  return useSyncExternalStore(subscribe, controller ? controller.failures : noFailures);
+}
+
+/** What the notice does about a failed save: send what is waiting again, or stop reporting one that cannot be sent. */
+export function usePrefsRecovery(): { retry: () => void; dismiss: (key: StateKey) => void } {
+  const controller = useContext(PrefsContext);
+  return useMemo(
+    () => ({
+      retry: () => controller?.retry(),
+      dismiss: (key: StateKey) => controller?.dismiss(key),
+    }),
+    [controller],
+  );
+}
+
+/**
+ * Saves one key now (not after the pause) and resolves true once everything waiting for it has landed, false when it did
+ * not. For an action the user asked to be saved, which confirms only after it is.
+ */
+export function usePrefSave(key: StateKey): () => Promise<boolean> {
+  const controller = useContext(PrefsContext);
+  return useCallback(() => (controller ? controller.save(key) : Promise.resolve(false)), [controller, key]);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AuthError, ConflictError, UnavailableError } from '../../data/errors';
+import { AuthError, ConflictError, TooLargeError, UnavailableError } from '../../data/errors';
 import { createFakeStateServer } from '../../test/fakeStateServer';
 import { DEFAULTS, defaultFor, isStateKey, SCHEMA_VERSION, type StateKey, type WatchlistState } from './schema';
 import { createLocalStore, createServerStore, listLocalMigrationKeys, migrateLocalToServer } from './store';
@@ -204,12 +204,16 @@ describe('server store', () => {
     await expect(store.get('prefs')).rejects.toBeInstanceOf(AuthError);
     await expect(store.put('prefs', DEFAULTS.prefs, 0)).rejects.toBeInstanceOf(AuthError);
 
-    for (const status of [500, 503, 413, 400]) {
+    for (const status of [500, 503, 400]) {
       server.respondWith(() => detail(status));
       const error = await store.put('prefs', DEFAULTS.prefs, 0).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(UnavailableError);
       expect((error as UnavailableError).status).toBe(status);
     }
+
+    // 413 is its own error: the value is too large, and sending it again cannot work.
+    server.respondWith(() => detail(413));
+    await expect(store.put('prefs', DEFAULTS.prefs, 0)).rejects.toBeInstanceOf(TooLargeError);
 
     server.respondWith(() => new Response('<html>proxy</html>', { status: 200 }));
     await expect(store.get('prefs')).rejects.toBeInstanceOf(UnavailableError);

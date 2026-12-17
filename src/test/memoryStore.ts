@@ -17,6 +17,8 @@ export interface MemoryStore {
   healReads: (key: string) => void;
   /** Makes the saves of a key fail, as an unreachable server does, once its value has been read. */
   failWrites: (key: string) => void;
+  /** Holds the saves of a key until the returned function is called. */
+  holdWrites: (key: string) => () => void;
 }
 
 export function createMemoryStore(): MemoryStore {
@@ -25,6 +27,7 @@ export function createMemoryStore(): MemoryStore {
   const gates = new Map<string, Promise<void>>();
   const failing = new Set<string>();
   const failingWrites = new Set<string>();
+  const writeGates = new Map<string, Promise<void>>();
   const store: PrefsStore = {
     get: async (key) => {
       await gates.get(key);
@@ -33,6 +36,7 @@ export function createMemoryStore(): MemoryStore {
       return found as { value: never; version: number };
     },
     put: async (key, value, version) => {
+      await writeGates.get(key);
       if (failingWrites.has(key)) throw new Error('unreachable');
       const found = state.get(key) ?? { value: null, version: 0 };
       if (found.version !== version) throw new ConflictError(found.value, found.version);
@@ -54,5 +58,10 @@ export function createMemoryStore(): MemoryStore {
     failReads: (key) => failing.add(key),
     healReads: (key) => failing.delete(key),
     failWrites: (key) => failingWrites.add(key),
+    holdWrites: (key) => {
+      let release!: () => void;
+      writeGates.set(key, new Promise<void>((resolve) => (release = resolve)));
+      return release;
+    },
   };
 }

@@ -224,8 +224,10 @@ export function LayoutMenu({ layouts, fund = false, container, onAnnounce, onCon
                       className={`${menu.item} ${menu.spread}`}
                       disabled={unreadable || isDefault}
                       onSelect={() => {
-                        layouts.saveAsDefault();
-                        onConfirm(DEFAULT_SAVED);
+                        // Said once it has landed. When it does not, the shell's notice says so.
+                        void layouts.saveAsDefault().then((saved) => {
+                          if (saved) onConfirm(DEFAULT_SAVED);
+                        });
                       }}
                     >
                       Save as default for all stocks

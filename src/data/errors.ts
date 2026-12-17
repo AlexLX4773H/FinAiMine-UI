@@ -44,3 +44,11 @@ export class ConflictError<T = unknown> extends Error {
     this.version = version;
   }
 }
+
+/** A saved-state write was refused because the value is too large for the server (HTTP 413). Sending it again cannot work. */
+export class TooLargeError extends Error {
+  constructor() {
+    super('Saved state is too large');
+    this.name = 'TooLargeError';
+  }
+}

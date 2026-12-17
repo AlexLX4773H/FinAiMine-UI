@@ -45,6 +45,11 @@ export function seededPrefs(initial?: Partial<ChartLayout>, symbol = 'RELIANCE')
       values.set(key, fn(read(key) as StateValue<K>));
       listeners.get(key)?.forEach((listener) => listener());
     },
+    failures: () => [],
+    subscribeFailures: () => () => undefined,
+    retry: () => undefined,
+    dismiss: () => undefined,
+    save: () => Promise.resolve(true),
     flushAll: () => Promise.resolve(),
     dispose: () => undefined,
   };

@@ -1,4 +1,4 @@
-import { AuthError, ConflictError } from '../../data/errors';
+import { AuthError, ConflictError, TooLargeError } from '../../data/errors';
 import { defaultFor, isDrawingsKey, type StateKey, type StateValue } from './schema';
 import type { PrefsStore } from './store';
 
@@ -13,6 +13,17 @@ export interface PrefSnapshot<K extends StateKey> {
    * not see checks this. It clears when a read works, or when a save lands on the stored value.
    */
   readFailed: boolean;
+}
+
+/**
+ * Why a save did not land. "unavailable": the server could not be reached (or answered with an error); the value is kept
+ * and sending it again may work. "conflict": another tab saved first, twice running, and the change was dropped.
+ * "too-large": the server refuses the value's size, so sending it again cannot work until something is removed from it.
+ */
+export type SaveFailureKind = 'unavailable' | 'conflict' | 'too-large';
+export interface SaveFailure {
+  key: StateKey;
+  kind: SaveFailureKind;
 }
 
 export const DEBOUNCE_MS = 500;
@@ -31,6 +42,9 @@ function debounceFor(key: StateKey): number {
 type AnyUpdater = (prev: unknown) => unknown;
 
 interface Entry {
+  key: StateKey;
+  /** Why the last save failed; null once one lands (or the report is dismissed). */
+  failure: SaveFailureKind | null;
   /** The last value the store confirmed at `version`, or the defaults when nothing is saved. */
   base: unknown;
   version: number;
@@ -57,6 +71,18 @@ interface Entry {
 export interface PrefsController {
   subscribe(key: StateKey, listener: () => void): () => void;
   snapshot<K extends StateKey>(key: K): PrefSnapshot<K>;
+  /** The saves that have not landed, one per key. The same array until it changes. */
+  failures(): readonly SaveFailure[];
+  subscribeFailures(listener: () => void): () => void;
+  /** Sends again every value whose save failed because the server could not be reached. Not one that is too large. */
+  retry(): void;
+  /** Stops reporting a failure (a conflict's dropped change, or a value that is too large). The value is not touched. */
+  dismiss(key: StateKey): void;
+  /**
+   * Saves `key` now, without waiting for the pause, and says whether everything waiting for it landed. For an action the
+   * user asked to be saved, which confirms only once it is.
+   */
+  save(key: StateKey): Promise<boolean>;
   update<K extends StateKey>(key: K, fn: Updater<K>): void;
   /**
    * Sends whatever is waiting for the debounce now, with `keepalive` so it survives the page going away, and resolves
@@ -84,12 +110,23 @@ const apply = (value: unknown, fn: AnyUpdater) => fn(value);
 export function createPrefsController(store: PrefsStore, debounceMs?: number, options: PrefsControllerOptions = {}): PrefsController {
   const entries = new Map<StateKey, Entry>();
   let disposed = false;
+  let failureList: readonly SaveFailure[] = [];
+  const failureListeners = new Set<() => void>();
+
+  function setFailure(entry: Entry, kind: SaveFailureKind | null): void {
+    if (entry.failure === kind) return;
+    entry.failure = kind;
+    failureList = [...entries.values()].flatMap((e) => (e.failure === null ? [] : [{ key: e.key, kind: e.failure }]));
+    failureListeners.forEach((listener) => listener());
+  }
 
   function entryFor(key: StateKey): Entry {
     let entry = entries.get(key);
     if (!entry) {
       const initial = defaultFor(key);
       entry = {
+        key,
+        failure: null,
         base: initial,
         version: 0,
         pending: [],
@@ -187,6 +224,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
         entry.readFailed = false;
         entry.base = value;
         entry.version = version;
+        setFailure(entry, null);
         entry.pending = entry.pending.slice(sent);
         emit(entry, entry.pending.length > 0 ? 'saving' : 'ready');
         return;
@@ -194,7 +232,9 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
         if (disposed) return;
         if (!(error instanceof ConflictError)) {
           if (error instanceof AuthError) options.onAuthError?.();
-          emit(entry, 'error'); // the value stays; the next update retries with everything pending
+          // The value stays. A new update, or Try again, sends it with everything pending; too large is not sent again until then.
+          setFailure(entry, error instanceof TooLargeError ? 'too-large' : 'unavailable');
+          emit(entry, 'error');
           return;
         }
         entry.readFailed = false;
@@ -205,6 +245,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
           // Updates made while this put was in flight were never tried, so they stay.
           entry.pending = entry.pending.slice(sent);
           entry.current = entry.pending.reduce(apply, entry.base);
+          setFailure(entry, 'conflict');
           emit(entry, 'error');
           return;
         }
@@ -250,6 +291,45 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
       return entryFor(key).snapshot as PrefSnapshot<K>;
     },
 
+    failures: () => failureList,
+
+    subscribeFailures(listener) {
+      failureListeners.add(listener);
+      return () => {
+        failureListeners.delete(listener);
+      };
+    },
+
+    retry() {
+      if (disposed) return;
+      for (const [key, entry] of entries) {
+        if (entry.failure === 'unavailable' && entry.pending.length > 0) request(key, entry, false);
+      }
+    },
+
+    dismiss(key) {
+      const entry = entries.get(key);
+      if (!entry || entry.failure === null) return;
+      const wasConflict = entry.failure === 'conflict';
+      setFailure(entry, null);
+      // A dropped change leaves the stored value on show, saved; a value too large is still unsaved, so it stays an error.
+      if (wasConflict && entry.pending.length === 0 && !entry.busy) emit(entry, 'ready');
+    },
+
+    save(key) {
+      if (disposed) return Promise.resolve(false);
+      const entry = entryFor(key);
+      start(key, entry, false);
+      if (entry.timer !== null) clearTimeout(entry.timer);
+      entry.timer = null;
+      if (entry.pending.length > 0) request(key, entry, false);
+      return new Promise<boolean>((resolve) => {
+        const done = () => resolve(!disposed && entry.pending.length === 0 && entry.failure === null && !entry.readFailed);
+        if (entry.busy) entry.idleWaiters.push(done);
+        else done();
+      });
+    },
+
     update<K extends StateKey>(key: K, fn: Updater<K>) {
       if (disposed) return;
       const entry = entryFor(key);
@@ -265,7 +345,9 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
       if (disposed) return Promise.resolve();
       const settled: Promise<void>[] = [];
       for (const [key, entry] of entries) {
-        if (entry.timer !== null || entry.pending.length > 0) {
+        // A value the server refused for its size is not sent again as the page is hidden, unless it has changed since.
+        const parked = entry.failure === 'too-large' && entry.timer === null;
+        if (!parked && (entry.timer !== null || entry.pending.length > 0)) {
           if (entry.timer !== null) clearTimeout(entry.timer);
           entry.timer = null;
           request(key, entry, true);

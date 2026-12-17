@@ -1,8 +1,8 @@
-import { AuthError, ConflictError, UnavailableError } from '../../data/errors';
+import { AuthError, ConflictError, TooLargeError, UnavailableError } from '../../data/errors';
 import { FIXED_KEYS, isDrawingsKey, isStateKey, SCHEMA_VERSION, type StateKey, type StateValue } from './schema';
 
 export interface PutOptions {
-  /** The put must outlive the page (a flush as the tab closes). Only the server store has a request to keep alive. */
+  /** The put must outlive the page (a flush as the tab closes). Only the server store has a request to keep alive, and only when the body is small enough for the browser to allow it. */
   keepalive?: boolean;
 }
 
@@ -108,7 +108,11 @@ export function listLocalMigrationKeys(username: string, storage: Storage = loca
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
-/** `/api/me/state/{key}`. 401 is `AuthError`, 409 is `ConflictError`; a network failure or anything else is `UnavailableError`. */
+/** A browser refuses a keepalive request whose body is over 64 KiB (the whole fetch fails), so a larger one is sent as a plain request. */
+const KEEPALIVE_LIMIT_BYTES = 64 * 1024;
+const encoder = new TextEncoder();
+
+/** `/api/me/state/{key}`. 401 is `AuthError`, 409 is `ConflictError`, 413 is `TooLargeError`; a network failure or anything else is `UnavailableError`. */
 export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch): PrefsStore {
   const root = apiUrl.replace(/\/+$/, '');
 
@@ -158,13 +162,16 @@ export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch)
 
     async put<K extends StateKey>(key: K, value: StateValue<K>, version: number, options?: PutOptions) {
       // The backend only accepts a JSON content type on writes (its CSRF guard).
+      const body = JSON.stringify({ value, version });
+      const keepalive = options?.keepalive === true && encoder.encode(body).length <= KEEPALIVE_LIMIT_BYTES;
       const res = await request(key, {
         method: 'PUT',
-        ...(options?.keepalive ? { keepalive: true } : {}),
+        ...(keepalive ? { keepalive: true } : {}),
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ value, version }),
+        body,
       });
       if (res.status === 401) throw new AuthError();
+      if (res.status === 413) throw new TooLargeError();
       if (res.status === 409) {
         const body = await readBody(res);
         throw new ConflictError(body.value ?? null, versionOf(body, res.status));

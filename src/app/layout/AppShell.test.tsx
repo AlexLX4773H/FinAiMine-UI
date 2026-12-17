@@ -343,4 +343,32 @@ describe('AppShell', () => {
     expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Watchlist', selected: true })).toBeInTheDocument();
   });
+
+  it('says so, in the shell, when a change could not be saved', async () => {
+    setWidth(1500);
+    controller = createPrefsController(
+      {
+        get: async () => ({ value: null, version: 0 }),
+        put: async () => {
+          throw new Error('unreachable');
+        },
+      },
+      0,
+    );
+    await renderApp(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<h1>Markets page</h1>} />
+        </Route>
+      </Routes>,
+      { controller },
+    );
+    expect(screen.queryByText('Changes not saved.')).toBeNull();
+    await act(async () => {
+      controller!.update('prefs', (prev) => ({ ...prev, explanations: false }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent("Changes not saved.Your settings weren't saved.");
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
 });

@@ -2,7 +2,7 @@
 // this hook is the chart's way in and out of it. The saving pause (1 s) is the pref's own, so it is not repeated here.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChartLayout, LayoutsState } from '../../lib/prefs/schema';
-import { usePref } from '../../lib/prefs/usePref';
+import { usePref, usePrefSave } from '../../lib/prefs/usePref';
 import { sameLayout, useUndoableLayout, type UndoableLayout } from './layoutReducer';
 import { normaliseLayouts } from './normaliseLayouts';
 
@@ -36,8 +36,11 @@ export interface Layouts extends Pick<
   isDefault: boolean;
   /** Resetting would change something: the stock has a layout of its own, or the chart differs from the default. */
   canReset: boolean;
-  /** What the chart shows now becomes the layout of every stock that has none of its own. */
-  saveAsDefault: () => void;
+  /**
+   * What the chart shows now becomes the layout of every stock that has none of its own. It is saved at once, and the
+   * answer is whether it landed: the caller confirms only when it did.
+   */
+  saveAsDefault: () => Promise<boolean>;
   saveNamed: (name: string) => NameResult;
   /** One step in the undo history. Drawings are not touched. */
   applyNamed: (name: string) => void;
@@ -83,6 +86,7 @@ const dropOwn = (symbol: string) => (prev: LayoutsState): LayoutsState => {
  */
 export function useLayouts(symbol: string, base?: ChartLayout): Layouts {
   const [stored, update, , unreadable] = usePref('layouts');
+  const saveNow = usePrefSave('layouts');
   // Whatever was saved is made whole before anything reads it.
   const layouts = useMemo(() => normaliseLayouts(stored), [stored]);
   const defaultLayout = base ?? layouts.default;
@@ -124,12 +128,13 @@ export function useLayouts(symbol: string, base?: ChartLayout): Layouts {
     else update(setOwn(symbol, layout));
   }, [symbol, layout, update]);
 
-  const saveAsDefault = useCallback(() => {
+  const saveAsDefault = useCallback(async () => {
     const { layout: now, unreadable: blocked } = latest.current;
     // A fund has no default to save: the stock default is not its to change.
-    if (blocked || base) return;
+    if (blocked || base) return false;
     update((prev) => ({ ...prev, default: now }));
-  }, [update, base]);
+    return saveNow();
+  }, [update, saveNow, base]);
 
   const saveNamed = useCallback(
     (raw: string): NameResult => {

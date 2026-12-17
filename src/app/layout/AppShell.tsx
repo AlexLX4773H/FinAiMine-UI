@@ -11,6 +11,7 @@ import { BottomBar } from './BottomBar';
 import { Dock } from './Dock';
 import { DockProvider } from './DockContext';
 import { SampleRibbon } from './SampleRibbon';
+import { SaveNotice } from './SaveNotice';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
@@ -71,6 +72,7 @@ export function AppShell() {
         <div className={styles.head}>
           <TopBar />
           <SampleRibbon />
+          <SaveNotice />
         </div>
         <div className={styles.body} data-sidebar={sidebar} data-dock={dock} data-animate={animate}>
           {sidebar !== 'hidden' && <Sidebar state={sidebar} onToggle={toggleSidebar} />}

@@ -103,7 +103,7 @@ describe('layouts', () => {
   it('save as default affects symbols without own layout only', async () => {
     const { result, rerender } = await mount('TCS', { perSymbol: { INFY: WEEKLY } });
     act(() => result.current.dispatch({ type: 'setType', value: 'area' }));
-    act(() => result.current.saveAsDefault());
+    act(() => void result.current.saveAsDefault());
     await settle();
     expect(saved()?.default).toMatchObject({ type: 'area' });
     // A stock with a layout of its own keeps it.
@@ -118,7 +118,7 @@ describe('layouts', () => {
 
   it('save as default does not give the stock a layout of its own', async () => {
     const { result } = await mount('TCS');
-    act(() => result.current.saveAsDefault());
+    act(() => void result.current.saveAsDefault());
     await settle();
     expect(saved()?.perSymbol).toEqual({});
   });
@@ -379,7 +379,7 @@ describe('when the saved layouts could not be read', () => {
     // The chart still works, for now.
     act(() => result.current.dispatch({ type: 'setRange', value: '1Y' }));
     expect(result.current.layout.range).toBe('1Y');
-    act(() => result.current.saveAsDefault());
+    act(() => void result.current.saveAsDefault());
     act(() => result.current.deleteNamed('Mine'));
     act(() => result.current.resetChart());
     let outcome!: ReturnType<typeof result.current.saveNamed>;
