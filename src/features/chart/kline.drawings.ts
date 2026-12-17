@@ -18,7 +18,11 @@ const FILL_ALPHA = 0.12;
  */
 interface ClickStore {
   getClickOverlayInfo: () => { paneId: string };
-  setClickOverlayInfo: (info: { paneId: string; overlay: null; figureType: 'none'; figureIndex: -1; figure: null }, selected: () => void, deselected: () => void) => void;
+  setClickOverlayInfo: (
+    info: { paneId: string; overlay: Overlay | null; figureType: string; figureIndex: number; figure: unknown },
+    selected: () => void,
+    deselected: () => void,
+  ) => void;
 }
 
 const hasClickStore = (store: unknown): store is ClickStore =>
@@ -34,6 +38,8 @@ export type DrawingsApi = Pick<
   | 'getDrawings'
   | 'setDrawings'
   | 'removeSelectedDrawing'
+  | 'cycleDrawing'
+  | 'deselectDrawing'
   | 'clearDrawings'
   | 'styleSelectedDrawing'
   | 'finishNote'
@@ -152,6 +158,19 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
     store.setClickOverlayInfo({ paneId: store.getClickOverlayInfo().paneId, overlay: null, figureType: 'none', figureIndex: -1, figure: null }, nothing, nothing);
   };
 
+  /**
+   * Tells the library the drawing is the one clicked, as a click would have, without our callbacks (the selection is made
+   * here). Then a click on empty plot, or on another drawing, lets this one go through its own `onDeselected`, and a click on
+   * this one is not taken for a new selection.
+   */
+  const rememberClick = (o: Overlay) => {
+    const store = (chart as unknown as { getChartStore?: () => unknown }).getChartStore?.();
+    if (!hasClickStore(store)) return;
+    const nothing = () => undefined;
+    const figure = { key: 'point_0', type: 'circle', attrs: {} };
+    store.setClickOverlayInfo({ paneId: store.getClickOverlayInfo().paneId, overlay: o, figureType: 'point', figureIndex: 0, figure }, nothing, nothing);
+  };
+
   /** Lets go of the selection from here: the library keeps the drawing click-selected, so its handles go back to platinum. */
   const deselect = () => {
     const id = selectedId;
@@ -211,6 +230,10 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
         forgetClick();
         return;
       }
+      // One the keyboard selected is not the library's to let go of, so it is let go of here.
+      if (selectedId !== null && selectedId !== overlay.id && find(selectedId)) {
+        chart.overrideOverlay({ id: selectedId, styles: { point: restingPoint() } });
+      }
       chart.overrideOverlay({ id: overlay.id, styles: { point: SELECTED_POINT } });
       select(overlay.id);
     },
@@ -269,6 +292,34 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
         track(id);
         if (id !== null && locked) chart.overrideOverlay({ id, styles: { point: LOCKED_POINT } });
       });
+    },
+
+    cycleDrawing(step) {
+      // What a click could select: whole drawings that are not locked, and none at all while they are locked or hidden.
+      const list =
+        locked || !visible
+          ? []
+          : chart
+              .getOverlays()
+              .filter((o) => finished(o) && !removing.has(o.id) && !o.lock && toolForOverlay(o.name) !== null)
+              .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+      if (list.length === 0) return null;
+      const at = selectedId === null ? -1 : list.findIndex((o) => o.id === selectedId);
+      const next = at === -1 ? (step === 1 ? 0 : list.length - 1) : (at + step + list.length) % list.length;
+      const chosen = list[next];
+      const tool = toolForOverlay(chosen.name);
+      if (tool === null) return null;
+      if (selectedId !== null && selectedId !== chosen.id && find(selectedId)) {
+        chart.overrideOverlay({ id: selectedId, styles: { point: restingPoint() } });
+      }
+      chart.overrideOverlay({ id: chosen.id, styles: { point: SELECTED_POINT } });
+      rememberClick(chosen);
+      select(chosen.id);
+      return { tool, index: next + 1, count: list.length };
+    },
+
+    deselectDrawing() {
+      deselect();
     },
 
     removeSelectedDrawing() {

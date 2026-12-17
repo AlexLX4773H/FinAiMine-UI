@@ -540,7 +540,7 @@ Shortcuts are TradingView's, where it has them.
 **Drawing behaviour**
 
 - **Style:** drawings default to `--platinum` at 1px. When selected they show gold handles plus a small floating style bar (colour from the series palette, width, line style, delete).
-- **Keys:** `Del` removes the selection; `Ctrl Z` / `Ctrl Y` undo and redo.
+- **Keys:** `Del` removes the selection; `Ctrl Z` / `Ctrl Y` undo and redo. With the chart focused, `[` and `]` (or `Page Up` and `Page Down`, for keyboards that need AltGr for brackets) select the previous and next drawing in the order they were made, round the ends; the selected drawing has the same gold handles and style bar as a click selection, `Esc` lets it go (a tool in use takes the first `Esc`), and the live region says, for example, "Trend line selected, 2 of 5".
 - **Scope:** drawings belong to **the stock** (they're anchored to prices and dates), not to layouts, and they're saved per user.
 - **Phones:** below 600px wide the column is hidden, with a note in the toolbar's overflow menu: *"Drawing tools need a larger screen."* Existing drawings still show.
 
@@ -598,6 +598,7 @@ Users type an expression, name it, and plot it. Saved formulas appear under **My
   - `←` `→` move the crosshair one bar.
   - `+` `−` zoom.
   - `Home` / `End` jump to the start or end.
+  - `[` `]` (or `Page Up` / `Page Down`) select the previous or next drawing; `Del` removes it and `Esc` lets it go (§9.2).
 - **Live region:** a polite `aria-live` region announces the crosshair's date and close when it is moved by keyboard.
 - **View as table:** a toggle in the toolbar's overflow menu shows the visible range as a plain table (date, O/H/L/C, volume, delivery %, added indicator values). It is the accessible alternative to the canvas.
 - **End-of-day honesty:** the last bar's price label reads the close date, e.g. `2,941.10 · 9 Dec`. Nothing pulses or "updates".
@@ -671,7 +672,7 @@ The UI codes against these shapes. Building them is FinAiMine-AI work, in a sepa
 
 - Contrast as in §6.1. All text passes AA on every surface, and control outlines use `--border-control` (3:1).
 - **Focus:** a visible ring on every control, `2px --gold-bright` with a 2px offset (inherited).
-- **Keyboard:** everything works from the keyboard. Menus, popovers and the palette use accessible primitives (§14), with a focus trap only in the overlay dock drawer and the palette.
+- **Keyboard:** everything works from the keyboard, with one exception: drawing new shapes needs a pointer (choosing anchor points without one is not designed). Existing drawings can be selected, restyled and deleted from the keyboard (§9.2). Menus, popovers and the palette use accessible primitives (§14), with a focus trap only in the overlay dock drawer and the palette.
 - **Up/down** is never colour-only (§6.1).
 - **Charts** have the table alternative and the live region (§9.6). Sparklines are decorative (`aria-hidden`), and the figures beside them carry the meaning.
 - **Motion:** honours `prefers-reduced-motion`. No flashing.

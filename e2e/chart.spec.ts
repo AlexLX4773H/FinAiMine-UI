@@ -78,6 +78,40 @@ test('a trend line is drawn with Alt+T and two clicks, and survives a reload', a
   expect(errors).toEqual([]);
 });
 
+test('a drawing is selected and deleted from the keyboard: ] to select, Escape to let go, Delete to remove', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'Drawing tools need a larger screen.');
+  const errors = watchErrors(page);
+  const stage = await openStock(page);
+  const remove = page.getByRole('button', { name: 'Remove all drawings' });
+  const styleBar = page.getByRole('toolbar', { name: 'Selected drawing' });
+  // Placing a new drawing needs a pointer; everything after that is the keyboard's.
+  await stage.focus();
+  await page.keyboard.press('Alt+t');
+  const box = await stage.boundingBox();
+  if (box === null) throw new Error('the chart has no box');
+  await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.3);
+  await page.mouse.click(box.x + box.width * 0.65, box.y + box.height * 0.4);
+  await expect(remove).not.toHaveAttribute('aria-disabled', 'true');
+
+  // A drawing that has just been placed is selected; Esc lets it go and the drawing stays.
+  await expect(styleBar).toBeVisible();
+  await stage.focus();
+  await page.keyboard.press('Escape');
+  await expect(styleBar).toHaveCount(0);
+  await expect(remove).not.toHaveAttribute('aria-disabled', 'true');
+
+  // ] selects it again: the style bar is back, and the chart says which drawing of how many.
+  await page.keyboard.press(']');
+  await expect(styleBar).toBeVisible();
+  await expect(stage.getByRole('status')).toHaveText('Trend line selected, 1 of 1');
+
+  await page.keyboard.press('Delete');
+  await expect(styleBar).toHaveCount(0);
+  await expect(remove).toHaveAttribute('aria-disabled', 'true');
+  await expect(stage.getByRole('status')).toHaveText('Trend line deleted');
+  expect(errors).toEqual([]);
+});
+
 test('a formula plots and shows in the legend', async ({ page }) => {
   const errors = watchErrors(page);
   await openStock(page);

@@ -104,6 +104,8 @@ export function makeFake(): Fake {
       drawings.value = d;
     }),
     removeSelectedDrawing: vi.fn(),
+    cycleDrawing: vi.fn(() => null),
+    deselectDrawing: vi.fn(),
     clearDrawings: vi.fn(),
     styleSelectedDrawing: vi.fn(),
     finishNote: vi.fn(),

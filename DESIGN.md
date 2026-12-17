@@ -329,6 +329,8 @@ A meta line in `silver-dim` 11px (source, time in IST), the sentiment label at t
 ### Chart
 Candles and every chart colour are read from the tokens at runtime (a canvas cannot read `var()`). Up candles are hollow with an `up` outline; down candles are filled `down`. The grid is horizontal only, in `border`. The last-price line is a dashed `silver-dim` line with a plate on `surface-2`; the crosshair is dashed `silver`. Histograms and volume sit back at 60% opacity. Drawings are platinum 1px until selected, when their handles turn gold. Delivery spikes are silver diamonds drawn on the price pane. Indicator lines take the series set in order.
 
+**Keyboard and drawings.** With the chart focused, `[` and `]` (or Page Up and Page Down, for keyboards where a bracket needs AltGr) select the previous and next drawing in the order they were made, round the ends, with the same gold handles and style bar as a click; the live region says "Trend line selected, 2 of 5", at most once in 400 ms. `Del` removes the selected drawing and `Esc` lets it go. Exception: drawing a new shape needs a pointer; existing drawings can be selected, restyled and deleted from the keyboard.
+
 ## Do's and Don'ts
 
 ### Do:

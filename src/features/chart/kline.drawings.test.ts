@@ -377,6 +377,116 @@ describe('the selection', () => {
   });
 });
 
+describe('selecting from the keyboard', () => {
+  const three = () => drawings.setDrawings([
+    { name: 'segment', points: [A, B] },
+    { name: 'horizontalStraightLine', points: [A] },
+    { name: 'finaiRect', points: [A, B] },
+  ]);
+
+  it('starts at the first drawing going forward and the last going back, and says which of how many', () => {
+    three();
+    expect(drawings.cycleDrawing(1)).toEqual({ tool: 'trend', index: 1, count: 3 });
+    drawings.deselectDrawing();
+    expect(drawings.cycleDrawing(-1)).toEqual({ tool: 'rect', index: 3, count: 3 });
+  });
+
+  it('steps through the drawings in the order they were made, and wraps round', () => {
+    three();
+    const said = [1, 1, 1, 1].map(() => drawings.cycleDrawing(1)?.index);
+    expect(said).toEqual([1, 2, 3, 1]);
+    expect(drawings.cycleDrawing(-1)).toMatchObject({ index: 3 });
+  });
+
+  it('gives the drawing the treatment of a click: gold handles and a selection report with its style', () => {
+    three();
+    drawings.cycleDrawing(1);
+    expect(fake.overlays[0].styles.point.color).toBe(colors.gold);
+    expect(selections[selections.length - 1]).toEqual({
+      id: fake.overlays[0].id,
+      tool: 'trend',
+      style: { color: colors.platinum, width: 1, line: 'solid' },
+    });
+    // The next one takes the gold, and the one let go goes back to platinum.
+    drawings.cycleDrawing(1);
+    expect(fake.overlays[0].styles.point.color).toBe(colors.platinum);
+    expect(fake.overlays[1].styles.point.color).toBe(colors.gold);
+    expect(selections[selections.length - 1]?.tool).toBe('hline');
+  });
+
+  it('leaves the drawings as they were: it is not a change', () => {
+    three();
+    changes = 0;
+    drawings.cycleDrawing(1);
+    drawings.cycleDrawing(1);
+    drawings.deselectDrawing();
+    expect(changes).toBe(0);
+    expect(drawings.getDrawings()).toHaveLength(3);
+  });
+
+  it('deletes the drawing it selected, as one change', () => {
+    three();
+    drawings.cycleDrawing(1);
+    drawings.cycleDrawing(1);
+    drawings.removeSelectedDrawing();
+    expect(fake.overlays.map((o) => o.name)).toEqual(['segment', 'finaiRect']);
+    expect(changes).toBe(1);
+    expect(selections[selections.length - 1]).toBeNull();
+  });
+
+  it('lets go of the selection on deselect, and the drawing stays', () => {
+    three();
+    drawings.cycleDrawing(1);
+    drawings.deselectDrawing();
+    expect(selections[selections.length - 1]).toBeNull();
+    expect(fake.overlays).toHaveLength(3);
+    expect(fake.overlays[0].styles.point.color).toBe(colors.platinum);
+  });
+
+  it('a click after it picks the clicked drawing up and lets the keyboard one go', () => {
+    three();
+    drawings.cycleDrawing(1);
+    fake.click(fake.overlays[2]);
+    expect(fake.overlays[0].styles.point.color).toBe(colors.platinum);
+    expect(fake.overlays[2].styles.point.color).toBe(colors.gold);
+    expect(selections[selections.length - 1]?.tool).toBe('rect');
+  });
+
+  it('a click on empty plot after it lets the keyboard selection go', () => {
+    three();
+    drawings.cycleDrawing(1);
+    fake.clickEmpty();
+    expect(selections[selections.length - 1]).toBeNull();
+    expect(fake.overlays[0].styles.point.color).toBe(colors.platinum);
+  });
+
+  it('can select again by click the drawing it had selected, once it has let go', () => {
+    three();
+    drawings.cycleDrawing(1);
+    drawings.deselectDrawing();
+    fake.click(fake.overlays[0]);
+    expect(selections[selections.length - 1]?.tool).toBe('trend');
+  });
+
+  it('has nothing to select with no drawings, with them locked or with them hidden', () => {
+    expect(drawings.cycleDrawing(1)).toBeNull();
+    three();
+    drawings.setDrawingsLocked(true);
+    expect(drawings.cycleDrawing(1)).toBeNull();
+    drawings.setDrawingsLocked(false);
+    drawings.setDrawingsVisible(false);
+    expect(drawings.cycleDrawing(1)).toBeNull();
+    drawings.setDrawingsVisible(true);
+    expect(drawings.cycleDrawing(1)).toMatchObject({ index: 1, count: 3 });
+  });
+
+  it('does not count a half-placed drawing, or a note that has no words yet', () => {
+    drawings.setDrawings([{ name: 'segment', points: [A, B] }]);
+    drawings.startDrawing('trend');
+    expect(drawings.cycleDrawing(1)).toEqual({ tool: 'trend', index: 1, count: 1 });
+  });
+});
+
 describe('a text note', () => {
   const place = () => {
     drawings.startDrawing('text');

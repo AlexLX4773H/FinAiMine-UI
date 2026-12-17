@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -200,6 +200,119 @@ describe('drawing shortcuts', () => {
     select();
     await userEvent.keyboard('{Delete}');
     expect(engine().removeSelectedDrawing).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('drawings from the keyboard', () => {
+  const said = () => screen.getByRole('status');
+
+  it(']  selects the next drawing and says which, [ the previous', async () => {
+    await mount();
+    stage().focus();
+    mockOf(engine().cycleDrawing).mockReturnValueOnce({ tool: 'trend', index: 2, count: 5 });
+    await userEvent.keyboard(']');
+    expect(engine().cycleDrawing).toHaveBeenLastCalledWith(1);
+    expect(said()).toHaveTextContent('Trend line selected, 2 of 5');
+
+    mockOf(engine().cycleDrawing).mockReturnValueOnce({ tool: 'hline', index: 1, count: 5 });
+    await userEvent.keyboard('[[');
+    expect(engine().cycleDrawing).toHaveBeenLastCalledWith(-1);
+    // Said through the chart's throttle, with the arrow keys' words: the latest, a moment later.
+    expect(said()).toHaveTextContent('Trend line selected, 2 of 5');
+    await waitFor(() => expect(said()).toHaveTextContent('Horizontal line selected, 1 of 5'));
+  });
+
+  it('PageDown and PageUp do the same, for keyboards that need AltGr for brackets', async () => {
+    await mount();
+    stage().focus();
+    mockOf(engine().cycleDrawing).mockReturnValue({ tool: 'trend', index: 1, count: 1 });
+    await userEvent.keyboard('{PageDown}{PageUp}');
+    expect(mockOf(engine().cycleDrawing).mock.calls).toEqual([[1], [-1]]);
+  });
+
+  it('says nothing and leaves the key to the browser when there is no drawing to select', async () => {
+    await mount();
+    stage().focus();
+    mockOf(engine().cycleDrawing).mockReturnValue(null);
+    const event = new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true });
+    act(() => {
+      stage().dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(false);
+    expect(said()).toHaveTextContent('');
+  });
+
+  it('does not select while a text field has the keys, or with the bars as a table', async () => {
+    await mount();
+    stage().focus();
+    const field = document.createElement('input');
+    stage().appendChild(field);
+    field.focus();
+    await userEvent.keyboard('[[]');
+    expect(engine().cycleDrawing).not.toHaveBeenCalled();
+  });
+
+  it('the style bar of the selected drawing shows, as for a click', async () => {
+    await mount();
+    stage().focus();
+    mockOf(engine().cycleDrawing).mockImplementation(() => {
+      select();
+      return { tool: 'trend', index: 1, count: 1 };
+    });
+    await userEvent.keyboard(']');
+    expect(screen.getByRole('toolbar', { name: 'Selected drawing' })).toBeInTheDocument();
+  });
+
+  it('Del removes the drawing the keys selected, and says so', async () => {
+    await mount();
+    stage().focus();
+    select();
+    await userEvent.keyboard('{Delete}');
+    expect(engine().removeSelectedDrawing).toHaveBeenCalledTimes(1);
+    expect(said()).toHaveTextContent('Trend line deleted');
+  });
+
+  it('Esc lets the selected drawing go, keeps it, and says so; a tool in use takes the Esc first', async () => {
+    await mount();
+    stage().focus();
+    select();
+    await userEvent.keyboard('{Escape}');
+    expect(engine().deselectDrawing).toHaveBeenCalledTimes(1);
+    expect(engine().removeSelectedDrawing).not.toHaveBeenCalled();
+    expect(said()).toHaveTextContent('Drawing deselected');
+
+    // With a tool in use (and a drawing selected) the first Esc is the tool's.
+    await userEvent.keyboard('{Alt>}t{/Alt}');
+    expect(pressed('Trend line (Alt T)')).toBe('true');
+    mockOf(engine().deselectDrawing).mockClear();
+    await userEvent.keyboard('{Escape}');
+    expect(engine().cancelDrawing).toHaveBeenCalledTimes(1);
+    expect(engine().deselectDrawing).not.toHaveBeenCalled();
+  });
+
+  it('Esc with nothing selected does nothing', async () => {
+    await mount();
+    stage().focus();
+    await userEvent.keyboard('{Escape}');
+    expect(engine().deselectDrawing).not.toHaveBeenCalled();
+  });
+
+  it('Esc from the style bar lets the drawing go and puts focus back on the chart', async () => {
+    await mount();
+    stage().focus();
+    select();
+    const swatch = within(screen.getByRole('toolbar', { name: 'Selected drawing' })).getAllByRole('button')[0];
+    mockOf(engine().deselectDrawing).mockImplementation(() => act(() => fake().selection.forEach((cb) => cb(null))));
+    // (A tooltip that is open takes the first Esc itself; this is the Esc of a bar whose tips are shut.)
+    fireEvent.keyDown(swatch, { key: 'Escape', code: 'Escape' });
+    expect(engine().deselectDrawing).toHaveBeenCalledTimes(1);
+    expect(stage()).toHaveFocus();
+  });
+
+  it('is in the chart\'s keyboard help', async () => {
+    await mount();
+    expect(stage().getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.body).toHaveTextContent(/Square brackets, or Page Up and Page Down, select a drawing/);
   });
 });
 

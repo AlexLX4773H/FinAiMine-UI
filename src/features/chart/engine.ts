@@ -163,6 +163,14 @@ export interface ChartEngine {
   /** Replaces every drawing. Silent: it is not reported through `onDrawingsChange`. */
   setDrawings(d: unknown[]): void;
   removeSelectedDrawing(): void;
+  /**
+   * Selects the next (`1`) or previous (`-1`) drawing in the order they were made, round the ends; with none selected it
+   * starts at the first, or the last going back. The drawing is selected as a click selects it. Says which one it chose
+   * (`index` counts from 1), or `null` when there is nothing to select: no drawings, or they are locked or hidden.
+   */
+  cycleDrawing(step: 1 | -1): { tool: DrawingTool; index: number; count: number } | null;
+  /** Lets go of the selected drawing; the drawing stays. */
+  deselectDrawing(): void;
   /** Removes every drawing, and reports it once. */
   clearDrawings(): void;
   /** Changes the selected drawing's style and reports it as one change. */

@@ -19,7 +19,7 @@ import { ComparePopover, type CompareChip } from './ComparePopover';
 import { CompareLegend, compareRows, rowText } from './CompareLegend';
 import { DrawingBar } from './DrawingBar';
 import { DrawingStyleBar } from './DrawingStyleBar';
-import { toolForShortcut } from './drawingTools';
+import { toolForShortcut, toolSpec } from './drawingTools';
 import type {
   ChartEngine,
   CompareReadout,
@@ -60,6 +60,7 @@ const ANNOUNCE_EVERY_MS = 400;
 const TABLE_OPEN_NOTE = 'Showing the bars as a table';
 const TABLE_CLOSED_NOTE = 'Showing the chart';
 const TABLE_DRAWING_NOTE = 'Drawing is off while the bars are shown as a table';
+const DESELECTED_NOTE = 'Drawing deselected';
 const LOADING_DRAWINGS = 'Your saved drawings are loading';
 const UNREADABLE_DRAWINGS = "Your saved drawings couldn't be loaded, so drawing is off rather than risk replacing them";
 
@@ -483,12 +484,11 @@ export function ChartWorkspace({
   const spoken = useRef({ indicators, readouts, bars: all.length, compared });
   spoken.current = { indicators, readouts, bars: all.length, compared };
   // Throttled: the first move now, then no more than one in `ANNOUNCE_EVERY_MS`, always the latest (see the constant).
+  // A held key (an arrow along the bars, a bracket through the drawings) repeats; each says its words through here.
   const lastSaid = useRef(Number.NEGATIVE_INFINITY);
   const waiting = useRef<{ timer: number; text: string } | null>(null);
-  useEffect(() => {
-    if (moved) {
-      const { indicators: on, readouts: read, bars: count, compared: said } = spoken.current;
-      const text = announcement(moved, announceIndicators(on, read, count), compareSeries.length > 0 ? said : '', kind);
+  const sayThrottled = useCallback(
+    (text: string) => {
       const wait = ANNOUNCE_EVERY_MS - (Date.now() - lastSaid.current);
       if (wait <= 0) {
         lastSaid.current = Date.now();
@@ -504,6 +504,13 @@ export function ChartWorkspace({
         }, wait);
         waiting.current = pending;
       }
+    },
+    [setAnnounce],
+  );
+  useEffect(() => {
+    if (moved) {
+      const { indicators: on, readouts: read, bars: count, compared: said } = spoken.current;
+      sayThrottled(announcement(moved, announceIndicators(on, read, count), compareSeries.length > 0 ? said : '', kind));
     }
     // The series are read as they are when the keyboard moves; a new series is not a move.
   }, [moved]);
@@ -558,6 +565,14 @@ export function ChartWorkspace({
     if (!event.currentTarget.contains(event.relatedTarget)) engine?.clearCrosshair();
   };
 
+  /** Selects the next or previous drawing and says which. False when there is none to select, so the key is left to the browser (Page Down scrolls). */
+  const cycleDrawings = (step: 1 | -1): boolean => {
+    const picked = engine?.cycleDrawing(step) ?? null;
+    if (!picked) return false;
+    sayThrottled(`${toolSpec(picked.tool).label} selected, ${picked.index} of ${picked.count}`);
+    return true;
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // With the bars shown as a table the arrows scroll it: the chart under it keeps still.
     if (!engine || tableView || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -585,6 +600,14 @@ export function ChartWorkspace({
         break;
       case 'End':
         move(END_STEP);
+        break;
+      case ']':
+      case 'PageDown':
+        if (!cycleDrawings(1)) return;
+        break;
+      case '[':
+      case 'PageUp':
+        if (!cycleDrawings(-1)) return;
         break;
       case '+':
       case '=':
@@ -663,9 +686,17 @@ export function ChartWorkspace({
       // Back to the cursor. A menu that was open took the Esc already (it prevents the default).
       event.preventDefault();
       startTool(null);
+    } else if (!mod && event.key === 'Escape' && selection !== null && engine) {
+      // A tool in use took the Esc above; this one lets go of the selected drawing, which stays.
+      event.preventDefault();
+      engine.deselectDrawing();
+      // The style bar the focus may have been in is gone with the selection.
+      if (event.target instanceof Element && event.target.closest('[data-drawing-ui]')) stageRef.current?.focus();
+      setAnnounce(DESELECTED_NOTE);
     } else if (!mod && event.key === 'Delete' && selection !== null && engine) {
       event.preventDefault();
       engine.removeSelectedDrawing();
+      setAnnounce(`${toolSpec(selection.tool).label} deleted`);
     }
   };
 
@@ -865,7 +896,9 @@ export function ChartWorkspace({
           </div>
         </div>
         <VisuallyHidden>
-          <span id={helpId}>Left and right arrows move along the bars. Plus and minus zoom. Home and End jump to the ends.</span>
+          <span id={helpId}>
+            Left and right arrows move along the bars. Plus and minus zoom. Home and End jump to the ends. Square brackets, or Page Up and Page Down, select a drawing. Delete removes it and Escape lets it go. A new drawing needs a pointer.
+          </span>
         </VisuallyHidden>
         <VisuallyHidden>
           <span id={summaryId}>{summary(range, interval, shown, kind)}</span>
