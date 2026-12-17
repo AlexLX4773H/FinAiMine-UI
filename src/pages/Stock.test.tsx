@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotFoundError, UnavailableError } from '../data/errors';
 import { createMemoryStore, type MemoryStore } from '../test/memoryStore';
-import { renderApp } from '../test/harness';
+import { renderApp, setWidth } from '../test/harness';
 import { detail } from '../test/stockFixtures';
 import Stock from './Stock';
 
@@ -61,6 +61,33 @@ describe('the stock page and the saved layouts', () => {
     store.failReads('layouts');
     await mount();
     expect(screen.getByTestId('chart')).toHaveTextContent('TCS');
+  });
+});
+
+describe('a failed load is announced once', () => {
+  const down = () => Promise.reject(new UnavailableError(undefined, 503));
+
+  it('when the stock and its history both fail, on a phone where the details sit under the chart too', async () => {
+    setWidth(500);
+    source.stock.mockImplementation(down);
+    source.stockHistory.mockImplementation(down);
+    await mount();
+    // The words are on the page for each place that failed; one of them is the alert.
+    expect(screen.getAllByText(/Can't reach FinAiMine right now/).length).toBeGreaterThan(1);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThan(1);
+  });
+
+  it('when only the history fails, the chart says it', async () => {
+    source.stockHistory.mockImplementation(down);
+    await mount();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('when only the stock fails, the header says it and the chart is not a second alert', async () => {
+    source.stock.mockImplementation(down);
+    await mount();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 });
 

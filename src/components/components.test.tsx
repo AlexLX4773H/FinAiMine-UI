@@ -514,6 +514,16 @@ describe('PanelError', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('is announced as an alert, unless it is the quiet one: a failure that something else on the page already announces', () => {
+    const { rerender } = render(<PanelError error={null} onRetry={() => undefined} />);
+    expect(screen.getByRole('alert')).toHaveTextContent("Can't reach FinAiMine right now.");
+    rerender(<PanelError error={null} onRetry={() => undefined} quiet />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Still there to be read and used.
+    expect(screen.getByText(/Can't reach FinAiMine right now/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
   it('never renders the error message', () => {
     render(<PanelError error={new Error('socket hang up at 10.0.0.7:8000')} onRetry={() => undefined} />);
     expect(screen.queryByText(/socket hang up/)).not.toBeInTheDocument();

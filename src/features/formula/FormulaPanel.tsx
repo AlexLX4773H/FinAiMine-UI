@@ -20,6 +20,7 @@ import { Tip } from '../../app/layout/Tip';
 import { Segmented } from '../../components/Segmented';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { SavedFormula } from '../../lib/prefs/schema';
+import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { usePref } from '../../lib/prefs/usePref';
 import { SERIES_NAMES as COLOUR_NAMES } from '../chart/indicators/catalog';
 import { seriesPalette } from '../chart/theme';
@@ -41,6 +42,8 @@ import styles from './FormulaPanel.module.css';
 
 /** How long after the last keystroke the chart and the error follow it. */
 export const PREVIEW_DELAY_MS = 250;
+/** How long typing must pause before a screen reader is told how many suggestions there are: not once for each key. */
+export const SUGGESTION_NOTE_DELAY_MS = 500;
 /** The panel starts this tall (design 9.3); the separator moves it between the limits. */
 export const PANEL_HEIGHT = 220;
 export const PANEL_MIN_HEIGHT = 160;
@@ -208,6 +211,10 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
   const items = suggestions.items;
   const listOpen = focused && !dismissed && items.length > 0;
   const current = Math.min(active, items.length - 1);
+  const suggestionNote = useDebouncedValue(
+    listOpen ? `${items.length} ${items.length === 1 ? 'suggestion' : 'suggestions'}` : '',
+    SUGGESTION_NOTE_DELAY_MS,
+  );
 
   const parts = useMemo(() => highlight(expr), [expr]);
   // A word still being typed, with suggestions open, is not yet a mistake.
@@ -561,7 +568,7 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
           )}
         </div>
         <VisuallyHidden>
-          <span role="status">{listOpen ? `${items.length} ${items.length === 1 ? 'suggestion' : 'suggestions'}` : ''}</span>
+          <span role="status">{suggestionNote}</span>
         </VisuallyHidden>
       </div>
     </section>

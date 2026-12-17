@@ -10,6 +10,11 @@ interface PanelErrorProps {
   dataUpdatedAt?: number;
   /** The cached data, shown under the notice when this session still holds some. */
   children?: ReactNode;
+  /**
+   * Not announced: another error on the same page already says this failure (a page whose stock failed says it in the
+   * header, and its details and chart need not say it again to a screen reader). Still shown, with its Try again.
+   */
+  quiet?: boolean;
 }
 
 const UNREACHABLE = "Can't reach FinAiMine right now. Nothing is shown rather than old numbers.";
@@ -20,7 +25,7 @@ function hasContent(node: ReactNode): boolean {
 }
 
 /** One panel's failure. The rest of the page keeps working, so this never takes over more than its own panel. */
-export function PanelError({ onRetry, dataUpdatedAt, children }: PanelErrorProps) {
+export function PanelError({ onRetry, dataUpdatedAt, children, quiet = false }: PanelErrorProps) {
   const hasCached = hasContent(children) && dataUpdatedAt != null && dataUpdatedAt > 0;
   if (hasCached) {
     return (
@@ -36,7 +41,7 @@ export function PanelError({ onRetry, dataUpdatedAt, children }: PanelErrorProps
     );
   }
   return (
-    <div className={styles.error} role="alert">
+    <div className={styles.error} role={quiet ? undefined : 'alert'}>
       <p className={styles.text}>{UNREACHABLE}</p>
       <button type="button" className={styles.retry} onClick={onRetry}>
         Try again

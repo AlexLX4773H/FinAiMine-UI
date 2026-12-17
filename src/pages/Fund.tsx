@@ -57,7 +57,8 @@ export default function Fund() {
 
   const details = useMemo(() => {
     if (fund.data) return <FundDetails detail={fund.data} nav={navHistory} range={range} />;
-    if (fund.isError) return <PanelError error={fund.error} onRetry={() => void fund.refetch()} dataUpdatedAt={fund.dataUpdatedAt} />;
+    // The header says this failure; the details do not say it again.
+    if (fund.isError) return <PanelError quiet error={fund.error} onRetry={() => void fund.refetch()} dataUpdatedAt={fund.dataUpdatedAt} />;
     return (
       <div className={styles.loading} aria-hidden="true">
         <Skeleton height={168} />
@@ -114,7 +115,7 @@ export default function Fund() {
       )}
       <div className={styles.chart}>
         {(navQuery.isPending || layoutStatus === 'loading') && !navQuery.isError && <Skeleton height="100%" />}
-        {navQuery.isError && <PanelError error={navQuery.error} onRetry={() => void navQuery.refetch()} dataUpdatedAt={navQuery.dataUpdatedAt} />}
+        {navQuery.isError && <PanelError quiet={fund.isError} error={navQuery.error} onRetry={() => void navQuery.refetch()} dataUpdatedAt={navQuery.dataUpdatedAt} />}
         {navQuery.data && navQuery.data.points.length === 0 && (
           <EmptyState title="No NAV history yet">NAVs appear once the warehouse holds them for {name}.</EmptyState>
         )}

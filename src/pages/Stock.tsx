@@ -54,7 +54,8 @@ export default function Stock() {
   }, [niftyData, niftyFailed, niftyError, niftyUpdatedAt, refetchNifty]);
   const details = useMemo(() => {
     if (stock.data) return <DetailsTab detail={stock.data} bars={bars ?? []} nifty={niftyHistory} range={range} />;
-    if (stock.isError) return <PanelError error={stock.error} onRetry={() => void stock.refetch()} dataUpdatedAt={stock.dataUpdatedAt} />;
+    // The header says this failure; the details do not say it again.
+    if (stock.isError) return <PanelError quiet error={stock.error} onRetry={() => void stock.refetch()} dataUpdatedAt={stock.dataUpdatedAt} />;
     return (
       <div className={styles.loading} aria-hidden="true">
         <Skeleton height={168} />
@@ -112,7 +113,7 @@ export default function Stock() {
       <div className={styles.chart}>
         {(history.isPending || layoutStatus === 'loading') && !history.isError && <Skeleton height="100%" />}
         {history.isError && (
-          <PanelError error={history.error} onRetry={() => void history.refetch()} dataUpdatedAt={history.dataUpdatedAt} />
+          <PanelError quiet={stock.isError} error={history.error} onRetry={() => void history.refetch()} dataUpdatedAt={history.dataUpdatedAt} />
         )}
         {history.data && history.data.bars.length === 0 && (
           <EmptyState title="No price history yet">Prices appear once the warehouse holds sessions for {name}.</EmptyState>

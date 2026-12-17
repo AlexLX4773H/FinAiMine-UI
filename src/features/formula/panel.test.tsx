@@ -554,3 +554,29 @@ describe('the preview on the chart', () => {
     expect(screen.queryByRole('group', { name: /preview/ })).toBeNull();
   });
 });
+
+describe('the suggestion count in the live region', () => {
+  const said = () => within(panel()).getAllByRole('status').map((s) => s.textContent).join('');
+
+  it('is not said while the user is typing, and is said once they pause', async () => {
+    const user = userEvent.setup();
+    await mount();
+    await write(user, 'cl');
+    // Typed just now: the list is open, but a screen reader is not told its length for each key.
+    expect(screen.getAllByRole('option').length).toBeGreaterThan(0);
+    expect(said()).toBe('');
+
+    await waitFor(() => expect(said()).toMatch(/^\d+ suggestions?$/), { timeout: 2000 });
+    const count = screen.getAllByRole('option').length;
+    expect(said()).toBe(`${count} ${count === 1 ? 'suggestion' : 'suggestions'}`);
+  });
+
+  it('says nothing once the list is closed', async () => {
+    const user = userEvent.setup();
+    await mount();
+    await write(user, 'cl');
+    await waitFor(() => expect(said()).not.toBe(''), { timeout: 2000 });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(said()).toBe(''), { timeout: 2000 });
+  });
+});
