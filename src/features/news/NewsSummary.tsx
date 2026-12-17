@@ -44,7 +44,7 @@ function Body({ summary, showTotal }: { summary: Summary; showTotal: boolean }) 
       {summary.daily_14.some((d) => d.bullish + d.bearish + d.neutral > 0) && (
         <div className={styles.strip}>
           <Strip days={summary.daily_14} />
-          <p className={styles.note}>Last 14 days, whatever the date range.</p>
+          <p className={styles.note}>Last 14 days. The date range doesn't apply.</p>
         </div>
       )}
       {summary.most_covered.length > 0 && (

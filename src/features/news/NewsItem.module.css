@@ -28,14 +28,17 @@
   overflow-wrap: anywhere;
 }
 
-/* The sentiment sits at the far end of the line where there is room, as the design draws it. */
 .label {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-1);
-  margin-left: auto;
   color: var(--silver);
   font-weight: 500;
+}
+
+/* On the page the sentiment sits at the far end of the line, as the design draws it; the narrow dock keeps it beside the source. */
+.item[data-variant='page'] .label {
+  margin-left: auto;
 }
 
 .label[data-label='bullish'] {

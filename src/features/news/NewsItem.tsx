@@ -36,7 +36,7 @@ export function NewsListItem({ item, variant }: NewsListItemProps) {
   const label = item.sentiment_label === null ? null : LABELS[item.sentiment_label];
   const page = variant === 'page';
   return (
-    <li className={styles.item} data-article="" tabIndex={-1}>
+    <li className={styles.item} data-article="" data-variant={variant} tabIndex={-1}>
       <p className={styles.meta}>
         <time dateTime={item.published_at_ist}>{page ? newsClock(item.published_at_ist) : newsTime(item.published_at_ist)}</time>
         <span className={styles.source}>{item.source}</span>

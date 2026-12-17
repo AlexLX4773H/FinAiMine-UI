@@ -145,7 +145,8 @@ export default function News() {
   const today = istToday();
   const apiQuery = useMemo(() => toApiQuery(view, today, watchSymbols), [view, today, watchSymbols]);
   const query = useNewsInfinite(apiQuery, { enabled: !blocked });
-  const { data } = query;
+  // Not asked, so not shown: while blocked the address of the query can be one the unfiltered read already cached.
+  const data = blocked ? undefined : query.data;
 
   const items = useMemo(() => {
     const seen = new Map<string, NewsItem>();
@@ -173,6 +174,15 @@ export default function News() {
     setAnnouncement(loadedMessage(items.length - before, items.length));
   }, [items.length]);
 
+  // A failed page loads nothing, so "Load more" is not pending any more; focus goes to the way to try again.
+  const footerRef = useRef<HTMLDivElement>(null);
+  const nextPageFailed = query.isError && query.isFetchNextPageError;
+  useEffect(() => {
+    if (!nextPageFailed) return;
+    shownBefore.current = null;
+    footerRef.current?.querySelector('button')?.focus();
+  }, [nextPageFailed]);
+
   const loadMore = () => {
     if (query.isFetchingNextPage) return;
     shownBefore.current = items.length;
@@ -183,10 +193,11 @@ export default function News() {
   const clear = () => change({ symbols: [], sentiment: undefined, source: undefined, mine: false });
 
   const newest = items[0] ? newsTime(items[0].published_at_ist) : null;
-  const nextPageFailed = query.isError && query.isFetchNextPageError;
 
   const footer = nextPageFailed ? (
-    <PanelError error={query.error} onRetry={loadMore} />
+    <div ref={footerRef}>
+      <PanelError error={query.error} onRetry={loadMore} />
+    </div>
   ) : query.hasNextPage ? (
     <button type="button" className={styles.more} aria-disabled={query.isFetchingNextPage || undefined} onClick={loadMore}>
       {query.isFetchingNextPage ? 'Loading\u2026' : 'Load more'}

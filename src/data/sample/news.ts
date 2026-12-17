@@ -1,7 +1,8 @@
 // Sample news: article generation, the per-day sentiment stats and the /api/news endpoint logic.
 
 import type { DayCounts, NewsItem, NewsQuery, NewsResponse, SentimentLabel } from '../contract';
-import { addDays, SAMPLE_AS_OF } from './dates';
+import { istToday } from '../../lib/format';
+import { addDays, SAMPLE_AS_OF, toMs } from './dates';
 import { byText, clamp, gaussian, pick, rngFor, round } from './rng';
 import { sha1 } from './sha1';
 import { SAMPLE_SOURCE, type Rand, type StockSeries, type World } from './types';
@@ -173,9 +174,21 @@ function cursorStart(items: NewsItem[], cursor: string | undefined): number {
   return at < 0 ? items.length : at;
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * A page asks for "the last N days" as a `from` counted from today and no `to`, which the API ends today. The sample
+ * world ends on its own date, so the same number of days is counted back from there instead: the window keeps its
+ * length and still holds the sample's news, whatever day the clock says. (The one place the sample source reads the clock.)
+ */
+function sampleFrom(from: string): string {
+  const days = Math.max(0, Math.round((toMs(istToday()) - toMs(from)) / DAY_MS));
+  return addDays(SAMPLE_AS_OF, -days);
+}
+
 export function newsResponse(world: World, q: NewsQuery & { cursor?: string }): NewsResponse {
   const to = q.to ?? SAMPLE_AS_OF;
-  const from = q.from ?? addDays(to, -6);
+  const from = q.from === undefined ? addDays(to, -6) : q.to === undefined ? sampleFrom(q.from) : q.from;
   const symbols = (q.symbols ?? []).map((s) => s.toUpperCase()).filter(Boolean);
   const inWindow = (a: NewsItem) => {
     const date = a.published_at_ist.slice(0, 10);

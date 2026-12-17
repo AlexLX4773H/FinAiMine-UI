@@ -266,6 +266,25 @@ describe('createSampleSource', () => {
     expect(first.summary.daily_14).toHaveLength(14);
   });
 
+  it('keeps a "from" with no "to" the same length but ends it at the sample date, whatever day the clock says', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Long after the sample's last day: a window counted back from the clock would hold nothing.
+      vi.setSystemTime(new Date('2027-02-17T06:00:00Z'));
+      const week = await allNews();
+      const month = await allNews({ from: '2027-01-19' }); // the 30 days ending on 17 Feb 2027
+      expect(week.length).toBeGreaterThan(0);
+      expect(month.length).toBeGreaterThan(week.length);
+      const days = month.map((n) => n.published_at_ist.slice(0, 10)).sort();
+      expect(days[days.length - 1]).toBe(ANCHOR);
+      expect(days[0]).toBe('2026-11-10');
+      // A window that names both ends is taken as written.
+      expect((await allNews({ from: '2026-11-01', to: '2026-11-03' })).every((n) => n.published_at_ist.slice(0, 10) <= '2026-11-03')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('filters news by symbols, sentiment, source and window', async () => {
     const byStock = await allNews({ symbols: ['HDFCBANK'] });
     expect(byStock.length).toBeGreaterThan(0);
@@ -317,23 +336,23 @@ describe('createSampleSource', () => {
     ]);
     const olderTotal = older.reduce((t, d) => t + d.bullish + d.bearish + d.neutral, 0);
     expect(olderTotal).toBeGreaterThan(0);
-    const wide = await allNews({ from: '2026-11-26' });
+    const wide = await allNews({ from: '2026-11-26', to: ANCHOR });
     const labelled = (date: string) => wide.filter((n) => n.published_at_ist.startsWith(date) && n.sentiment_label).length;
     for (const d of byDefault.summary.daily_14) expect(d.bullish + d.bearish + d.neutral).toBe(labelled(d.date));
 
     // An explicit from/to does not change it either.
-    expect((await source.news({ from: ANCHOR })).summary.daily_14).toEqual(byDefault.summary.daily_14);
+    expect((await source.news({ from: ANCHOR, to: ANCHOR })).summary.daily_14).toEqual(byDefault.summary.daily_14);
     expect((await source.news({ from: '2026-11-01', to: '2026-12-02' })).summary.daily_14).toHaveLength(14);
 
     // Other filters still apply, the source filter included.
     const outlet = byDefault.items[0].source;
     const bySource = await source.news({ source: outlet });
-    const expected = (await allNews({ from: '2026-11-26', source: outlet })).filter((n) => n.sentiment_label);
+    const expected = (await allNews({ from: '2026-11-26', to: ANCHOR, source: outlet })).filter((n) => n.sentiment_label);
     const total = bySource.summary.daily_14.reduce((t, d) => t + d.bullish + d.bearish + d.neutral, 0);
     expect(total).toBe(expected.length);
     const bank = await source.news({ symbols: ['HDFCBANK'] });
     const bankTotal = bank.summary.daily_14.reduce((t, d) => t + d.bullish + d.bearish + d.neutral, 0);
-    expect(bankTotal).toBe((await allNews({ from: '2026-11-26', symbols: ['HDFCBANK'] })).filter((n) => n.sentiment_label).length);
+    expect(bankTotal).toBe((await allNews({ from: '2026-11-26', to: ANCHOR, symbols: ['HDFCBANK'] })).filter((n) => n.sentiment_label).length);
   });
 
   it('lists every source in the window whatever the source filter', async () => {
@@ -351,15 +370,15 @@ describe('createSampleSource', () => {
     expect(bank.summary.sources).toEqual(bankSources);
     expect((await source.news({ symbols: ['HDFCBANK'], source: bankSources[0] })).summary.sources).toEqual(bankSources);
     // Outside the window the sources come from that window only.
-    expect((await source.news({ from: '2026-12-09' })).summary.sources.length).toBeGreaterThan(0);
+    expect((await source.news({ from: '2026-12-09', to: ANCHOR })).summary.sources.length).toBeGreaterThan(0);
   });
 
   it('writes news in neutral market wording, never attributing events to a company', async () => {
-    const headlines = (await allNews({ from: '2026-10-26' })).map((n) => n.headline);
+    const headlines = (await allNews({ from: '2026-10-26', to: ANCHOR })).map((n) => n.headline);
     expect(headlines.length).toBeGreaterThan(100);
     const banned = /regulat|probe|fraud|default|lawsuit|notice|penalt|investigat|raid|scam|order|guidance|estimates|appoint|meeting|filing|margin/i;
     for (const h of new Set(headlines)) expect(h, h).not.toMatch(banned);
-    const bearish = await allNews({ sentiment: 'bearish', from: '2026-10-26' });
+    const bearish = await allNews({ sentiment: 'bearish', from: '2026-10-26', to: ANCHOR });
     expect(bearish.length).toBeGreaterThan(0);
     for (const n of bearish) {
       if (n.url === SAMPLE_EDGE.sharedUrl) continue;

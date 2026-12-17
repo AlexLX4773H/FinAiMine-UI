@@ -19,7 +19,6 @@ vi.mock('../watchlist/useWatchlist', () => ({
   useWatchlist: () => ({ items: watched.items, status: watched.status, has: () => false, add: vi.fn(), remove: vi.fn(), move: vi.fn() }),
 }));
 
-const DASH = '\u2014';
 const sampleStocks: StocksResponse = await createSampleSource().stocks();
 
 function article(patch: Partial<NewsItem> & { id: string }): NewsItem {
@@ -154,26 +153,24 @@ describe('the feed', () => {
     // The machine is west of IST, where these instants are still the 9th: only an IST-aware grouping can get this right.
     vi.stubEnv('TZ', 'America/Los_Angeles');
     expect(new Date('2026-12-10T03:00:00Z').getDate()).toBe(9);
-    {
-      serve(
-        page([
-          article({ id: 'a', published_at_ist: '2026-12-10T00:00:01+05:30', headline: 'just after midnight' }),
-          article({ id: 'b', published_at_ist: '2026-12-09T18:31:00Z', headline: 'utc, after midnight there' }),
-          article({ id: 'c', published_at_ist: '2026-12-09T23:59:59+05:30', headline: 'just before midnight' }),
-          article({ id: 'd', published_at_ist: '2026-12-09T18:29:59Z', headline: 'utc, before midnight there' }),
-        ]),
-      );
-      await mount();
-      const feed = screen.getByRole('region', { name: 'News feed' });
-      const days = within(feed).getAllByRole('heading', { level: 2 });
-      expect(days.map((h) => h.textContent)).toEqual(['Thursday 10 December', 'Wednesday 9 December']);
-      const groups = within(feed).getAllByRole('region');
-      expect(within(groups[0]).getAllByRole('listitem').filter((li) => li.hasAttribute('data-article')).map((li) => within(li).getByText(/^\d\d:\d\d$/).textContent)).toEqual(['00:00', '00:01']);
-      expect(within(groups[1]).getAllByRole('listitem').filter((li) => li.hasAttribute('data-article')).map((li) => within(li).getByText(/^\d\d:\d\d$/).textContent)).toEqual(['23:59', '23:59']);
-      expect(within(groups[0]).getByText('just after midnight')).toBeInTheDocument();
-      expect(within(groups[0]).getByText('utc, after midnight there')).toBeInTheDocument();
-      expect(within(groups[1]).getByText('just before midnight')).toBeInTheDocument();
-    }
+    serve(
+      page([
+        article({ id: 'a', published_at_ist: '2026-12-10T00:00:01+05:30', headline: 'just after midnight' }),
+        article({ id: 'b', published_at_ist: '2026-12-09T18:31:00Z', headline: 'utc, after midnight there' }),
+        article({ id: 'c', published_at_ist: '2026-12-09T23:59:59+05:30', headline: 'just before midnight' }),
+        article({ id: 'd', published_at_ist: '2026-12-09T18:29:59Z', headline: 'utc, before midnight there' }),
+      ]),
+    );
+    await mount();
+    const feed = screen.getByRole('region', { name: 'News feed' });
+    const days = within(feed).getAllByRole('heading', { level: 2 });
+    expect(days.map((h) => h.textContent)).toEqual(['Thursday 10 December', 'Wednesday 9 December']);
+    const groups = within(feed).getAllByRole('region');
+    expect(within(groups[0]).getAllByRole('listitem').filter((li) => li.hasAttribute('data-article')).map((li) => within(li).getByText(/^\d\d:\d\d$/).textContent)).toEqual(['00:00', '00:01']);
+    expect(within(groups[1]).getAllByRole('listitem').filter((li) => li.hasAttribute('data-article')).map((li) => within(li).getByText(/^\d\d:\d\d$/).textContent)).toEqual(['23:59', '23:59']);
+    expect(within(groups[0]).getByText('just after midnight')).toBeInTheDocument();
+    expect(within(groups[0]).getByText('utc, after midnight there')).toBeInTheDocument();
+    expect(within(groups[1]).getByText('just before midnight')).toBeInTheDocument();
   });
 
   it('puts an article with no usable time at the end, under its own heading', async () => {
@@ -324,6 +321,45 @@ describe('the feed', () => {
     await waitFor(() => expect(articles()).toHaveLength(2));
   });
 
+  it('moves focus to Try again when the next page fails, and says nothing was loaded', async () => {
+    source.news
+      .mockReset()
+      .mockResolvedValueOnce(page([article({ id: 'a1' })], 'c1'))
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue(page([article({ id: 'b1' }), article({ id: 'b2' })]));
+    source.stocks.mockReset().mockResolvedValue(sampleStocks);
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    await waitFor(() => expect(retry).toHaveFocus());
+    expect(screen.getByRole('status', { name: 'Feed updates' })).toHaveTextContent('');
+
+    // Trying again is a fresh "Load more": focus goes to the first article it brings in.
+    await user.click(retry);
+    await waitFor(() => expect(articles()).toHaveLength(3));
+    expect(articles()[1]).toHaveFocus();
+    expect(screen.getByRole('status', { name: 'Feed updates' })).toHaveTextContent('2 more articles loaded. 3 shown.');
+  });
+
+  it('does not carry a failed "Load more" over to a later read that adds articles', async () => {
+    source.news
+      .mockReset()
+      .mockResolvedValueOnce(page([article({ id: 'a1' })], 'c1'))
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue(page([article({ id: 'a1' }), article({ id: 'z9' })]));
+    source.stocks.mockReset().mockResolvedValue(sampleStocks);
+    const { user, client } = await mount();
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByRole('button', { name: 'Try again' });
+    // Something else re-reads the news (a refocus, an invalidation) and it now has two articles.
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['news'] });
+    });
+    await waitFor(() => expect(articles()).toHaveLength(2));
+    expect(articles()[1]).not.toHaveFocus();
+    expect(screen.getByRole('status', { name: 'Feed updates' })).toHaveTextContent('');
+  });
+
   it('asks for the news of a stock from the address, as Markets and the stock page link to it', async () => {
     serve(page([article({ id: 'a' })]));
     await mount('/news?symbols=RELIANCE');
@@ -343,6 +379,7 @@ describe('the summary', () => {
     expect(within(summary).queryByText(/loaded/i)).toBeNull();
     expect(within(summary).getByRole('link', { name: 'RELIANCE' })).toHaveAttribute('href', '/news?symbols=RELIANCE');
     expect(within(summary).getByText('(9)')).toBeInTheDocument();
+    expect(within(summary).getByText("Last 14 days. The date range doesn't apply.")).toBeInTheDocument();
     expect(within(summary).getByRole('table', { name: 'News sentiment by day' })).toBeInTheDocument();
   });
 
@@ -483,6 +520,22 @@ describe('only my watchlist', () => {
     await waitFor(() => expect(source.news).toHaveBeenCalled());
   });
 
+  it('shows nothing from the unfiltered read once "mine" has nothing to ask about', async () => {
+    serve(page([article({ id: 'a', published_at_ist: '2026-12-09T18:42:00+05:30' })]));
+    const { user } = await mount('/news');
+    expect(screen.getByText('Times in IST · newest 9 Dec, 18:42 IST')).toBeInTheDocument();
+    expect(within(screen.getByRole('combobox', { name: 'Source' })).getAllByRole('option')).toHaveLength(3);
+
+    // The same address the unfiltered read used (no symbols), so its cached answer is still there.
+    await user.click(screen.getByRole('button', { name: 'Only my watchlist' }));
+    expect(screen.getByText(/watchlist is empty/i)).toBeInTheDocument();
+    expect(screen.getByText('Times in IST')).toBeInTheDocument();
+    expect(screen.queryByText(/newest/)).toBeNull();
+    expect(within(screen.getByRole('combobox', { name: 'Source' })).getAllByRole('option')).toHaveLength(1);
+    expect(articles()).toHaveLength(0);
+    expect(screen.queryByRole('region', { name: 'This selection' })).toBeNull();
+  });
+
   it('asks for nothing while the watchlist is still loading', async () => {
     watched.status = 'loading';
     watched.items = [];
@@ -547,7 +600,5 @@ describe('the page', () => {
     serve(page(labels.map((l, i) => article({ id: `l${i}`, sentiment_label: l }))));
     await mount();
     expect(articles()).toHaveLength(3);
-    await act(async () => undefined);
-    expect(DASH).toBe('\u2014');
   });
 });
