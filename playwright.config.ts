@@ -1,5 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
+/** Where the end-to-end build goes (gitignored). */
+const E2E_DIST = 'dist-e2e';
+
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
@@ -11,9 +14,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run build -- --mode sample && npx vite preview --port 4173',
+    // The sample build goes to a folder of its own, so the run never touches (or serves) the `dist/` a person built, and
+    // a server left running from another build is never taken for this one: a port in use is an error.
+    command: `npm run build -- --mode sample --outDir ${E2E_DIST} && npx vite preview --outDir ${E2E_DIST} --port 4173 --strictPort`,
     port: 4173,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 180_000,
   },
   projects: [
