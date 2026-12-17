@@ -179,7 +179,8 @@ const INTERVAL_WORD: Record<Interval, string> = { D: 'daily', W: 'weekly', M: 'm
 
 /** What the canvas shows, in words: the range, the bar size, how many bars, and the last close with its session. */
 function summary(range: RangeKey, interval: Interval, shown: Bar[], kind: ChartKind): string {
-  const withClose = [...shown].reverse().find((b) => b.close !== null);
+  let withClose: Bar | undefined;
+  for (let i = shown.length - 1; i >= 0 && withClose === undefined; i -= 1) if (shown[i].close !== null) withClose = shown[i];
   const fund = kind === 'fund';
   const last =
     withClose === undefined
@@ -278,6 +279,8 @@ export function ChartWorkspace({
   const all = useMemo(() => aggregate(bars, interval), [bars, interval]);
   const shown = useMemo(() => sliceRange(all, range), [all, range]);
   const windowFrom = shown[0]?.date ?? null;
+  // Made when the bars or the range change, not on each move of the crosshair.
+  const summaryText = useMemo(() => summary(range, interval, shown, kind), [range, interval, shown, kind]);
   // The table lists what the chart says is on screen; before it has said, the chosen range.
   const tableBars = useMemo(
     () => (visible ? all.filter((b) => b.date >= visible.from && b.date <= visible.to) : shown),
@@ -294,7 +297,10 @@ export function ChartWorkspace({
     return () => clearTimeout(timer);
   }, [visible, shown]);
   // The table's indicator columns are the figures the legend shows now, and each row's are read for its own date by the same
-  // words. `readouts` is a dependency of the reader because it changes when the engine has calculated the indicators.
+  // words. The reader reads the engine, never `readouts` (those are the crosshair's bar), so a move of the crosshair does not
+  // make a new one and draw the table again. What it does depend on is which figures the engine has calculated: the first
+  // reading after an indicator is added finds none, and the reader must be new when they arrive.
+  const calculated = tableView ? JSON.stringify(Object.entries(readouts).map(([id, values]) => [id, values.map((v) => v.key)])) : '';
   const columnList = tableView && renderTable ? indicatorCells(indicators, readouts, all.length).map(({ id, label }) => ({ id, label })) : NO_COLUMNS;
   const columnsKey = JSON.stringify(columnList);
   const tableColumns = useMemo(() => JSON.parse(columnsKey) as TableColumn[], [columnsKey]);
@@ -303,7 +309,7 @@ export function ChartWorkspace({
       const cells = indicatorCells(indicators, engine ? engine.readIndicatorsAt(date) : {}, all.length);
       return Object.fromEntries(cells.map((c) => [c.id, c.text]));
     },
-    [engine, indicators, all.length, readouts],
+    [engine, indicators, all, calculated],
   );
   // The index's closes by date. They go to the indicators that read them, never into the bars, so their arrival leaves the view alone.
   const niftyCloses = useMemo(
@@ -624,26 +630,31 @@ export function ChartWorkspace({
   };
 
   const drawingsOn = persistence.ready && toolsShown && !tableView;
-  const startTool = (next: DrawingTool | null) => {
-    if (!engine) return;
-    if (next === null) {
-      engine.cancelDrawing();
-    } else if (drawingsOn) {
-      // A drawing that is locked or hidden could not be placed, so starting one lifts both.
-      if (locked) {
-        engine.setDrawingsLocked(false);
-        setLocked(false);
+  const startTool = useCallback(
+    (next: DrawingTool | null) => {
+      if (!engine) return;
+      if (next === null) {
+        engine.cancelDrawing();
+      } else if (drawingsOn) {
+        // A drawing that is locked or hidden could not be placed, so starting one lifts both.
+        if (locked) {
+          engine.setDrawingsLocked(false);
+          setLocked(false);
+        }
+        if (hidden) {
+          engine.setDrawingsVisible(true);
+          setHidden(false);
+        }
+        engine.startDrawing(next);
+      } else {
+        return;
       }
-      if (hidden) {
-        engine.setDrawingsVisible(true);
-        setHidden(false);
-      }
-      engine.startDrawing(next);
-    } else {
-      return;
-    }
-    setTool(next);
-  };
+      setTool(next);
+    },
+    [engine, drawingsOn, locked, hidden],
+  );
+
+  const removeAllDrawings = useCallback(() => engine?.clearDrawings(), [engine]);
 
   const changeTableView = (on: boolean) => {
     // A drawing that is half placed would be placed on a chart nobody can see.
@@ -864,7 +875,7 @@ export function ChartWorkspace({
               hidden={hidden}
               onHidden={setHidden}
               count={drawings.length}
-              onRemoveAll={() => engine?.clearDrawings()}
+              onRemoveAll={removeAllDrawings}
               unavailable={
                 tableView ? TABLE_DRAWING_NOTE : persistence.ready ? undefined : persistence.unreadable ? UNREADABLE_DRAWINGS : LOADING_DRAWINGS
               }
@@ -901,7 +912,7 @@ export function ChartWorkspace({
           </span>
         </VisuallyHidden>
         <VisuallyHidden>
-          <span id={summaryId}>{summary(range, interval, shown, kind)}</span>
+          <span id={summaryId}>{summaryText}</span>
         </VisuallyHidden>
         <VisuallyHidden>
           <span role="status">{statusLine.text !== '' && <span key={statusLine.count}>{statusLine.text}</span>}</span>

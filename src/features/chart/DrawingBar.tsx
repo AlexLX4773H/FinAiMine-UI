@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Eye, EyeOff, Lock, LockOpen, Magnet, MousePointer2, Trash2, type LucideProps } from 'lucide-react';
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from 'react';
+import { memo, useCallback, useId, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent } from 'react';
 import { Tip } from '../../app/layout/Tip';
 import styles from './DrawingBar.module.css';
 import { TOOLS, toolTitle } from './drawingTools';
@@ -38,8 +38,11 @@ interface ItemProps {
   asPopoverTrigger?: boolean;
 }
 
-/** The bar: a column of icon buttons that is one tab stop, moved along with the up and down arrows. */
-export function DrawingBar({
+/**
+ * The bar: a column of icon buttons that is one tab stop, moved along with the up and down arrows. Drawn again only when
+ * what it shows changes, not for each move of the crosshair that draws the chart's legend.
+ */
+export const DrawingBar = memo(function DrawingBar({
   tool,
   onTool,
   magnet,
@@ -204,4 +207,4 @@ export function DrawingBar({
       </Popover.Root>
     </div>
   );
-}
+});

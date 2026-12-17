@@ -902,6 +902,20 @@ describe('createKlineEngine indicators', () => {
     expect(engine.readIndicatorsAt('2026-12-10')).toEqual({});
   });
 
+  it('finds the bar of a date among the bars it has now, not the ones it had', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars([bar('2026-12-07'), bar('2026-12-08')]);
+    library.indicators = [{ id: 'rsi', paneId: 'p1', figures: [{ key: 'rsi1', title: 'RSI14: ', type: 'line' }], result: [{ rsi1: 40 }, { rsi1: 41 }, { rsi1: 42.5 }] }];
+    engine.addIndicator(config({ id: 'rsi', kind: 'rsi', params: [14], pane: 'own' }));
+    expect(engine.readIndicatorsAt('2026-12-07').rsi?.[0].value).toBe(40);
+    expect(engine.readIndicatorsAt('2026-12-09')).toEqual({});
+    // A longer history that starts earlier: every date moves to a new place.
+    engine.setBars([bar('2026-12-04'), bar('2026-12-07'), bar('2026-12-09')]);
+    expect(engine.readIndicatorsAt('2026-12-07').rsi?.[0].value).toBe(41);
+    expect(engine.readIndicatorsAt('2026-12-09').rsi?.[0].value).toBe(42.5);
+    expect(engine.readIndicatorsAt('2026-12-08')).toEqual({});
+  });
+
   it('shows nothing for a session with no prices, where a built-in would be showing a carried value', () => {
     const engine = createKlineEngine(document.createElement('div'));
     engine.setBars([bar('2026-12-07'), bar('2026-12-08', NOTHING)]);

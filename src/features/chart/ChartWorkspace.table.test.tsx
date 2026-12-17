@@ -9,7 +9,7 @@ import { Harness } from '../../test/harness';
 import { seededPrefs } from '../../test/seededPrefs';
 import { ChartTable } from '../stock/ChartTable';
 import { ChartWorkspace } from './ChartWorkspace';
-import type { ChartEngine, IndicatorReadouts, IndicatorValue } from './engine';
+import type { ChartEngine, CrosshairPoint, IndicatorReadouts, IndicatorValue } from './engine';
 
 const HISTORY = sessions('2025-06-02', 120);
 const DATES = HISTORY.map((b) => b.date);
@@ -87,6 +87,59 @@ async function openTable() {
   await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'View as table' }));
   return { fake, table: screen.getByRole('table', { name: /RELIANCE/ }) };
 }
+
+describe('the table while the crosshair moves', () => {
+  const point = (date: string): CrosshairPoint => ({
+    date,
+    values: { open: 1, high: 2, low: 0.5, close: 1.5, volume: 10, delivery_pct: 50 },
+  });
+
+  /** The `cell` reader the workspace hands the table at each render: a new one makes the memoised table draw again. */
+  async function watchCell() {
+    const cells: Array<(date: string) => unknown> = [];
+    const prefs = seededPrefs({ indicators: [config({ id: 'sma' })] });
+    render(
+      <Harness controller={prefs.controller}>
+        <ChartWorkspace
+          symbol="RELIANCE"
+          bars={HISTORY}
+          createEngine={factory}
+          renderTable={({ cell }) => {
+            if (cell) cells.push(cell);
+            return <p>table</p>;
+          }}
+        />
+      </Harness>,
+    );
+    const fake = fakes[0];
+    vi.mocked(fake.engine.readIndicatorsAt).mockImplementation(readingsAt);
+    act(() => fake.readouts.forEach((cb) => cb(readingsAt(DATES[119]))));
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'View as table' }));
+    return { fake, cells };
+  }
+
+  it('is given the same reader, so it is not drawn again for each move', async () => {
+    const { fake, cells } = await watchCell();
+    const before = cells[cells.length - 1];
+    for (const date of [DATES[100], DATES[101], DATES[102]]) {
+      act(() => fake.crosshair.forEach((cb) => cb(point(date))));
+      act(() => fake.readouts.forEach((cb) => cb(readingsAt(date))));
+    }
+    expect(cells[cells.length - 1]).toBe(before);
+  });
+
+  it('is given a new reader when the indicators have been calculated, which changes what is in them', async () => {
+    const { fake, cells } = await watchCell();
+    const before = cells[cells.length - 1];
+    // The engine had calculated none; now it has calculated the SMA's figures.
+    act(() => fake.readouts.forEach((cb) => cb({})));
+    const empty = cells[cells.length - 1];
+    act(() => fake.readouts.forEach((cb) => cb(readingsAt(DATES[119]))));
+    expect(empty).not.toBe(before);
+    expect(cells[cells.length - 1]).not.toBe(empty);
+  });
+});
 
 describe('view as table with indicators', () => {
   it('adds a column for each visible indicator figure, named as the legend names it, and none for a hidden one', async () => {

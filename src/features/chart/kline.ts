@@ -228,6 +228,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   const colors: ChartColors = chartColors();
 
   let rows: Row[] = [];
+  /** Where each bar's timestamp is in `rows`, so the table of bars finds a row's bar without a search for each. */
+  let rowIndex = new Map<number, number>();
   let bars: Bar[] = [];
   let destroyed = false;
   let crossIndex: number | null = null;
@@ -623,6 +625,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     given = next.slice();
     bars = next.slice();
     rows = buildRows(next, seriesKind === 'nav');
+    rowIndex = new Map(rows.map((r, i) => [r.timestamp, i]));
     if (rows.length === 0) bars = [];
     // The bars under an old crosshair are gone.
     clearCrosshair();
@@ -817,8 +820,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
 
     readIndicatorsAt(date) {
       const at = toTimestamp(date);
-      const index = rows.findIndex((r) => r.timestamp === at);
-      return index < 0 ? {} : readIndicatorsAtIndex(index);
+      const index = rowIndex.get(at);
+      return index === undefined ? {} : readIndicatorsAtIndex(index);
     },
 
     onPanes(cb) {
