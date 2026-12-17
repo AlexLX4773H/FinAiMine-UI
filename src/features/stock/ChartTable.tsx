@@ -18,7 +18,10 @@ function Cell({ value, text }: { value: number | null; text: (v: number) => stri
 }
 
 interface ChartTableProps {
+  /** What the table is of: a stock's symbol, or a fund's name. */
   symbol: string;
+  /** A fund's NAVs: a date and a NAV to 4 decimals, with no open, high, low, volume or delivery. */
+  nav?: boolean;
   interval: Interval;
   /** The bars on screen, oldest first, at the chart's bar size. */
   bars: readonly Bar[];
@@ -36,7 +39,7 @@ const NO_COLUMNS: readonly TableColumn[] = [];
  * makes no step in the undo history. It draws the latest rows and offers the earlier ones, so a long history opens at once;
  * it only draws again when what it is given changes.
  */
-export const ChartTable = memo(function ChartTable({ symbol, interval, bars, columns = NO_COLUMNS, cell }: ChartTableProps) {
+export const ChartTable = memo(function ChartTable({ symbol, nav = false, interval, bars, columns = NO_COLUMNS, cell }: ChartTableProps) {
   const [count, setCount] = useState(PAGE);
   const [said, setSaid] = useState('');
   const region = useRef<HTMLDivElement | null>(null);
@@ -52,13 +55,14 @@ export const ChartTable = memo(function ChartTable({ symbol, interval, bars, col
   }, [shown, bars.length]);
 
   if (bars.length === 0) {
-    return <p className={styles.empty}>No bars in view for {symbol}.</p>;
+    return <p className={styles.empty}>{nav ? `No NAVs in view for ${symbol}.` : `No bars in view for ${symbol}.`}</p>;
   }
   const rows = shown === bars.length ? bars : bars.slice(bars.length - shown);
   const first = rows[0].date;
   const last = rows[rows.length - 1].date;
-  const among = rows.length === bars.length ? `${bars.length} ${bars.length === 1 ? 'bar' : 'bars'}` : `latest ${rows.length} of ${bars.length} bars`;
-  const caption = `${symbol} ${INTERVAL_WORD[interval]} bars, ${first.slice(0, 4) === last.slice(0, 4) ? shortDate(first) : fullDate(first)} to ${fullDate(last)}, ${among}`;
+  const noun = nav ? 'NAV' : 'bar';
+  const among = rows.length === bars.length ? `${bars.length} ${bars.length === 1 ? noun : `${noun}s`}` : `latest ${rows.length} of ${bars.length} ${noun}s`;
+  const caption = `${symbol} ${nav ? 'daily NAVs' : `${INTERVAL_WORD[interval]} bars`}, ${first.slice(0, 4) === last.slice(0, 4) ? shortDate(first) : fullDate(first)} to ${fullDate(last)}, ${among}`;
   const left = bars.length - shown;
   const earlier = Math.min(PAGE, left);
 
@@ -66,7 +70,7 @@ export const ChartTable = memo(function ChartTable({ symbol, interval, bars, col
     const next = Math.min(shown + PAGE, bars.length);
     finished.current = next >= bars.length;
     setCount(next);
-    setSaid(next >= bars.length ? `Showing all ${bars.length} bars` : `Showing the latest ${next} of ${bars.length} bars`);
+    setSaid(next >= bars.length ? `Showing all ${bars.length} ${noun}s` : `Showing the latest ${next} of ${bars.length} ${noun}s`);
   };
 
   return (
@@ -74,11 +78,11 @@ export const ChartTable = memo(function ChartTable({ symbol, interval, bars, col
       <div role="status">
         <VisuallyHidden>{said}</VisuallyHidden>
       </div>
-      <div className={styles.scroll} tabIndex={0} role="region" aria-label={`${symbol} bars as a table`} ref={region}>
+      <div className={styles.scroll} tabIndex={0} role="region" aria-label={`${symbol} ${noun}s as a table`} ref={region}>
         {left > 0 && (
           <div className={styles.more}>
             <button type="button" className={styles.button} onClick={showEarlier}>
-              Show {earlier} earlier bars
+              Show {earlier} earlier {noun}s
             </button>
           </div>
         )}
@@ -87,12 +91,18 @@ export const ChartTable = memo(function ChartTable({ symbol, interval, bars, col
           <thead>
             <tr>
               <th scope="col">Date</th>
-              <th scope="col">Open</th>
-              <th scope="col">High</th>
-              <th scope="col">Low</th>
-              <th scope="col">Close</th>
-              <th scope="col">Volume</th>
-              <th scope="col">Delivery %</th>
+              {nav ? (
+                <th scope="col">NAV</th>
+              ) : (
+                <>
+                  <th scope="col">Open</th>
+                  <th scope="col">High</th>
+                  <th scope="col">Low</th>
+                  <th scope="col">Close</th>
+                  <th scope="col">Volume</th>
+                  <th scope="col">Delivery %</th>
+                </>
+              )}
               {columns.map((c) => (
                 <th key={c.id} scope="col">
                   {c.label}
@@ -106,12 +116,18 @@ export const ChartTable = memo(function ChartTable({ symbol, interval, bars, col
               return (
                 <tr key={b.date}>
                   <th scope="row">{sessionDate(b.date)}</th>
-                  <Cell value={b.open} text={(v) => num(v, 2)} />
-                  <Cell value={b.high} text={(v) => num(v, 2)} />
-                  <Cell value={b.low} text={(v) => num(v, 2)} />
-                  <Cell value={b.close} text={(v) => num(v, 2)} />
-                  <Cell value={b.volume} text={shares} />
-                  <Cell value={b.delivery_pct} text={(v) => `${num(v, 1)}%`} />
+                  {nav ? (
+                    <Cell value={b.close} text={(v) => num(v, 4)} />
+                  ) : (
+                    <>
+                      <Cell value={b.open} text={(v) => num(v, 2)} />
+                      <Cell value={b.high} text={(v) => num(v, 2)} />
+                      <Cell value={b.low} text={(v) => num(v, 2)} />
+                      <Cell value={b.close} text={(v) => num(v, 2)} />
+                      <Cell value={b.volume} text={shares} />
+                      <Cell value={b.delivery_pct} text={(v) => `${num(v, 1)}%`} />
+                    </>
+                  )}
                   {columns.map((c) => {
                     const text = extra?.[c.id] ?? null;
                     return (

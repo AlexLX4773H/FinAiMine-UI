@@ -94,6 +94,15 @@
   color: var(--silver-dim);
 }
 
+/* A fund's name can be seventy characters: one line, cut with an ellipsis (the full name is its title). */
+.long {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .figure {
   white-space: nowrap;
 }

@@ -39,10 +39,12 @@ export function formulaCalc(rows: readonly FormulaRow[], expr: string, nifty: Re
   const compiled = compile(expr);
   if (!compiled.ok) return none();
   const price = (pick: (r: FormulaRow) => Num): Num[] => rows.map((r) => (r.gap ? null : pick(r)));
+  // A fund's NAV is a close alone: its open, high and low are the close held for the chart, so a formula sees them as missing.
+  const ohl = (pick: (r: FormulaRow) => Num): Num[] => rows.map((r) => (r.gap || r.closeOnly ? null : pick(r)));
   const data: SeriesData = {
-    open: price((r) => r.open),
-    high: price((r) => r.high),
-    low: price((r) => r.low),
+    open: ohl((r) => r.open),
+    high: ohl((r) => r.high),
+    low: ohl((r) => r.low),
     close: price((r) => r.closeValue),
     volume: price((r) => r.volumeValue),
     delivery_pct: price((r) => r.delivery_pct),

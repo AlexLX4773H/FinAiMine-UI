@@ -77,14 +77,16 @@ const dropOwn = (symbol: string) => (prev: LayoutsState): LayoutsState => {
  * - A change the user makes is saved as the stock's own layout, after the pref's pause. It is written under the stock it
  *   was made on, so moving to another stock before the pause is up still saves it there.
  * - Showing another stock loads that stock's layout and starts its undo history afresh.
+ * - A fund passes its own key (`fundLayoutKey`) and its own `base`: it never starts from, or resets to, the stock default.
  *
  * Drawings belong to the stock and are saved elsewhere (design 9.2); no action here reads or changes them.
  */
-export function useLayouts(symbol: string): Layouts {
+export function useLayouts(symbol: string, base?: ChartLayout): Layouts {
   const [stored, update, , unreadable] = usePref('layouts');
   // Whatever was saved is made whole before anything reads it.
   const layouts = useMemo(() => normaliseLayouts(stored), [stored]);
-  const start = layouts.perSymbol[symbol] ?? layouts.default;
+  const defaultLayout = base ?? layouts.default;
+  const start = layouts.perSymbol[symbol] ?? defaultLayout;
   const history = useUndoableLayout(start);
   const { layout, dispatch, restart } = history;
 
@@ -109,24 +111,25 @@ export function useLayouts(symbol: string): Layouts {
 
   // Layouts that came from a reset: the stock follows the default again instead of saving a copy of it.
   const followsDefault = useRef(new WeakSet<ChartLayout>());
-  const latest = useRef({ layouts, layout, symbol, unreadable });
-  latest.current = { layouts, layout, symbol, unreadable };
+  const latest = useRef({ layouts, layout, symbol, unreadable, defaultLayout });
+  latest.current = { layouts, layout, symbol, unreadable, defaultLayout };
 
   // The layout a stock opens with is not a change; every other one is saved under the stock it belongs to.
   useEffect(() => {
     const before = seen.current;
     seen.current = { symbol, layout };
     if (before.symbol !== symbol || before.layout === layout || latest.current.unreadable) return;
-    const { layouts: now } = latest.current;
-    if (followsDefault.current.has(layout) && sameLayout(layout, now.default)) update(dropOwn(symbol));
+    const { defaultLayout: now } = latest.current;
+    if (followsDefault.current.has(layout) && sameLayout(layout, now)) update(dropOwn(symbol));
     else update(setOwn(symbol, layout));
   }, [symbol, layout, update]);
 
   const saveAsDefault = useCallback(() => {
     const { layout: now, unreadable: blocked } = latest.current;
-    if (blocked) return;
+    // A fund has no default to save: the stock default is not its to change.
+    if (blocked || base) return;
     update((prev) => ({ ...prev, default: now }));
-  }, [update]);
+  }, [update, base]);
 
   const saveNamed = useCallback(
     (raw: string): NameResult => {
@@ -187,8 +190,7 @@ export function useLayouts(symbol: string): Layouts {
   );
 
   const resetChart = useCallback(() => {
-    const { layouts: now, layout: current, symbol: at, unreadable: blocked } = latest.current;
-    const target = now.default;
+    const { defaultLayout: target, layout: current, symbol: at, unreadable: blocked } = latest.current;
     followsDefault.current.add(target);
     // Already what it would become: the chart does not change, so there is no step and nothing else would drop the layout.
     if (!sameLayout(current, target)) dispatch({ type: 'reset', layout: target });
@@ -196,7 +198,7 @@ export function useLayouts(symbol: string): Layouts {
   }, [update, dispatch]);
 
   const activeNamed = layouts.named.find((n) => sameLayout(n.layout, layout))?.name ?? null;
-  const isDefault = sameLayout(layout, layouts.default);
+  const isDefault = sameLayout(layout, defaultLayout);
   const canReset = layouts.perSymbol[symbol] !== undefined || !isDefault;
 
   const { drawings, commitDrawings, loadDrawings, undo, redo, canUndo, canRedo } = history;

@@ -85,6 +85,7 @@ export function makeFake(): Fake {
       return () => list.splice(list.indexOf(cb), 1);
     });
   const engine: ChartEngine = {
+    setSeriesKind: vi.fn(),
     setBars: vi.fn(),
     setBarSize: vi.fn(),
     setRange: vi.fn(),

@@ -35,6 +35,21 @@ function rows(closes: Array<number | null>, over: (i: number) => Partial<Row> = 
 
 const values = (out: Array<{ v: number | null }>) => out.map((r) => r.v);
 
+describe("formulaCalc over a fund's NAV", () => {
+  const navRows = (navs: Array<number | null>) => rows(navs, () => ({ closeOnly: true, volumeValue: null, delivery_pct: null }));
+
+  it('sees the close as the NAV and the other prices as missing', () => {
+    expect(values(formulaCalc(navRows([86.4, 86.5]), 'close', {}))).toEqual([86.4, 86.5]);
+    expect(values(formulaCalc(navRows([86.4, 86.5]), 'open', {}))).toEqual([null, null]);
+    expect(values(formulaCalc(navRows([86.4, 86.5]), 'high - low', {}))).toEqual([null, null]);
+    expect(values(formulaCalc(navRows([86.4, 86.5]), 'volume', {}))).toEqual([null, null]);
+  });
+
+  it('still works on a stock row, whose open, high and low are figures', () => {
+    expect(values(formulaCalc(rows([10, 11]), 'high - low', {}))).toEqual([4, 4]);
+  });
+});
+
 describe('formulaCalc', () => {
   it('gives a gap, never a zero, over too few bars', () => {
     expect(values(formulaCalc(rows([10, 11, 12]), 'sma(close, 5)', {}))).toEqual([null, null, null]);

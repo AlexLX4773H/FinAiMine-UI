@@ -19,6 +19,7 @@ const library = vi.hoisted(() => ({
   dataIndex: 1,
   setBarSpace: vi.fn(),
   setPeriod: vi.fn(),
+  setSymbol: vi.fn(),
   setOffsetRightDistance: vi.fn(),
   /** What the library says is on screen: it runs a little past the left edge. */
   visible: { from: 0, to: 3 },
@@ -74,6 +75,7 @@ vi.mock('klinecharts', () => {
     getIndicators: (filter?: { id?: string }) => library.indicators.filter((i) => filter?.id === undefined || i.id === filter.id),
     setBarSpace: (space: number) => library.setBarSpace(space),
     setPeriod: (period: unknown) => library.setPeriod(period),
+    setSymbol: (...args: unknown[]) => library.setSymbol(...args),
     // The real library reports a zoom and a scroll as they happen, including the ones the adapter asks for itself.
     zoomAtCoordinate: () => library.actions.get('onZoom')?.({ scale: 1.1 }),
     scrollByDistance: () => library.actions.get('onScroll')?.({ distance: 30 }),
@@ -172,6 +174,29 @@ describe('buildRows', () => {
   });
 });
 
+describe("buildRows for a fund's NAV", () => {
+  // A NAV is a close and nothing else: no open, high or low, no volume.
+  const nav = (date: string, close: number | null) => bar(date, { open: null, high: null, low: null, close, volume: null, delivery_pct: null });
+
+  it('draws a bar that has only its close, which a stock bar would not be', () => {
+    const rows = buildRows([nav('2026-12-08', 86.4), nav('2026-12-09', 86.5)], true);
+    expect(rows.map((r) => [r.gap, r.close, r.closeValue])).toEqual([
+      [false, 86.4, 86.4],
+      [false, 86.5, 86.5],
+    ]);
+    // The library wants an open, high and low: they are the close, and the row says they are not figures.
+    expect(rows[0]).toMatchObject({ open: 86.4, high: 86.4, low: 86.4, closeOnly: true });
+    // As a stock's bars they have nothing real to draw.
+    expect(buildRows([nav('2026-12-08', 86.4)])).toEqual([]);
+  });
+
+  it('holds a missing NAV at the last real one and flags it, never a zero', () => {
+    const rows = buildRows([nav('2026-12-07', 86.4), nav('2026-12-08', null), nav('2026-12-09', 86.6)], true);
+    expect(rows[1]).toMatchObject({ gap: true, close: 86.4, closeValue: null });
+    expect(rows[2]).toMatchObject({ gap: false, close: 86.6 });
+  });
+});
+
 describe('buildRows figures for the indicators', () => {
   it('carries the figures the indicators read, and the real volume next to the one the library gets', () => {
     const rows = buildRows([
@@ -250,6 +275,56 @@ describe('createKlineEngine', () => {
     engine.clearCrosshair();
     engine.clearCrosshair();
     expect(seen).toEqual(['2026-12-08', null]);
+  });
+});
+
+describe('createKlineEngine for a NAV', () => {
+  const nav = (date: string, close: number | null) => bar(date, { open: null, high: null, low: null, close, volume: null, delivery_pct: null });
+
+  beforeEach(() => {
+    library.options = undefined;
+    library.actions.clear();
+    library.dom = document.createElement('div');
+    library.setSymbol.mockClear();
+    library.overrideIndicator.mockClear();
+  });
+
+  it('is a stock to 2 decimals until it is told it is a NAV, and a NAV to 4', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    expect(library.setSymbol).toHaveBeenLastCalledWith({ ticker: 'FINAI', pricePrecision: 2, volumePrecision: 0 });
+    engine.setSeriesKind('nav');
+    // The axis, the crosshair's label and the last-price chip follow the symbol's precision; the close line has its own.
+    expect(library.setSymbol).toHaveBeenLastCalledWith({ ticker: 'FINAI', pricePrecision: 4, volumePrecision: 0 });
+    expect(library.overrideIndicator).toHaveBeenCalledWith(expect.objectContaining({ id: 'finai_close_line', precision: 4 }));
+    engine.setSeriesKind('price');
+    expect(library.setSymbol).toHaveBeenLastCalledWith({ ticker: 'FINAI', pricePrecision: 2, volumePrecision: 0 });
+  });
+
+  it('says nothing to the library when the kind did not change', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    library.setSymbol.mockClear();
+    engine.setSeriesKind('price');
+    expect(library.setSymbol).not.toHaveBeenCalled();
+  });
+
+  it('draws bars that have only a close, and reports the NAV under the crosshair', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setSeriesKind('nav');
+    engine.setBars([nav('2026-12-07', 86.4312), nav('2026-12-08', 86.4501), nav('2026-12-09', 86.5)]);
+    expect(library.dataList.map((r) => r.close)).toEqual([86.4312, 86.4501, 86.5]);
+    const seen: Array<Record<string, number | null> | null> = [];
+    engine.onCrosshair((p) => seen.push(p?.values ?? null));
+    library.actions.get('onCrosshairChange')?.({ x: 10, y: 10, paneId: 'candle_pane' });
+    expect(seen[0]).toMatchObject({ close: 86.4501, open: null, high: null, low: null, volume: null });
+  });
+
+  it('draws the bars again when the kind is set after them', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars([nav('2026-12-07', 86.4312), nav('2026-12-08', 86.4501)]);
+    // As a stock's, a bar with only a close is a gap: nothing real to draw.
+    expect(library.dataList).toEqual([]);
+    engine.setSeriesKind('nav');
+    expect(library.dataList.map((r) => r.close)).toEqual([86.4312, 86.4501]);
   });
 });
 

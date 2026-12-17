@@ -8,6 +8,8 @@ import { DELIVERY_WINDOW } from './catalog';
 export interface FinaiFields {
   /** No open, high, low or close to draw: the OHLC on the row is held at the last real close. */
   gap: boolean;
+  /** A fund's NAV: the close is all there is, so the open, high and low on the row are the close held for the library, not figures. */
+  closeOnly?: boolean;
   closeValue: number | null;
   /** The volume as the warehouse has it: `null` where it has none (the library's `volume` is 0 there). */
   volumeValue: number | null;

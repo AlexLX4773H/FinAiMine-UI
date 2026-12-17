@@ -61,7 +61,7 @@ export function phoneColumnIds(ids: readonly ScreenerColumnId[]): ScreenerColumn
 }
 
 /** How the line moved over its window, as a ratio, for sorting. Null when fewer than two sessions have a close. */
-function sparkChange(spark: Spark): number | null {
+export function sparkChange(spark: Spark): number | null {
   const usable = spark.filter((v): v is number => v != null && Number.isFinite(v));
   if (usable.length < 2 || usable[0] <= 0) return null;
   return usable[usable.length - 1] / usable[0] - 1;

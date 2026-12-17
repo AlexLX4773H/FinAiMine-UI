@@ -14,7 +14,7 @@ import { FormulaPanel } from '../formula/FormulaPanel';
 import { registerFormulaIndicator } from '../formula/registerFormula';
 import { aggregate, niftyAnchorDate, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
 import styles from './ChartWorkspace.module.css';
-import { assignColors, compareTarget, NIFTY_ID, NIFTY_LABEL, sanitizeCompare } from './compare';
+import { assignColors, compareTarget, fundCompareId, NIFTY_ID, NIFTY_LABEL, sanitizeCompare } from './compare';
 import { ComparePopover, type CompareChip } from './ComparePopover';
 import { CompareLegend, compareRows, rowText } from './CompareLegend';
 import { DrawingBar } from './DrawingBar';
@@ -32,6 +32,7 @@ import type {
   PaneBox,
   VisibleRange,
 } from './engine';
+import { FUND_LAYOUT, fundLayoutKey } from './fundLayout';
 import { IndicatorMenu } from './IndicatorMenu';
 import { catalogEntry, colorForNew, FORMULA_PREVIEW_ID, formulaKind, nextSeriesColor } from './indicators/catalog';
 import { announceIndicators, indicatorCells, type TableCells, type TableColumn } from './indicators/readout';
@@ -76,8 +77,18 @@ export interface TableView {
 export const RANGE_FALLBACK_MS = 1500;
 const NO_COLUMNS: TableColumn[] = [];
 
+/** What the chart is of. A fund's NAV is area only, with ranges, Compare and Layout, and its figures have 4 decimals. */
+export type ChartKind = 'stock' | 'fund';
+
 interface ChartWorkspaceProps {
+  /** A stock's symbol, or a fund's code. */
   symbol: string;
+  /** Default `stock`. A `fund` saves its layout under its own key, and never starts from the stock default. */
+  kind?: ChartKind;
+  /** What the chart calls the security where it names it (the legend, the compare legend), when that is not the symbol: a fund's name. */
+  label?: string;
+  /** What the Nifty 50 line is called. The fund page says it is there for reference, not as the fund's benchmark. */
+  niftyLabel?: string;
   /** The whole daily history, oldest first. */
   bars: Bar[];
   /** The Nifty 50's closes, for the indicators that compare with it. Without them those show no values. */
@@ -99,6 +110,20 @@ function Figure({ label, value }: { label: string; value: string | null }) {
       {label}{' '}
       {value === null ? <Missing reason={NOT_THERE} focusable={false} /> : value}
     </span>
+  );
+}
+
+/** A fund's figures under the crosshair: its NAV to 4 decimals, and nothing else (a NAV has no open, high, low or volume). */
+function NavLegend({ name, point }: { name: string; point: CrosshairPoint | null }) {
+  const nav = point?.values.close;
+  return (
+    <div className={styles.legend} data-testid="chart-legend" aria-hidden="true">
+      <span className={`${styles.name} ${styles.long}`} title={name}>
+        {name}
+      </span>
+      {point && <span className={styles.date}>{shortDate(point.date)}</span>}
+      <Figure label="NAV" value={nav == null ? null : num(nav, 4)} />
+    </div>
   );
 }
 
@@ -141,26 +166,34 @@ function lastPoint(bars: Bar[]): CrosshairPoint | null {
   };
 }
 
-/** What the keyboard's move says: the session and its close, then the indicators on view at that bar. */
-function announcement(point: CrosshairPoint, indicators: string, compared: string): string {
+/** What the keyboard's move says: the session and its close (a fund's NAV, to 4 decimals), then the indicators on view at that bar. */
+function announcement(point: CrosshairPoint, indicators: string, compared: string, kind: ChartKind): string {
   const close = point.values.close;
-  const session = close == null ? `${sessionDate(point.date)}, no close` : `${sessionDate(point.date)}, close ${inr(close)}`;
+  const word = kind === 'fund' ? 'NAV' : 'close';
+  const session = close == null ? `${sessionDate(point.date)}, no ${word}` : `${sessionDate(point.date)}, ${word} ${inr(close, kind === 'fund' ? 4 : 2)}`;
   return [session, indicators, compared].filter((part) => part !== '').join('. ');
 }
 
 const INTERVAL_WORD: Record<Interval, string> = { D: 'daily', W: 'weekly', M: 'monthly' };
 
 /** What the canvas shows, in words: the range, the bar size, how many bars, and the last close with its session. */
-function summary(range: RangeKey, interval: Interval, shown: Bar[]): string {
+function summary(range: RangeKey, interval: Interval, shown: Bar[], kind: ChartKind): string {
   const withClose = [...shown].reverse().find((b) => b.close !== null);
+  const fund = kind === 'fund';
   const last =
-    withClose === undefined ? 'no closes in view' : `last close ${inr(withClose.close)} on ${weekdayDate(withClose.date)}`;
-  return `${range} ${INTERVAL_WORD[interval]}, ${shown.length} ${shown.length === 1 ? 'bar' : 'bars'}, ${last}`;
+    withClose === undefined
+      ? `no ${fund ? 'NAVs' : 'closes'} in view`
+      : `last ${fund ? 'NAV' : 'close'} ${inr(withClose.close, fund ? 4 : 2)} on ${weekdayDate(withClose.date)}`;
+  const noun = fund ? 'NAV' : 'bar';
+  return `${range} ${INTERVAL_WORD[interval]}, ${shown.length} ${shown.length === 1 ? noun : `${noun}s`}, ${last}`;
 }
 
 /** The price chart and its toolbar. It owns one engine for as long as it is on screen. */
 export function ChartWorkspace({
   symbol,
+  kind = 'stock',
+  label = symbol,
+  niftyLabel = NIFTY_LABEL,
   bars,
   nifty,
   onVisibleRange,
@@ -171,9 +204,16 @@ export function ChartWorkspace({
   const createEngineRef = useRef(createEngine);
   createEngineRef.current = createEngine;
   // The layout is the one thing the user changes: every change can be undone, and each is saved for this stock.
-  const layouts = useLayouts(symbol);
+  const isFund = kind === 'fund';
+  // A fund's layout is its own: under its own key, starting from the fund layout and never from the stock default.
+  const layouts = useLayouts(isFund ? fundLayoutKey(symbol) : symbol, isFund ? FUND_LAYOUT : undefined);
   const { layout, drawings, dispatch, commitDrawings, loadDrawings, undo, redo, canUndo, canRedo } = layouts;
-  const { type, interval, indicators, range: wantedRange } = layout;
+  const { indicators, range: wantedRange } = layout;
+  // A NAV has one type and one bar size, whatever a layout says.
+  const type = isFund ? 'area' : layout.type;
+  const interval: Interval = isFund ? 'D' : layout.interval;
+  // What the layout's compare list names as this very security, which it never compares with itself.
+  const ownId = isFund ? fundCompareId(symbol) : symbol;
   const [engine, setEngine] = useState<ChartEngine | null>(null);
   const [point, setPoint] = useState<CrosshairPoint | null>(null);
   const [readouts, setReadouts] = useState<IndicatorReadouts>({});
@@ -326,6 +366,8 @@ export function ChartWorkspace({
     };
   }, [dispatch, commitDrawings]);
 
+  // What the bars are comes before the bars: it decides which of them can be drawn.
+  useEffect(() => engine?.setSeriesKind(isFund ? 'nav' : 'price'), [engine, isFund]);
   useEffect(() => engine?.setType(type), [engine, type]);
   useEffect(() => engine?.setMagnet(magnet), [engine, magnet]);
   useEffect(() => engine?.setDrawingsLocked(locked), [engine, locked]);
@@ -392,7 +434,7 @@ export function ChartWorkspace({
   // arrives, a name and a colour. A series that arrives late is drawn when it does, with no bars sent and the view left alone.
   const palette = useMemo(() => seriesPalette(), []);
   const silver = useMemo(() => chartColors().silver, []);
-  const compareIds = useMemo(() => sanitizeCompare(layout.compare, symbol), [layout.compare, symbol]);
+  const compareIds = useMemo(() => sanitizeCompare(layout.compare, ownId), [layout.compare, ownId]);
   const loads = useCompareData(compareIds);
   const fundNames = useFundNames(compareIds.some((id) => compareTarget(id).kind === 'fund'));
   // A series keeps its colour while it stays on the chart, so taking one off never repaints the rest.
@@ -409,16 +451,16 @@ export function ChartWorkspace({
     () =>
       compareIds.map((id): CompareSeries => {
         const target = compareTarget(id);
-        const label = target.kind === 'nifty' ? NIFTY_LABEL : target.kind === 'stock' ? target.symbol : (fundNames.get(id) ?? target.code);
+        const name = target.kind === 'nifty' ? niftyLabel : target.kind === 'stock' ? target.symbol : (fundNames.get(id) ?? target.code);
         return {
           id,
-          label,
+          label: name,
           color: compareColors.get(id) ?? silver,
           dashed: id === NIFTY_ID,
           points: loads[id]?.points ?? [],
         };
       }),
-    [compareIds, compareColors, loads, fundNames, silver],
+    [compareIds, compareColors, loads, fundNames, silver, niftyLabel],
   );
   useEffect(() => {
     sentSeries.current = compareSeries;
@@ -428,8 +470,8 @@ export function ChartWorkspace({
   const compareReadout = compareState?.readout ?? null;
   const compareFresh = compareState?.series === compareSeries;
   const compareView = useMemo(
-    () => compareRows(symbol, compareSeries, loads, compareReadout, compareFresh),
-    [symbol, compareSeries, loads, compareReadout, compareFresh],
+    () => compareRows(label, compareSeries, loads, compareReadout, compareFresh),
+    [label, compareSeries, loads, compareReadout, compareFresh],
   );
   const chips = useMemo(
     () => compareSeries.map(({ id, label, color, dashed }): CompareChip => ({ id, label, color, dashed })),
@@ -446,7 +488,7 @@ export function ChartWorkspace({
   useEffect(() => {
     if (moved) {
       const { indicators: on, readouts: read, bars: count, compared: said } = spoken.current;
-      const text = announcement(moved, announceIndicators(on, read, count), compareSeries.length > 0 ? said : '');
+      const text = announcement(moved, announceIndicators(on, read, count), compareSeries.length > 0 ? said : '', kind);
       const wait = ANNOUNCE_EVERY_MS - (Date.now() - lastSaid.current);
       if (wait <= 0) {
         lastSaid.current = Date.now();
@@ -612,7 +654,7 @@ export function ChartWorkspace({
     } else if (mod && !event.shiftKey && key === 'y') {
       event.preventDefault();
       redo();
-    } else if (!mod && event.key === '/') {
+    } else if (!mod && event.key === '/' && !isFund) {
       event.preventDefault();
       menuReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setMenuOpen(true);
@@ -703,9 +745,11 @@ export function ChartWorkspace({
         onUndo={undo}
         onRedo={redo}
         drawingToolsHidden={!toolsShown}
+        reduced={isFund}
         tableView={renderTable ? tableView : undefined}
         onTableView={renderTable ? changeTableView : undefined}
         indicators={
+          isFund ? undefined : (
           <IndicatorMenu
             indicators={indicators}
             onAdd={addIndicator}
@@ -721,6 +765,7 @@ export function ChartWorkspace({
             focusSignal={searchFocus}
             container={root}
           />
+          )
         }
         formula={
           <Tip label="Plot a formula" side="bottom" container={root}>
@@ -737,8 +782,8 @@ export function ChartWorkspace({
             </button>
           </Tip>
         }
-        compare={<ComparePopover symbol={symbol} chips={chips} onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })} container={root} />}
-        layouts={<LayoutMenu layouts={layouts} container={root} onAnnounce={setAnnounce} onConfirm={confirm} />}
+        compare={<ComparePopover symbol={ownId} name={label} chips={chips} onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })} container={root} />}
+        layouts={<LayoutMenu layouts={layouts} fund={isFund} container={root} onAnnounce={setAnnounce} onConfirm={confirm} />}
         portalContainer={root}
       />
       {layouts.unreadable && (
@@ -749,14 +794,18 @@ export function ChartWorkspace({
       <div
         className={styles.stage}
         role="group"
-        aria-label={`${symbol} price chart`}
+        aria-label={isFund ? `${label} NAV chart` : `${symbol} price chart`}
         aria-describedby={`${helpId} ${summaryId}`}
         ref={stageRef}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onBlur={onBlur}
       >
-        <Legend symbol={symbol} interval={interval} point={point ?? lastPoint(shown)} />
+        {isFund ? (
+          <NavLegend name={label} point={point ?? lastPoint(shown)} />
+        ) : (
+          <Legend symbol={symbol} interval={interval} point={point ?? lastPoint(shown)} />
+        )}
         {compareSeries.length > 0 && <CompareLegend rows={compareView} base={compareReadout?.base ?? null} date={compareReadout?.date ?? null} container={root} />}
         <div className={styles.body}>
           {toolsShown && (
@@ -805,7 +854,7 @@ export function ChartWorkspace({
           <span id={helpId}>Left and right arrows move along the bars. Plus and minus zoom. Home and End jump to the ends.</span>
         </VisuallyHidden>
         <VisuallyHidden>
-          <span id={summaryId}>{summary(range, interval, shown)}</span>
+          <span id={summaryId}>{summary(range, interval, shown, kind)}</span>
         </VisuallyHidden>
         <VisuallyHidden>
           <span role="status">{statusLine.text !== '' && <span key={statusLine.count}>{statusLine.text}</span>}</span>

@@ -15,6 +15,11 @@ type LayoutActions = Pick<
 
 interface LayoutMenuProps {
   layouts: LayoutActions;
+  /**
+   * A fund's chart is kept for that fund alone: there is no default for all funds and no named layout, because both are
+   * stocks' (applying a stock's would bring candles and indicators to a NAV). Only *Reset this chart* is offered.
+   */
+  fund?: boolean;
   /** Where menus are drawn: the workspace's root, so they show in fullscreen. */
   container: HTMLElement | null | undefined;
   /** Says what was done, to screen readers (the workspace's status line). */
@@ -151,7 +156,7 @@ function panelName(panel: Panel | null): string | undefined {
 }
 
 /** The Layout button of the toolbar (design 9.5): save, apply and manage layouts, and reset this chart. */
-export function LayoutMenu({ layouts, container, onAnnounce, onConfirm }: LayoutMenuProps) {
+export function LayoutMenu({ layouts, fund = false, container, onAnnounce, onConfirm }: LayoutMenuProps) {
   const { named, activeNamed, unreadable, isDefault, canReset } = layouts;
   const [panel, setPanel] = useState<Panel | null>(null);
   // Read when the menu closes, which is after the item that opened a panel has been chosen.
@@ -196,87 +201,91 @@ export function LayoutMenu({ layouts, container, onAnnounce, onConfirm }: Layout
                   if (panelRef.current) event.preventDefault();
                 }}
               >
-                <DropdownMenu.Item
-                  className={`${menu.item} ${menu.spread}`}
-                  disabled={unreadable || isDefault}
-                  onSelect={() => {
-                    layouts.saveAsDefault();
-                    onConfirm(DEFAULT_SAVED);
-                  }}
-                >
-                  Save as default for all stocks
-                  {unreadable ? <span className={styles.hint}>{NOT_LOADED}</span> : isDefault && <span className={styles.hint}>Current default</span>}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className={`${menu.item} ${menu.spread}`}
-                  disabled={unreadable}
-                  onSelect={() => openPanel({ kind: 'saveAs' })}
-                >
-                  Save as named layout…
-                  {unreadable && <span className={styles.hint}>{NOT_LOADED}</span>}
-                </DropdownMenu.Item>
-                <DropdownMenu.Separator className={menu.separator} />
-                <DropdownMenu.Label className={`${menu.label} ${styles.heading}`} aria-hidden="true">
-                  Named layouts
-                  {activeNamed !== null && (
-                    <span className={styles.matches}>
-                      <Check size={12} strokeWidth={1.5} aria-hidden />
-                      {MATCHES}
-                    </span>
-                  )}
-                </DropdownMenu.Label>
-                {named.length === 0 ? (
-                  <p className={styles.empty}>None yet. Save the chart as one to bring it back later.</p>
-                ) : (
-                  <DropdownMenu.RadioGroup
-                    aria-label="Named layouts"
-                    value={activeNamed ?? ''}
-                    onValueChange={(name) => {
-                      layouts.applyNamed(name);
-                      onAnnounce(`Applied ${name}`);
-                    }}
-                  >
-                    {named.map(({ name }) => (
-                      <div key={name} className={styles.row} role="none">
-                        <DropdownMenu.RadioItem
-                          className={`${menu.item} ${menu.spread} ${styles.apply}`}
-                          value={name}
-                          title={name}
-                          aria-description={name === activeNamed ? MATCHES : undefined}
-                        >
-                          <span className={styles.name}>{name}</span>
-                          <DropdownMenu.ItemIndicator className={menu.check}>
-                            <Check size={14} strokeWidth={1.5} aria-hidden />
-                          </DropdownMenu.ItemIndicator>
-                        </DropdownMenu.RadioItem>
-                        <DropdownMenu.Item
-                          className={styles.rowAction}
-                          aria-label={`Rename ${name}`}
-                          title="Rename"
-                          onSelect={() => openPanel({ kind: 'rename', name })}
-                        >
-                          <Pencil size={14} strokeWidth={1.5} aria-hidden />
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          className={styles.rowAction}
-                          aria-label={`Delete ${name}`}
-                          title="Delete"
-                          onSelect={() => openPanel({ kind: 'delete', name })}
-                        >
-                          <Trash2 size={14} strokeWidth={1.5} aria-hidden />
-                        </DropdownMenu.Item>
-                      </div>
-                    ))}
-                  </DropdownMenu.RadioGroup>
+                {!fund && (
+                  <>
+                    <DropdownMenu.Item
+                      className={`${menu.item} ${menu.spread}`}
+                      disabled={unreadable || isDefault}
+                      onSelect={() => {
+                        layouts.saveAsDefault();
+                        onConfirm(DEFAULT_SAVED);
+                      }}
+                    >
+                      Save as default for all stocks
+                      {unreadable ? <span className={styles.hint}>{NOT_LOADED}</span> : isDefault && <span className={styles.hint}>Current default</span>}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      className={`${menu.item} ${menu.spread}`}
+                      disabled={unreadable}
+                      onSelect={() => openPanel({ kind: 'saveAs' })}
+                    >
+                      Save as named layout…
+                      {unreadable && <span className={styles.hint}>{NOT_LOADED}</span>}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Separator className={menu.separator} />
+                    <DropdownMenu.Label className={`${menu.label} ${styles.heading}`} aria-hidden="true">
+                      Named layouts
+                      {activeNamed !== null && (
+                        <span className={styles.matches}>
+                          <Check size={12} strokeWidth={1.5} aria-hidden />
+                          {MATCHES}
+                        </span>
+                      )}
+                    </DropdownMenu.Label>
+                    {named.length === 0 ? (
+                      <p className={styles.empty}>None yet. Save the chart as one to bring it back later.</p>
+                    ) : (
+                      <DropdownMenu.RadioGroup
+                        aria-label="Named layouts"
+                        value={activeNamed ?? ''}
+                        onValueChange={(name) => {
+                          layouts.applyNamed(name);
+                          onAnnounce(`Applied ${name}`);
+                        }}
+                      >
+                        {named.map(({ name }) => (
+                          <div key={name} className={styles.row} role="none">
+                            <DropdownMenu.RadioItem
+                              className={`${menu.item} ${menu.spread} ${styles.apply}`}
+                              value={name}
+                              title={name}
+                              aria-description={name === activeNamed ? MATCHES : undefined}
+                            >
+                              <span className={styles.name}>{name}</span>
+                              <DropdownMenu.ItemIndicator className={menu.check}>
+                                <Check size={14} strokeWidth={1.5} aria-hidden />
+                              </DropdownMenu.ItemIndicator>
+                            </DropdownMenu.RadioItem>
+                            <DropdownMenu.Item
+                              className={styles.rowAction}
+                              aria-label={`Rename ${name}`}
+                              title="Rename"
+                              onSelect={() => openPanel({ kind: 'rename', name })}
+                            >
+                              <Pencil size={14} strokeWidth={1.5} aria-hidden />
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                              className={styles.rowAction}
+                              aria-label={`Delete ${name}`}
+                              title="Delete"
+                              onSelect={() => openPanel({ kind: 'delete', name })}
+                            >
+                              <Trash2 size={14} strokeWidth={1.5} aria-hidden />
+                            </DropdownMenu.Item>
+                          </div>
+                        ))}
+                      </DropdownMenu.RadioGroup>
+                    )}
+                    <DropdownMenu.Separator className={menu.separator} />
+                  </>
                 )}
-                <DropdownMenu.Separator className={menu.separator} />
                 <DropdownMenu.Item
                   className={`${menu.item} ${menu.spread}`}
                   disabled={unreadable || !canReset}
                   onSelect={() => openPanel({ kind: 'reset' })}
                 >
                   Reset this chart
-                  {unreadable ? <span className={styles.hint}>{NOT_LOADED}</span> : !canReset && <span className={styles.hint}>Already the default</span>}
+                  {unreadable ? <span className={styles.hint}>{NOT_LOADED}</span> : !canReset && <span className={styles.hint}>{fund ? 'Already the fund layout' : 'Already the default'}</span>}
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -348,11 +357,11 @@ export function LayoutMenu({ layouts, container, onAnnounce, onConfirm }: Layout
           {panel?.kind === 'reset' && (
             <Confirm
               id={questionId}
-              question="Reset this chart to your default layout?"
+              question={fund ? 'Reset this chart to the fund layout?' : 'Reset this chart to your default layout?'}
               note="Drawings stay. You can undo this."
               keepLabel="Keep"
               confirmLabel="Reset"
-              onConfirm={withDone('Chart reset to your default layout', layouts.resetChart)}
+              onConfirm={withDone(fund ? 'Chart reset to the fund layout' : 'Chart reset to your default layout', layouts.resetChart)}
               onDone={closePanel}
             />
           )}

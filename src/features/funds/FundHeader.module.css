@@ -1,0 +1,81 @@
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* One line, an ellipsis, the whole name in the title. Below 960px it may take two: there is no hover to read it with. */
+.name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--t-lg);
+  line-height: var(--t-lg-lh);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.figures {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.price {
+  font-size: var(--t-2xl);
+  line-height: var(--t-2xl-lh);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.change {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--t-md);
+  line-height: var(--t-md-lh);
+}
+
+/* One session's figure: it says so, so it is not mistaken for the range the Details measure. */
+.period {
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+}
+
+@media (max-width: 959px) {
+  .name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,0 +1,76 @@
+/* The page is as tall as the window, so the table scrolls inside it with its header in view. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-4) var(--space-3);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--t-lg);
+  line-height: var(--t-lg-lh);
+  font-weight: 600;
+}
+
+.asOf {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.count {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The table's frame. As tall as its rows, up to what the page has left; past that the table scrolls inside it. */
+.panel {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  /* As dense as the stocks table, for the same reason: it sits beside the sidebar and the dock. */
+  --cell-px: var(--space-1);
+}
+
+.panel :is(th, td):first-child {
+  padding-left: var(--space-2);
+}
+
+.panel :is(th, td):last-child {
+  padding-right: var(--space-2);
+}
+
+.panel > :first-child {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.failure {
+  max-width: 560px;
+}
+
+@media (max-width: 959px) {
+  .page {
+    padding: var(--space-4) var(--space-4) var(--space-3);
+  }
+}

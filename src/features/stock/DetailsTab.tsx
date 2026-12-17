@@ -5,13 +5,13 @@ import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { SentimentDay, StockBar, StockDetail, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
 import { fullDate, inr, inrBig, num, shares, signed } from '../../lib/format';
-import { usePref } from '../../lib/prefs/usePref';
 import type { VisibleRange } from '../chart/engine';
 import { Explain } from '../glossary/Explain';
 import type { TermId } from '../glossary/terms';
 import { counts, Strip } from '../markets/SentimentPanel';
 import styles from './DetailsTab.module.css';
 import { Section } from './Section';
+import { useSections } from './useSections';
 import { VsNiftyCard, type NiftyHistory } from './VsNiftyCard';
 
 const NOT_ADVICE = 'Not financial advice.';
@@ -22,21 +22,6 @@ const SPIKE = '\u25C6';
 
 const SECTION_IDS = ['vs_nifty', 'session', 'technicals', 'model', 'fundamentals', 'sentiment'] as const;
 type SectionId = (typeof SECTION_IDS)[number];
-
-/** Which sections are open, from the saved prefs. A pref saved before this page existed has none of it: every section is open. */
-function useSections() {
-  const [prefs, update] = usePref('prefs');
-  const stored: unknown = prefs.sectionsClosed;
-  const closed = Array.isArray(stored) ? (stored as string[]) : [];
-  return {
-    isOpen: (id: SectionId) => !closed.includes(id),
-    toggle: (id: SectionId) =>
-      update((prev) => {
-        const now = Array.isArray(prev.sectionsClosed) ? prev.sectionsClosed : [];
-        return { ...prev, sectionsClosed: now.includes(id) ? now.filter((s) => s !== id) : [...now, id] };
-      }),
-  };
-}
 
 interface RowProps {
   label: ReactNode;
@@ -297,7 +282,7 @@ interface DetailsTabProps {
 
 /** The dock's Details: six sections, each folds away, and which are folded is saved. */
 export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
-  const { isOpen, toggle } = useSections();
+  const { isOpen, toggle } = useSections<SectionId>();
   const section = (id: SectionId, title: string, body: ReactNode) => (
     <Section key={id} title={title} open={isOpen(id)} onToggle={() => toggle(id)}>
       {body}

@@ -1,0 +1,121 @@
+.tab {
+  display: flex;
+  flex-direction: column;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: var(--space-1) 0;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 400;
+}
+
+.table td {
+  text-align: right;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.label {
+  flex: none;
+  color: var(--silver);
+  text-align: left;
+}
+
+/* The label's explanation trigger is a button; it takes the label's look. */
+.label button {
+  font: inherit;
+}
+
+.value {
+  min-width: 0;
+  margin: 0;
+  color: var(--platinum);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* The figure under a date: the NAV on that day. */
+.sub {
+  display: block;
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.note {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.line {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+/* The dates the figure covers. */
+.span {
+  margin: 0;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+/* The one figure the section is for: large, with its name beside it. */
+.big {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.big > :first-child {
+  font-size: var(--t-xl);
+  line-height: var(--t-xl-lh);
+  font-weight: 600;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

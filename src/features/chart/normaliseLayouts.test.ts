@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS } from '../../lib/prefs/schema';
+import { FUND_LAYOUT, fundLayoutKey } from './fundLayout';
 import { normaliseLayout, normaliseLayouts } from './normaliseLayouts';
 
 const BUILT_IN = DEFAULTS.layouts.default;
@@ -113,5 +114,41 @@ describe('normaliseLayouts', () => {
     expect(Object.keys(out.perSymbol)).toEqual(['TCS']);
     expect(out.perSymbol.TCS).toEqual({ ...BUILT_IN, indicators: [RSI] });
     expect(out.named).toEqual([{ name: 'Morning', layout: { ...BUILT_IN, type: 'line' } }]);
+  });
+});
+
+describe('a fund layout in the saved layouts', () => {
+  const FORMULA = { id: 'formula', kind: 'formula:Spread', params: [], color: '#6E9BD1', width: 1, visible: true, pane: 'own', formula: { expr: 'close', style: 'line' } };
+  const KEY = fundLayoutKey('122639');
+
+  it('is kept under its own key as it is, and a good one comes out equal', () => {
+    const own = { type: 'area', range: '3Y', interval: 'D', indicators: [FORMULA], compare: [], paneHeights: { formula: 140 } };
+    const out = normaliseLayouts({ default: { range: '1M' }, perSymbol: { RELIANCE: { range: '5Y' }, [KEY]: own }, named: [] });
+    expect(out.perSymbol[KEY]).toEqual(own);
+    // A stock's layout and the stock default are not touched by it, nor it by them.
+    expect(out.perSymbol.RELIANCE).toEqual({ ...BUILT_IN, range: '5Y' });
+    expect(out.default).toEqual({ ...BUILT_IN, range: '1M' });
+    expect(normaliseLayouts(out)).toEqual(out);
+  });
+
+  it('is repaired from the fund layout, never from the stock default', () => {
+    const out = normaliseLayouts({ perSymbol: { [KEY]: { range: '3M', indicators: 'rsi', compare: 'nifty50' } } });
+    expect(out.perSymbol[KEY]).toEqual({ ...FUND_LAYOUT, range: '3M' });
+    expect(out.perSymbol[KEY].indicators).toEqual([]);
+    expect(out.perSymbol[KEY].compare).toEqual(['nifty50']);
+  });
+
+  it('keeps a Nifty reference the user took off off', () => {
+    expect(normaliseLayouts({ perSymbol: { [KEY]: { compare: [] } } }).perSymbol[KEY].compare).toEqual([]);
+  });
+
+  it('is an area at a daily bar size, with only formulas for indicators, whatever was saved', () => {
+    const out = normaliseLayouts({ perSymbol: { [KEY]: { type: 'candles', interval: 'W', indicators: [RSI, FORMULA, { id: 'delivery_pct', kind: 'delivery_pct', pane: 'own' }] } } });
+    expect(out.perSymbol[KEY]).toMatchObject({ type: 'area', interval: 'D' });
+    expect(out.perSymbol[KEY].indicators.map((i) => i.id)).toEqual(['formula']);
+  });
+
+  it('is the fund layout for anything under the key that is not a layout', () => {
+    expect(normaliseLayouts({ perSymbol: { [KEY]: 'junk' } }).perSymbol).toEqual({});
   });
 });

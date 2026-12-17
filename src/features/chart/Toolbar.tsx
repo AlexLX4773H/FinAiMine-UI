@@ -80,6 +80,11 @@ interface ToolbarProps {
   onRedo: () => void;
   /** The window is too narrow for the drawing column (design 9.2): the overflow menu says so. */
   drawingToolsHidden?: boolean;
+  /**
+   * A fund's NAV has one bar size and one type, so the interval and the chart type are not offered: the bar is reduced to
+   * the ranges, the formula, Compare and Layout.
+   */
+  reduced?: boolean;
   /** The bars are shown as a table instead of the chart. Both props, or neither: without them the menu has no such item. */
   tableView?: boolean;
   onTableView?: (on: boolean) => void;
@@ -115,6 +120,7 @@ export function Toolbar({
   onUndo,
   onRedo,
   drawingToolsHidden = false,
+  reduced = false,
   tableView = false,
   onTableView,
   indicators,
@@ -152,7 +158,8 @@ export function Toolbar({
     <div className={styles.bar} ref={barRef}>
     <div className={styles.toolbar} data-chart-toolbar>
       <Segmented label="Range" value={range} onValueChange={onRange} options={rangeOptions} tipContainer={portalContainer} />
-      <Segmented label="Interval" value={interval} onValueChange={onInterval} options={INTERVALS} />
+      {!reduced && <Segmented label="Interval" value={interval} onValueChange={onInterval} options={INTERVALS} />}
+      {!reduced && (
       <DropdownMenu.Root>
         <Tip label="Chart type" side="bottom" container={portalContainer}>
           <DropdownMenu.Trigger className={styles.trigger} aria-label={`Chart type: ${typeLabel}`}>
@@ -176,6 +183,7 @@ export function Toolbar({
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      )}
       {indicators}
       {formula}
       {compare}

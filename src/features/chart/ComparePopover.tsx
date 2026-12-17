@@ -8,7 +8,7 @@ import { useFunds, useSearch } from '../../data/queries';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { noMatchCopy } from '../search/CommandPalette';
 import { instrumentFromResult, type Instrument } from '../search/paletteEntries';
-import { FULL_REASON, MAX_COMPARE, NIFTY_ID, NIFTY_LABEL, fundCompareId } from './compare';
+import { FULL_REASON, MAX_COMPARE, NIFTY_ID, NIFTY_LABEL, compareTarget, fundCompareId } from './compare';
 import styles from './ComparePopover.module.css';
 import search from './IndicatorMenu.module.css';
 import toolbar from './Toolbar.module.css';
@@ -26,8 +26,10 @@ export interface CompareChip {
 }
 
 interface ComparePopoverProps {
-  /** The stock whose chart this is: it is never offered, because it is already the chart. */
+  /** The id of the security whose chart this is (a stock's symbol, or `fund:<code>`): it is never offered, because it is already the chart. */
   symbol: string;
+  /** What the popover calls that security. Defaults to `symbol`. */
+  name?: string;
   /** What is on the chart now, in the order it was added. */
   chips: CompareChip[];
   /** The whole list of ids after the change. */
@@ -72,6 +74,8 @@ function Swatch({ color, dashed }: { color: string; dashed: boolean }) {
   );
 }
 
+const fundOwn = (id: string): string => (compareTarget(id).kind === 'fund' ? id : id.toUpperCase());
+
 function CompareContent({ symbol, chips, onChange, container }: ComparePopoverProps) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -96,7 +100,8 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
   const options = useMemo(() => {
     // Nothing is offered while four are on the chart, so there is nothing to highlight or to point a screen reader at.
     if (full || text === '' || !settled || !found.data) return [];
-    const own = symbol.toUpperCase();
+    // A stock's symbol is upper case; a fund's id (`fund:<code>`) is kept as it is, like the options' ids.
+    const own = fundOwn(symbol);
     return found.data.results
       .map((result) => optionOf(instrumentFromResult(result)))
       .filter((option) => option.id !== own && !ids.includes(option.id));
@@ -295,7 +300,7 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
 
 /** Adds a stock, a fund or the Nifty 50 to the chart as a line on a percentage scale: up to four, from a search or one click. */
 export function ComparePopover(props: ComparePopoverProps) {
-  const { chips, container, symbol } = props;
+  const { chips, container, symbol, name = symbol } = props;
   return (
     <Popover.Root>
       <Tip label="Compare with another stock, a fund or the Nifty 50" side="bottom" container={container}>
@@ -311,7 +316,7 @@ export function ComparePopover(props: ComparePopoverProps) {
           align="start"
           sideOffset={4}
           collisionPadding={8}
-          aria-label={`Compare ${symbol} with`}
+          aria-label={`Compare ${name} with`}
           // The search box takes focus; Radix would otherwise focus the first control it finds.
           onOpenAutoFocus={(event) => event.preventDefault()}
         >

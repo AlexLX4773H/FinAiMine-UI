@@ -99,7 +99,16 @@ export interface VisibleRange {
   to: string;
 }
 
+/** What the chart draws: a stock's bars (open, high, low and close, to 2 dp) or a fund's NAV (a close alone, to 4 dp). */
+export type SeriesKind = 'price' | 'nav';
+
 export interface ChartEngine {
+  /**
+   * What the bars are. A `nav` series has a close and nothing else, so a bar with a close is a drawable one (a stock's
+   * bar needs all four figures), and the price axis, the crosshair label and the last-price chip show 4 decimals. Call it
+   * before `setBars`; a call after it draws the bars again.
+   */
+  setSeriesKind(kind: SeriesKind): void;
   /**
    * The whole history, oldest first, at the bar size shown. Indicators are calculated over all of it, so they have their
    * warm-up. New bars fit the chart to the current range again and drop the user's zoom, so send them only when they

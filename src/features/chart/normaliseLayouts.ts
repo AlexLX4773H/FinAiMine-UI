@@ -11,6 +11,7 @@ import {
   type LayoutsState,
   type RangeKey,
 } from '../../lib/prefs/schema';
+import { FUND_LAYOUT, isFundLayoutKey } from './fundLayout';
 import { catalogEntry, isFormulaKind } from './indicators/catalog';
 
 // Each list is made from a record that must name every member of the schema's union and nothing else, so a member added
@@ -73,9 +74,9 @@ function paneHeights(raw: unknown): Record<string, number> {
   >;
 }
 
-/** One layout, whole: every field is its own where it is valid and the built-in default's where it is not. */
-export function normaliseLayout(raw: unknown): ChartLayout {
-  if (!isRecord(raw)) return BUILT_IN;
+/** One layout, whole: every field is its own where it is valid and the fallback's (the built-in default's, for a stock) where it is not. */
+export function normaliseLayout(raw: unknown, fallback: ChartLayout = BUILT_IN): ChartLayout {
+  if (!isRecord(raw)) return fallback;
   const taken = new Set<string>();
   const indicators = Array.isArray(raw.indicators)
     ? raw.indicators.flatMap((item) => {
@@ -84,15 +85,25 @@ export function normaliseLayout(raw: unknown): ChartLayout {
         taken.add(config.id);
         return [config];
       })
-    : BUILT_IN.indicators;
+    : fallback.indicators;
   return {
-    type: oneOf(raw.type, TYPES, BUILT_IN.type),
-    range: oneOf(raw.range, RANGES, BUILT_IN.range),
-    interval: oneOf(raw.interval, INTERVALS, BUILT_IN.interval),
+    type: oneOf(raw.type, TYPES, fallback.type),
+    range: oneOf(raw.range, RANGES, fallback.range),
+    interval: oneOf(raw.interval, INTERVALS, fallback.interval),
     indicators,
-    compare: Array.isArray(raw.compare) ? raw.compare.filter((id): id is string => typeof id === 'string' && id.trim() !== '') : [],
+    compare: Array.isArray(raw.compare) ? raw.compare.filter((id): id is string => typeof id === 'string' && id.trim() !== '') : fallback.compare,
     paneHeights: paneHeights(raw.paneHeights),
   };
+}
+
+/**
+ * A fund's layout, whole. It starts from the fund's own default (never the stock's), and what a NAV cannot have is taken
+ * away: it is always an area at a daily bar size, and the only indicators it can hold are formulas (a fund has no delivery,
+ * volume or sentiment, and its toolbar has no indicator menu).
+ */
+export function normaliseFundLayout(raw: unknown): ChartLayout {
+  const whole = normaliseLayout(raw, FUND_LAYOUT);
+  return { ...whole, type: 'area', interval: 'D', indicators: whole.indicators.filter((i) => isFormulaKind(i.kind)) };
 }
 
 /** The saved layouts, whole: a default, a record of stocks' own, and a list of named layouts with unique names. */
@@ -101,7 +112,7 @@ export function normaliseLayouts(raw: unknown): LayoutsState {
   const perSymbol: LayoutsState['perSymbol'] = {};
   if (isRecord(source.perSymbol)) {
     for (const [symbol, layout] of Object.entries(source.perSymbol)) {
-      if (isRecord(layout)) perSymbol[symbol] = normaliseLayout(layout);
+      if (isRecord(layout)) perSymbol[symbol] = isFundLayoutKey(symbol) ? normaliseFundLayout(layout) : normaliseLayout(layout);
     }
   }
   const named: LayoutsState['named'] = [];

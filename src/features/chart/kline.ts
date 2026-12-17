@@ -12,6 +12,7 @@ import type {
   IndicatorReadouts,
   IndicatorValue,
   PaneBox,
+  SeriesKind,
   VisibleRange,
 } from './engine';
 import { FORMULA_PREVIEW_ID, formulaKind, isFormulaKind, lineColors, specFor } from './indicators/catalog';
@@ -43,6 +44,9 @@ const MAX_FIT_SLACK = 0.02;
 const ZOOM_BASE = 1.1;
 const AREA_ALPHA = 0.14;
 const INDICATOR_PRECISION = 2;
+/** A stock's price is shown to 2 decimals and a fund's NAV to 4, as AMFI publishes it. */
+const PRICE_PRECISION = 2;
+const NAV_PRECISION = 4;
 /** After the library has had a turn to calculate and lay out. */
 const LAYOUT_SETTLE_MS = 0;
 /** The height the library gives a pane it makes (its own default), which a saved height replaces and an undo gives back. */
@@ -78,8 +82,9 @@ function groupIndian(value: string | number): string {
  * The chart's rows for these bars. A bar that cannot be drawn (any of O/H/L/C missing) is held at the last real close,
  * or the first one if it leads, and flagged `gap`. With no drawable bar at all there is nothing to show.
  */
-export function buildRows(bars: readonly Bar[]): Row[] {
-  const drawable = (b: Bar) => b.open !== null && b.high !== null && b.low !== null && b.close !== null;
+export function buildRows(bars: readonly Bar[], closeOnly = false): Row[] {
+  // A fund's NAV is a close alone, so a close is all a bar needs to be drawn; its open, high and low are that close.
+  const drawable = (b: Bar) => b.close !== null && (closeOnly || (b.open !== null && b.high !== null && b.low !== null));
   const first = bars.find(drawable);
   if (first === undefined) return [];
   let held = first.close as number;
@@ -93,14 +98,15 @@ export function buildRows(bars: readonly Bar[]): Row[] {
     }
     return {
       timestamp,
-      open: ok ? (b.open as number) : held,
-      high: ok ? (b.high as number) : held,
-      low: ok ? (b.low as number) : held,
+      open: ok && !closeOnly ? (b.open as number) : held,
+      high: ok && !closeOnly ? (b.high as number) : held,
+      low: ok && !closeOnly ? (b.low as number) : held,
       close: held,
       // The library wants a number. The built-in indicators that read volume see 0 for a session with none; ours read
       // `volumeValue` and leave a break (KLINE_NOTES.md).
       volume: b.volume ?? 0,
       gap: !ok,
+      closeOnly,
       closeValue: b.close,
       closeTimestamp: heldAt,
       volumeValue: b.volume,
@@ -226,6 +232,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   let crossIndex: number | null = null;
   let crossY: number | null = null;
   let barSize: Interval = 'D';
+  let seriesKind: SeriesKind = 'price';
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
   // The first bar of the chosen range: the chart is fitted to the bars from here, and rebased lines start here.
   let windowFrom: string | null = null;
@@ -290,7 +297,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   if (dom) dom.tabIndex = -1;
 
   chart.setDataLoader({ getBars: ({ callback }) => callback(rows, false) });
-  chart.setSymbol({ ticker: TICKER, pricePrecision: 2, volumePrecision: 0 });
+  chart.setSymbol({ ticker: TICKER, pricePrecision: PRICE_PRECISION, volumePrecision: 0 });
   chart.setPeriod(PERIODS.D);
   const { dispose: disposeDrawings, ...drawings } = createDrawings(chart, colors);
   chart.setOffsetRightDistance(RIGHT_OFFSET_PX);
@@ -607,20 +614,36 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     root.dispatchEvent(new MouseEvent('mousemove', init));
   };
 
+  /** The bars as last given, so a change of what they are can draw them again. */
+  let given: Bar[] = [];
+  const loadBars = (next: Bar[]) => {
+    given = next.slice();
+    bars = next.slice();
+    rows = buildRows(next, seriesKind === 'nav');
+    if (rows.length === 0) bars = [];
+    // The bars under an old crosshair are gone.
+    clearCrosshair();
+    chart.resetData();
+    // Matched to the new bars before the view is fitted, so the axis range is made with the lines in it.
+    compare.refresh(rows);
+    fit();
+    scheduleRange();
+    settleLayout();
+  };
+
   return {
-    setBars(next) {
-      bars = next.slice();
-      rows = buildRows(next);
-      if (rows.length === 0) bars = [];
-      // The bars under an old crosshair are gone.
-      clearCrosshair();
-      chart.resetData();
-      // Matched to the new bars before the view is fitted, so the axis range is made with the lines in it.
-      compare.refresh(rows);
-      fit();
-      scheduleRange();
-      settleLayout();
+    setSeriesKind(kind) {
+      if (kind === seriesKind) return;
+      seriesKind = kind;
+      const precision = kind === 'nav' ? NAV_PRECISION : PRICE_PRECISION;
+      // The axis, the crosshair's label and the last-price chip are all rounded to the symbol's precision, and so is the close line's own.
+      chart.setSymbol({ ticker: TICKER, pricePrecision: precision, volumePrecision: 0 });
+      chart.overrideIndicator({ name: CLOSE_INDICATOR, id: CLOSE_ID, precision });
+      // Bars that were already given are made again: what makes one drawable has changed.
+      if (given.length > 0) loadBars(given);
     },
+
+    setBars: loadBars,
 
     setBarSize(size) {
       if (size === barSize) return;
