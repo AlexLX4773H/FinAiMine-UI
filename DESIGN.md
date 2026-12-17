@@ -356,4 +356,4 @@ Candles and every chart colour are read from the tokens at runtime (a canvas can
 - **Don't** animate anything but a state change, and never a number.
 
 ### Not canonized
-Known defects the build carries, recorded so future surfaces do not inherit them: `src/features/chart/supersededColours.ts` is a production hex table of retired series colours (it exists only to migrate saved layouts); and a wrapped fund scheme name can start a line with a hyphen.
+Known defects the build carries, recorded so future surfaces do not inherit them: `src/features/chart/supersededColours.ts` is a production hex table of retired series colours (it exists only to migrate saved layouts, and is marked as migration only, not paint). The wrapped-fund-name hyphen is fixed at render (`schemeName` holds the space before " - "); the data is untouched.

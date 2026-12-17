@@ -5,6 +5,7 @@ import { Star } from '../../components/Star';
 import type { FundRow } from '../../data/contract';
 import { navFmt, weekdayDate } from '../../lib/format';
 import { Explain } from '../glossary/Explain';
+import { schemeName } from './schemeName';
 import styles from './FundHeader.module.css';
 
 const NO_NAV = 'No NAV in the warehouse yet';
@@ -21,7 +22,7 @@ export function FundHeader({ fund }: { fund: FundRow }) {
       <div className={styles.identity}>
         <Star kind="fund" id={fund.code} />
         <h1 className={styles.name} title={fund.name}>
-          {fund.name}
+          {schemeName(fund.name)}
         </h1>
       </div>
       <p className={styles.meta}>

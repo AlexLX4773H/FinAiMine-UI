@@ -1,3 +1,4 @@
+// Retired colour values for migration only — not paint colours.
 // Series colours the palette has had and no longer has (design 6.1). A layout saved while one was current holds its hex,
 // and the settings and the "next free colour" both match by value, so such a layout is moved to the colour that took its
 // place. These are retired values, not live colours: the live ones are the `--series-*` tokens.

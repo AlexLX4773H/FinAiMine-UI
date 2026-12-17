@@ -8,6 +8,7 @@ import type { FundRow } from '../../data/contract';
 import { navFmt, shortDate } from '../../lib/format';
 import { sparkChange } from '../screener/columns';
 import { NEEDS_3Y } from './copy';
+import { schemeName } from './schemeName';
 import styles from './columns.module.css';
 
 // The same size as the screener's (the page leaves the column out where there is no room for it), so a fund's line reads like a stock's.
@@ -45,7 +46,7 @@ const COLUMNS: ReadonlyArray<Column<FundRow>> = [
   {
     id: 'name',
     header: 'Scheme',
-    cell: (r) => r.name,
+    cell: (r) => schemeName(r.name),
     sortValue: (r) => r.name,
     sortLabel: 'scheme',
     sticky: true,
