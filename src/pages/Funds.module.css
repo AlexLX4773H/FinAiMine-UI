@@ -78,10 +78,10 @@
 /*
  * The 30-session line is 96px wide or it is not drawn (the spec's floor for it): where the table's frame has less room than
  * the columns need with it, the column is left out, and the one before it takes its padding. The number is the table's width
- * with the column, as measured, and about 20px over it for a font that sets a little wider (e2e/table-fit.spec.ts holds it
+ * with the column and the scheme at its 224px, as measured (960px), and about 20px over it for a font that sets a little wider (e2e/table-fit.spec.ts holds it
  * to both sides).
  */
-@container screener-table (max-width: 964px) {
+@container screener-table (max-width: 980px) {
   .panel [data-col='spark_30'] {
     display: none;
   }

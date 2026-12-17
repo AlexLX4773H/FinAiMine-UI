@@ -28,6 +28,11 @@ export interface Column<Row> {
    */
   truncate?: boolean;
   /**
+   * With `truncate`: let the text run to this many lines before the ellipsis, instead of one. For a name whose end tells it from
+   * its neighbours (a fund's plan and option). The row grows to fit; the other cells stay in the middle of it.
+   */
+  lines?: number;
+  /**
    * The glossary term this header explains. The header is wrapped in `<Explain>`. Explain is a button, so on a sortable
    * column the sort is a second, separate button (an arrow beside the label) and never wraps the label.
    */
@@ -347,7 +352,11 @@ export function DataTable<Row>({
                       >
                         <InTableCellProvider value>
                           {truncate ? (
-                            <span className={styles.ellipsis} title={title}>
+                            <span
+                              className={cx(styles.ellipsis, column.lines !== undefined && column.lines > 1 && styles.clamp)}
+                              style={column.lines !== undefined && column.lines > 1 ? ({ '--lines': column.lines } as CSSProperties) : undefined}
+                              title={title}
+                            >
                               {content}
                             </span>
                           ) : (

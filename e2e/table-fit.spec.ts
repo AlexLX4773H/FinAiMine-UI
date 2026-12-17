@@ -81,6 +81,49 @@ test('the stocks table at 1440px with the dock open shows common names whole, wi
   }
 });
 
+// A scheme's plan and option come last in its name and are what tells it from its neighbours: the cell runs to two lines.
+for (const dock of ['open', 'closed'] as const) {
+  test(`the funds table at 1440px with the dock ${dock} shows the plan and option of a scheme, and does not scroll sideways`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop', 'the desktop project covers the widths');
+    await open(page, '/funds', 1440, dock);
+    expect(await scrolls(page)).toBe(false);
+    const cell = page.locator('main td[data-col="name"] span[title^="Axis Bluechip"]');
+    await expect(cell).toBeVisible();
+    const shown = await cell.evaluate((el) => {
+      // What the two lines hold: the words whose boxes are inside the clipped box.
+      const box = el.getBoundingClientRect();
+      const range = document.createRange();
+      const words: string[] = [];
+      const text = el.firstChild as Text;
+      const pattern = /\S+/g;
+      for (let match = pattern.exec(text.data); match; match = pattern.exec(text.data)) {
+        range.setStart(text, match.index);
+        range.setEnd(text, match.index + match[0].length);
+        const at = range.getBoundingClientRect();
+        if (at.bottom <= box.bottom + 0.5 && at.right <= box.right + 0.5) words.push(match[0]);
+      }
+      const lineHeight = parseFloat(getComputedStyle(el).lineHeight);
+      return { words: words.join(' '), lines: Math.round(box.height / lineHeight), cut: el.scrollHeight > el.clientHeight };
+    });
+    expect(shown.words).toContain('Direct');
+    expect(shown.words).toContain('Growth');
+    expect(shown.lines).toBeLessThanOrEqual(2);
+    expect(shown.cut, 'the name is cut').toBe(false);
+    // The rows stay one height for every other cell: the figures sit in the middle of a row that grew.
+    const middles = await page.evaluate(() => {
+      const row = [...document.querySelectorAll('main table tbody tr')].find((r) => r.querySelector('td[data-col="name"] span[title^="Axis Bluechip"]')) as HTMLElement;
+      const box = row.getBoundingClientRect();
+      return [...row.querySelectorAll('td[data-col="nav"], td[data-col="code"]')].map((td) => {
+        const range = document.createRange();
+        range.selectNodeContents(td);
+        const at = range.getBoundingClientRect();
+        return Math.abs((at.top + at.bottom) / 2 - (box.top + box.bottom) / 2);
+      });
+    });
+    for (const off of middles) expect(off).toBeLessThan(2);
+  });
+}
+
 for (const path of ['/stocks', '/funds']) {
   test(`the ${path} table at 1440px with the dock closed shows the sparkline at 96px or more, whole`, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'the desktop project covers the widths');

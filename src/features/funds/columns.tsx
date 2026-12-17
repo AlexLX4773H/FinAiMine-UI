@@ -50,8 +50,10 @@ const COLUMNS: ReadonlyArray<Column<FundRow>> = [
     sortLabel: 'scheme',
     sticky: true,
     // Wide enough to tell schemes apart, narrow enough that the figures fit beside the sidebar and the dock.
-    width: '208px',
+    width: '224px',
     truncate: true,
+    // The plan and the option (Direct or Regular, Growth or IDCW) come last and are what tells one scheme from another.
+    lines: 2,
     title: (r) => r.name,
   },
   {

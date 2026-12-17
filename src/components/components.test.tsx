@@ -264,6 +264,20 @@ describe('DataTable', () => {
     }
   });
 
+  it('lets a column with `lines` run to that many lines before the ellipsis, and keeps the full text in the title', () => {
+    const columns: Column<Row>[] = [
+      { id: 'name', header: 'Name', cell: (r) => r.name, truncate: true, lines: 2, width: '120px' },
+      { id: 'symbol', header: 'Symbol', cell: (r) => r.symbol, truncate: true, width: '120px' },
+    ];
+    render(<DataTable label="t" columns={columns} rows={ROWS} getKey={(r) => r.symbol} />);
+    const name = screen.getAllByRole('cell')[0].querySelector('span') as HTMLElement;
+    expect(name).toHaveAttribute('title', ROWS[0].name);
+    expect(name.className).toMatch(/clamp/);
+    expect(name.style.getPropertyValue('--lines')).toBe('2');
+    // One line stays the default.
+    expect((screen.getAllByRole('cell')[1].querySelector('span') as HTMLElement).className).not.toMatch(/clamp/);
+  });
+
   it('headers expose aria-sort', async () => {
     render(<SortableTable />);
     const header = (name: string) => screen.getByRole('columnheader', { name });

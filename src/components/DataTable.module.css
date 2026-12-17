@@ -132,6 +132,16 @@
   white-space: nowrap;
 }
 
+/* A cell that may run to a few lines (`lines`): the ellipsis comes after the last of them, not after the first. */
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+  line-clamp: var(--lines);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 /* A link in a cut cell keeps its ring inside the clipped box. */
 .ellipsis :focus-visible {
   outline-offset: -2px;
