@@ -269,6 +269,8 @@ export function DataTable<Row>({
                 <th
                   key={column.id}
                   scope="col"
+                  data-col={column.id}
+                  data-align={column.align}
                   className={cx(right && styles.right, active && styles.sorted, column.sticky && styles.sticky)}
                   style={{ width: column.width }}
                   aria-sort={sortable && (interactive || sort !== undefined) ? ariaSort(sort, column.id) : undefined}
@@ -308,7 +310,12 @@ export function DataTable<Row>({
             ? Array.from({ length: loadingRows }, (_, i) => (
                 <tr key={i}>
                   {columns.map((column) => (
-                    <td key={column.id} className={cx(column.align === 'right' && styles.right, column.sticky && styles.sticky)}>
+                    <td
+                      key={column.id}
+                      data-col={column.id}
+                      data-align={column.align}
+                      className={cx(column.align === 'right' && styles.right, column.sticky && styles.sticky)}
+                    >
                       <span className={cx(column.align === 'right' && styles.skeletonRight)}>
                         <Skeleton width={column.align === 'right' ? 56 : '70%'} height={14} />
                       </span>
@@ -333,6 +340,8 @@ export function DataTable<Row>({
                     return (
                       <td
                         key={column.id}
+                        data-col={column.id}
+                        data-align={column.align}
                         className={cx(right && styles.right, column.width !== undefined && styles.capped, column.sticky && styles.sticky)}
                         style={{ maxWidth: column.width }}
                       >

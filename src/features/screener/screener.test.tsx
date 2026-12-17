@@ -234,6 +234,14 @@ describe('Stocks page', () => {
     expect(within(bodyRows()[0]).getAllByRole('cell')[1]).toHaveClass(tableStyles.sticky);
   });
 
+  it('draws the 30-session line at 96px, where the Nifty line shows too, never narrower', async () => {
+    await mount();
+    const cells = within(bodyRows()[0]).getAllByRole('cell');
+    const line = cells[cells.length - 1].querySelector('svg');
+    expect(line).toHaveAttribute('width', '96');
+    expect(line?.querySelector('[data-series="nifty"]')).not.toBeNull();
+  });
+
   it('gives every sortable header the sort arrows, and names the sparkline column by what it sorts', async () => {
     await mount();
     for (const th of within(table()).getAllByRole('columnheader').slice(1)) {

@@ -1,7 +1,7 @@
 import { Change } from '../../components/Change';
 import type { Column } from '../../components/DataTable';
 import { Missing } from '../../components/Missing';
-import { Sparkline } from '../../components/Sparkline';
+import { NIFTY_MIN_WIDTH, Sparkline } from '../../components/Sparkline';
 import { SpikeMark } from '../../components/SpikeMark';
 import { Star } from '../../components/Star';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
@@ -10,11 +10,10 @@ import { inr, inrBig, num } from '../../lib/format';
 import { SCREENER_COLUMN_IDS, isScreenerColumnId, type ScreenerColumnId } from './columnIds';
 import styles from './columns.module.css';
 
-// Narrow enough for the default columns to fit beside the sidebar and the dock at 1440px (850px of table, the page's 24px gutters
-// taken), with room to spare for the last column's padding; wide enough to read two lines.
-const SPARK_WIDTH = 56;
+// The 30-session line is drawn at the width the spec gives it, 96px, where the Nifty line also shows. Where the table has no room
+// for that (beside the sidebar and the dock at 1440px) the page leaves the column out: it never draws a narrower line.
+const SPARK_WIDTH = NIFTY_MIN_WIDTH;
 const SPARK_HEIGHT = 28;
-const SPARK_NIFTY_MIN_WIDTH = 56;
 
 const NOT_THERE = 'Not in the warehouse for this session';
 const NOT_YET = 'Not in the warehouse yet';
@@ -163,7 +162,7 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
         header: 'Name',
         cell: (r) => r.name,
         sortValue: (r) => r.name,
-        width: '116px',
+        width: '132px',
         truncate: true,
         title: (r) => r.name,
       };
@@ -231,7 +230,7 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
         header: '30 sessions',
         cell: (r) => (
           <span className={styles.spark}>
-            <Sparkline values={r.spark_30} niftyValues={nifty} width={SPARK_WIDTH} height={SPARK_HEIGHT} niftyMinWidth={SPARK_NIFTY_MIN_WIDTH} />
+            <Sparkline values={r.spark_30} niftyValues={nifty} width={SPARK_WIDTH} height={SPARK_HEIGHT} />
           </span>
         ),
         sortValue: (r) => sparkChange(r.spark_30),

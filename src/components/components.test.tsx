@@ -255,6 +255,15 @@ describe('DataTable', () => {
     expect(screen.getAllByRole('row')).toHaveLength(ROWS.length + 1);
   });
 
+  it('marks every header and cell with its column and its alignment, so a page can space and hide columns by them', () => {
+    render(<SortableTable />);
+    for (const row of screen.getAllByRole('row')) {
+      const cells = within(row).getAllByRole(row === screen.getAllByRole('row')[0] ? 'columnheader' : 'cell');
+      expect(cells.map((c) => c.getAttribute('data-col'))).toEqual(['symbol', 'name', 'price']);
+      expect(cells.map((c) => c.getAttribute('data-align'))).toEqual([null, null, 'right']);
+    }
+  });
+
   it('headers expose aria-sort', async () => {
     render(<SortableTable />);
     const header = (name: string) => screen.getByRole('columnheader', { name });
