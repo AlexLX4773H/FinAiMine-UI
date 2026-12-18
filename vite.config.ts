@@ -6,6 +6,11 @@ export default defineConfig(({ command, mode }) => {
   assertBuildAllowed(command, loadEnv(mode, process.cwd(), 'VITE_'));
   return {
     plugins: [react()],
+    build: {
+      // The app ships as one script by the owner's decision: code-splitting would need a dynamic `import()`, which the
+      // imports rule forbids. The limit sits just above today's ~970 kB, so the warning comes back if the bundle grows.
+      chunkSizeWarningLimit: 1100,
+    },
     server: {
       port: 5173,
       host: true,
