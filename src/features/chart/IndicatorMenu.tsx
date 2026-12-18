@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Check, Plus, Search } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import menu from '../../components/menu.module.css';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndicatorConfig, SavedFormula } from '../../lib/prefs/schema';
@@ -75,7 +75,7 @@ export function IndicatorMenu({
   const openRef = useRef(open);
   openRef.current = open;
   const listId = useId();
-  const optionId = (row: Row) => `${listId}-${row.key}`;
+  const optionId = useCallback((row: Row) => `${listId}-${row.key}`, [listId]);
 
   const sections = useMemo((): Section[] => {
     const countOf = (kind: string) => indicators.filter((i) => i.kind === kind).length;
@@ -88,7 +88,7 @@ export function IndicatorMenu({
       added: `Added ${indicatorTitle(entry.label, entry.defaults)}`,
     });
     const found = GROUPS.map((group) => ({
-      group: group as string,
+      group,
       rows: CATALOG.filter((e) => e.group === group && matchesText([e.label, e.kind, e.group, ...e.keywords], query)).map(fromCatalog),
     }));
     const mine = formulas
@@ -124,7 +124,7 @@ export function IndicatorMenu({
 
   useEffect(() => {
     if (open && current) document.getElementById(optionId(current))?.scrollIntoView?.({ block: 'nearest' });
-  }, [open, current]);
+  }, [open, current, optionId]);
 
   const add = (row: Row) => {
     row.add();

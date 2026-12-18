@@ -149,7 +149,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
       close();
       return;
     }
-    navigate(entry.to);
+    void navigate(entry.to);
     close();
   };
 

@@ -4,7 +4,7 @@ import { Segmented } from '../../components/Segmented';
 import { ToggleChip } from '../../components/ToggleChip';
 import type { SentimentLabel } from '../../data/contract';
 import styles from './NewsFilters.module.css';
-import { isSentiment, type NewsView } from './query';
+import { isSentiment } from './query';
 import type { NewsViewControls } from './useNewsView';
 
 interface NewsFiltersProps extends NewsViewControls {

@@ -309,6 +309,7 @@ export function ChartWorkspace({
       const cells = indicatorCells(indicators, engine ? engine.readIndicatorsAt(date) : {}, all.length);
       return Object.fromEntries(cells.map((c) => [c.id, c.text]));
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `calculated` is not read: it makes a new reader when the engine's figures arrive (see above)
     [engine, indicators, all, calculated],
   );
   // The index's closes by date. They go to the indicators that read them, never into the bars, so their arrival leaves the view alone.
@@ -518,7 +519,7 @@ export function ChartWorkspace({
       const { indicators: on, readouts: read, bars: count, compared: said } = spoken.current;
       sayThrottled(announcement(moved, announceIndicators(on, read, count), compareSeries.length > 0 ? said : '', kind));
     }
-    // The series are read as they are when the keyboard moves; a new series is not a move.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the series are read as they are when the keyboard moves; a new series is not a move
   }, [moved]);
   useEffect(
     () => () => {

@@ -73,7 +73,7 @@ export interface PrefsController {
   subscribe(key: StateKey, listener: () => void): () => void;
   snapshot<K extends StateKey>(key: K): PrefSnapshot<K>;
   /** The saves that have not landed, one per key. The same array until it changes. */
-  failures(): readonly SaveFailure[];
+  failures: () => readonly SaveFailure[];
   subscribeFailures(listener: () => void): () => void;
   /** Sends again every value whose save failed because the server could not be reached. Not one that is too large. */
   retry(): void;

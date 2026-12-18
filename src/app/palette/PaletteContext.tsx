@@ -5,12 +5,12 @@ export type { PaletteMode } from '../../features/search/CommandPalette';
 
 export interface PaletteApi {
   /** Opens the palette: `"go"` (default) to jump to a stock, fund or page, `"add"` to add to the watchlist. */
-  open(mode?: PaletteMode): void;
+  open: (mode?: PaletteMode) => void;
 }
 
 export interface Palette extends PaletteApi {
   /** The same function as `open`, under the name the plan uses. */
-  openPalette(mode?: PaletteMode): void;
+  openPalette: (mode?: PaletteMode) => void;
 }
 
 export const PaletteContext = createContext<PaletteApi | null>(null);

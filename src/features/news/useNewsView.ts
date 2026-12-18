@@ -20,7 +20,7 @@ export function useNewsView(): NewsViewControls {
       // The watchlist and hand-picked stocks are two ways of saying which stocks; the one just chosen wins.
       if (patch.mine === true) next.symbols = [];
       else if (patch.symbols && patch.symbols.length > 0) next.mine = false;
-      navigate({ pathname, search: toNewsSearch(next) });
+      void navigate({ pathname, search: toNewsSearch(next) });
     },
     [view, navigate, pathname],
   );

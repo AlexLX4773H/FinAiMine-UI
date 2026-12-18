@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AuthError, NotFoundError, UnavailableError } from './errors';
+import { urlOf } from '../test/urlOf';
 import { createHttpSource } from './http';
 
 const BASE = 'http://api.test';
@@ -13,7 +14,7 @@ function stub(response: Response | (() => Promise<Response>)) {
 }
 
 function calledUrl(fn: ReturnType<typeof stub>): string {
-  return String(fn.mock.calls[0][0]);
+  return urlOf(fn.mock.calls[0][0]);
 }
 
 describe('createHttpSource', () => {

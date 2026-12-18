@@ -133,7 +133,7 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
   // A row menu is still open (and holding focus) when the list changes under it: it places focus itself as it closes.
   useLayoutEffect(() => {
     if (!keepFocus.current) placeFocus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change to the list moves focus
+    // Only a change to the list moves focus. placeFocus reads refs alone, so it needs no place in the list.
   }, [items]);
 
   const labelFor = (item: (typeof items)[number]) => {

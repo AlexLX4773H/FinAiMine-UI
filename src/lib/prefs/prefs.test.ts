@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AuthError, ConflictError, TooLargeError, UnavailableError } from '../../data/errors';
 import { createFakeStateServer } from '../../test/fakeStateServer';
+import { urlOf } from '../../test/urlOf';
 import { DEFAULTS, defaultFor, isStateKey, SCHEMA_VERSION, type StateKey, type WatchlistState } from './schema';
 import { createLocalStore, createServerStore, listLocalMigrationKeys, migrateLocalToServer } from './store';
 
@@ -331,7 +332,7 @@ describe('migration with a hung request', () => {
       await local.put('drawings:M&M', { overlays: [] }, 0);
       const server = createFakeStateServer();
       const hanging: typeof fetch = (url, init) =>
-        String(url).endsWith('/watchlist')
+        urlOf(url).endsWith('/watchlist')
           ? new Promise<Response>((_resolve, reject) => {
               init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
             })
@@ -354,7 +355,7 @@ describe('defaults', () => {
     expect(Object.isFrozen(DEFAULTS.watchlist)).toBe(true);
     expect(Object.isFrozen(DEFAULTS.prefs.sidebar)).toBe(true);
     expect(Object.isFrozen(DEFAULTS.layouts.default.indicators[0])).toBe(true);
-    expect(() => (defaultFor('drawings:TCS').overlays as unknown[]).push(1)).toThrow(TypeError);
+    expect(() => (defaultFor('drawings:TCS').overlays).push(1)).toThrow(TypeError);
     expect(() => (DEFAULTS.watchlist.items as unknown[]).push(1)).toThrow(TypeError);
   });
 

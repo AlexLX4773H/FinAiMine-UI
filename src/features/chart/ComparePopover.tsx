@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { GitCompareArrows, Search, X } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Tip } from '../../app/layout/Tip';
 import menu from '../../components/menu.module.css';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
@@ -83,7 +83,7 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const fullId = `${listId}-full`;
-  const optionId = (id: string) => `${listId}-${id}`;
+  const optionId = useCallback((id: string) => `${listId}-${id}`, [listId]);
   const ids = chips.map((c) => c.id);
   const idsKey = ids.join('|');
   const full = chips.length >= MAX_COMPARE;
@@ -105,7 +105,7 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
     return found.data.results
       .map((result) => optionOf(instrumentFromResult(result)))
       .filter((option) => option.id !== own && !ids.includes(option.id));
-    // `ids` is rebuilt every render from `chips`: its content is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ids` is rebuilt every render from `chips`: its content (idsKey) is what matters
   }, [full, text, settled, found.data, symbol, idsKey]);
   const groups = ORDER.map((kind) => ({ kind, options: options.filter((o) => o.kind === kind) })).filter((g) => g.options.length > 0);
   const flat = groups.flatMap((g) => g.options);
@@ -120,9 +120,10 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
   useEffect(() => {
     setActive(0);
   }, [resultsKey]);
+  const currentId = current?.id;
   useEffect(() => {
-    if (current) document.getElementById(optionId(current.id))?.scrollIntoView?.({ block: 'nearest' });
-  }, [current?.id]);
+    if (currentId) document.getElementById(optionId(currentId))?.scrollIntoView?.({ block: 'nearest' });
+  }, [currentId, optionId]);
 
   const add = (id: string, label: string) => {
     if (full) {

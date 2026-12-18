@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type PointerEvent } from 'react';
-import { direction, num, pct, shortDate } from '../lib/format';
+import { direction, num, shortDate } from '../lib/format';
 import { niceTicks } from '../lib/niceTicks';
 import styles from './MiniAreaChart.module.css';
 

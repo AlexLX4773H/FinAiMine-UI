@@ -2,7 +2,6 @@
 import {
   AlignJustify,
   ArrowRight,
-  ArrowUpRight,
   Equal,
   Minus,
   MoveUpRight,

@@ -1,5 +1,6 @@
-import type { Chart, Overlay, OverlayCreate } from 'klinecharts';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+/* eslint-disable @typescript-eslint/no-explicit-any -- the fake stands in for klinecharts' overlay store, whose objects are untyped records */
+import type { Chart, Overlay } from 'klinecharts';
+import { beforeEach, describe, expect, it } from 'vitest';
 import '../../styles/tokens.css';
 import { createDrawings, type DrawingsApi } from './kline.drawings';
 import type { DrawingSelection, NoteEdit } from './engine';
@@ -9,11 +10,6 @@ import { chartColors } from './theme';
 const colors = chartColors();
 const T1 = Date.UTC(2026, 5, 2);
 const T2 = Date.UTC(2026, 5, 9);
-
-type Callbacks = Pick<
-  OverlayCreate,
-  'onDrawEnd' | 'onPressedMoveEnd' | 'onRemoved' | 'onSelected' | 'onDeselected' | 'onDoubleClick' | 'lock' | 'visible' | 'mode'
->;
 
 interface Fake {
   chart: Chart;

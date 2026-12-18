@@ -100,7 +100,7 @@ function Where() {
       <output data-testid="where" data-type={type}>
         {location.pathname + location.search}
       </output>
-      <button type="button" onClick={() => navigate(-1)}>
+      <button type="button" onClick={() => void navigate(-1)}>
         history back
       </button>
     </>

@@ -55,7 +55,7 @@ function map2(x: Series, y: Series, f: (a: number, b: number) => number | null):
  * behind; 5,000 bars at n = 500 is a few million additions.
  */
 function windowed(x: Series, n: number, f: (end: number) => number | null): Series {
-  const out: Series = new Array(x.length).fill(null);
+  const out: Series = new Array<number | null>(x.length).fill(null);
   let run = 0;
   for (let i = 0; i < x.length; i++) {
     run = x[i] === null ? 0 : run + 1;
@@ -110,7 +110,7 @@ function extreme(x: Series, n: number, pick: (a: number, b: number) => number): 
 /** Exponential average: seeded with the SMA of the first n values of each unbroken run. */
 function ema(x: Series, n: number): Series {
   const alpha = 2 / (n + 1);
-  const out: Series = new Array(x.length).fill(null);
+  const out: Series = new Array<number | null>(x.length).fill(null);
   let run = 0;
   let prev = 0;
   for (let i = 0; i < x.length; i++) {
@@ -136,7 +136,7 @@ function ema(x: Series, n: number): Series {
  */
 function rsi(x: Series, n: number): Series {
   const alpha = 1 / n;
-  const out: Series = new Array(x.length).fill(null);
+  const out: Series = new Array<number | null>(x.length).fill(null);
   let observed = 0;
   let avgGain = 0;
   let avgLoss = 0;
@@ -180,7 +180,7 @@ function lagged(x: Series, n: number): Series {
 /** True range: the widest of high-low and the gaps from the previous close. */
 function trueRange(data: SeriesData, length: number): Series {
   const at = (s: Series, i: number): number | null => s[i] ?? null;
-  const out: Series = new Array(length).fill(null);
+  const out: Series = new Array<number | null>(length).fill(null);
   for (let i = 0; i < length; i++) {
     const high = at(data.high, i);
     const low = at(data.low, i);

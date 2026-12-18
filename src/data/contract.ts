@@ -374,7 +374,7 @@ export interface SearchResponse {
 // GET and PUT /api/me/state/{key}
 export interface StateRecord {
   key: string;
-  value: unknown | null;
+  value: unknown;
   /** 0 and a null value when nothing has been saved. */
   version: number;
 }

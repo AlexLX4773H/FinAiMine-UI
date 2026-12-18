@@ -52,10 +52,11 @@ export default function Stock() {
     if (niftyFailed) return { status: 'error', error: niftyError, onRetry: () => void refetchNifty(), dataUpdatedAt: niftyUpdatedAt };
     return { status: 'pending' };
   }, [niftyData, niftyFailed, niftyError, niftyUpdatedAt, refetchNifty]);
+  const refetchStock = stock.refetch;
   const details = useMemo(() => {
     if (stock.data) return <DetailsTab detail={stock.data} bars={bars ?? []} nifty={niftyHistory} range={range} />;
     // The header says this failure; the details do not say it again.
-    if (stock.isError) return <PanelError quiet error={stock.error} onRetry={() => void stock.refetch()} dataUpdatedAt={stock.dataUpdatedAt} />;
+    if (stock.isError) return <PanelError quiet error={stock.error} onRetry={() => void refetchStock()} dataUpdatedAt={stock.dataUpdatedAt} />;
     return (
       <div className={styles.loading} aria-hidden="true">
         <Skeleton height={168} />
@@ -63,7 +64,7 @@ export default function Stock() {
         <Skeleton height={120} />
       </div>
     );
-  }, [stock.data, stock.isError, stock.error, stock.dataUpdatedAt, stock.refetch, bars, niftyHistory, range]);
+  }, [stock.data, stock.isError, stock.error, stock.dataUpdatedAt, refetchStock, bars, niftyHistory, range]);
   // One function for as long as the symbol is the same, so the table (which only draws again for a change) is not drawn for each render of the page.
   const renderTable = useCallback(
     ({ bars: shown, interval, columns, cell }: TableView) => <ChartTable symbol={name} interval={interval} bars={shown} columns={columns} cell={cell} />,

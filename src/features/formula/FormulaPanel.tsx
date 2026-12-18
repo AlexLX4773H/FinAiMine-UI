@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -355,7 +354,7 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
     <section
       id={id}
       className={styles.panel}
-      style={{ height } as CSSProperties}
+      style={{ height }}
       aria-label="Formula editor"
       data-formula-ui=""
       onKeyDown={onPanelKeyDown}

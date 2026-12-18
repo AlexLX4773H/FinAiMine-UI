@@ -424,7 +424,8 @@ describe('usePref', () => {
 
     act(() => result.current[1](add('A')));
     await act(async () => {
-      controller.flushAll();
+      // Not awaited: the flush settles only once the timers below run.
+      void controller.flushAll();
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(server.stored('watchlist').value).toEqual(watch('X', 'A'));

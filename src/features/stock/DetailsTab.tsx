@@ -19,8 +19,7 @@ const NO_EDGE = "Doesn't beat a 'no change' guess. Treat as noise.";
 const NOT_YET = 'Not in the warehouse yet';
 const NO_SESSION = 'Not in the warehouse for this session';
 
-const SECTION_IDS = ['vs_nifty', 'session', 'technicals', 'model', 'fundamentals', 'sentiment'] as const;
-type SectionId = (typeof SECTION_IDS)[number];
+type SectionId = 'vs_nifty' | 'session' | 'technicals' | 'model' | 'fundamentals' | 'sentiment';
 
 interface RowProps {
   label: ReactNode;

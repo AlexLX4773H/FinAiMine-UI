@@ -169,5 +169,6 @@ const EMPTY_DRAWINGS: DrawingsState = guarded({ overlays: [] });
 
 /** What a key holds before anything is saved. The same object every time, so callers can compare it by identity. */
 export function defaultFor<K extends StateKey>(key: K): StateValue<K> {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the ternary does not narrow the generic K for tsc, so the index needs the cast
   return (isDrawingsKey(key) ? EMPTY_DRAWINGS : DEFAULTS[key as FixedKey]) as StateValue<K>;
 }

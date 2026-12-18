@@ -47,7 +47,7 @@ export function PrefsProvider({ children, mode = env.prefs, apiUrl = env.apiUrl,
     if (migrationStarted.current === username) return;
     migrationStarted.current = username;
     const local = createLocalStore(username, storage);
-    migrateLocalToServer(local, createServerStore(apiUrl, fetchFn), listLocalMigrationKeys(username, storage))
+    void migrateLocalToServer(local, createServerStore(apiUrl, fetchFn), listLocalMigrationKeys(username, storage))
       // It reports nothing on failure: local data stays for the next sign-in, and the hooks show their own errors.
       .catch(() => undefined)
       .then(() => setMigrated((done) => ({ ...done, [username]: true })));

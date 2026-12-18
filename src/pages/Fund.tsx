@@ -55,10 +55,11 @@ export default function Fund() {
     return { status: 'pending' };
   }, [points, navFailed, navError, navUpdatedAt, refetchNav]);
 
+  const refetchFund = fund.refetch;
   const details = useMemo(() => {
     if (fund.data) return <FundDetails detail={fund.data} nav={navHistory} range={range} />;
     // The header says this failure; the details do not say it again.
-    if (fund.isError) return <PanelError quiet error={fund.error} onRetry={() => void fund.refetch()} dataUpdatedAt={fund.dataUpdatedAt} />;
+    if (fund.isError) return <PanelError quiet error={fund.error} onRetry={() => void refetchFund()} dataUpdatedAt={fund.dataUpdatedAt} />;
     return (
       <div className={styles.loading} aria-hidden="true">
         <Skeleton height={168} />
@@ -66,7 +67,7 @@ export default function Fund() {
         <Skeleton height={96} />
       </div>
     );
-  }, [fund.data, fund.isError, fund.error, fund.dataUpdatedAt, fund.refetch, navHistory, range]);
+  }, [fund.data, fund.isError, fund.error, fund.dataUpdatedAt, refetchFund, navHistory, range]);
 
   // One function for as long as the name is the same, so the table (which only draws again for a change) is not drawn for each render of the page.
   const renderTable = useCallback(

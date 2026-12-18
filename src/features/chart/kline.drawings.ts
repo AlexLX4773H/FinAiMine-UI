@@ -50,7 +50,7 @@ export type DrawingsApi = Pick<
   | 'onDrawingTool'
   | 'onDrawingSelection'
   | 'onNoteEdit'
-> & { dispose(): void };
+> & { dispose: () => void };
 
 /** How a drawing is painted for a style: its line, and the fill and outline of a box, in the one colour. */
 function stylesFor(style: DrawingStyle) {
@@ -285,7 +285,7 @@ export function createDrawings(chart: Chart, colors: ChartColors): DrawingsApi {
         const id = chart.createOverlay({
           name: d.name,
           points: d.points,
-          ...(d.styles ? { styles: d.styles as OverlayCreate['styles'] } : {}),
+          ...(d.styles ? { styles: d.styles } : {}),
           ...(d.extendData !== undefined ? { extendData: d.extendData } : {}),
           ...overlayOptions(),
         }) as string | null;

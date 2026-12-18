@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { urlOf } from './urlOf';
 
 export interface RecordedRequest {
   method: string;
@@ -24,7 +25,7 @@ export function createFakeStateServer() {
   let override: Override | null = null;
 
   const fetchFn = vi.fn<typeof fetch>(async (input, init = {}) => {
-    const url = String(input);
+    const url = urlOf(input);
     const key = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
     const method = init.method ?? 'GET';
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;

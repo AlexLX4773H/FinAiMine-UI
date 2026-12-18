@@ -9,7 +9,6 @@ import { createPrefsController, type PrefsController } from '../../lib/prefs/con
 import type { PrefsStore } from '../../lib/prefs/store';
 import { createFakeStateServer } from '../../test/fakeStateServer';
 import { createServerStore } from '../../lib/prefs/store';
-import { PrefsContext } from '../../lib/prefs/usePref';
 import { createTestClient, renderApp, setWidth } from '../../test/harness';
 import { PaletteProvider } from '../palette/PaletteContext';
 import { AppShell } from './AppShell';

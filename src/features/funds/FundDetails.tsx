@@ -15,8 +15,7 @@ import { maxDrawdown } from './drawdown';
 import styles from './FundDetails.module.css';
 import { historyLength } from './history';
 
-const SECTION_IDS = ['fund_returns', 'fund_worst_fall', 'fund_history'] as const;
-type SectionId = (typeof SECTION_IDS)[number];
+type SectionId = 'fund_returns' | 'fund_worst_fall' | 'fund_history';
 
 const NEEDS_TWO = 'Needs at least two NAVs inside the range on screen';
 const NO_FALL = 'The NAV did not fall below an earlier high inside the range on screen';

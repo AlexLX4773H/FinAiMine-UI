@@ -37,7 +37,7 @@ export default function Funds() {
             getKey={(r) => r.code}
             sort={sort}
             onSortChange={setSort}
-            onRowActivate={(r) => navigate(`/funds/${encodeURIComponent(r.code)}`)}
+            onRowActivate={(r) => void navigate(`/funds/${encodeURIComponent(r.code)}`)}
             loading={!data}
           />
         )}

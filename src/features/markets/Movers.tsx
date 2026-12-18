@@ -147,7 +147,7 @@ function MoversTable({ slice, list }: { slice: Slice; list: ListInfo }) {
       columns={cols}
       rows={rows}
       getKey={(r) => r.symbol}
-      onRowActivate={(r) => navigate(`/stocks/${encodeURIComponent(r.symbol)}`)}
+      onRowActivate={(r) => void navigate(`/stocks/${encodeURIComponent(r.symbol)}`)}
     />
   );
 }

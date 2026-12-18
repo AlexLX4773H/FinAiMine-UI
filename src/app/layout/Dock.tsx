@@ -49,7 +49,9 @@ export function Dock({ state, onSetOpen }: DockProps) {
   // Closing the drawer always hands focus back to the strip's toggle, however it was opened (a tab icon, Ctrl .).
   useEffect(() => {
     if (!overlay) return;
-    return () => toggleRef.current?.focus();
+    // The toggle stays mounted while the drawer is over it, so the node read now is the one to focus on closing.
+    const toggle = toggleRef.current;
+    return () => toggle?.focus();
   }, [overlay]);
 
   const openTo = (tab: DockTab) => {

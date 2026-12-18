@@ -67,7 +67,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-const saved = () => store.controller.snapshot('layouts').value as LayoutsState;
+const saved = () => store.controller.snapshot('layouts').value;
 const engine = () => fakes[0].engine;
 const calls = (fn: unknown) => (fn as { mock: { calls: unknown[][] } }).mock.calls;
 const stage = () => screen.getByRole('group', { name: 'RELIANCE price chart' });
@@ -443,7 +443,9 @@ describe('confirming and announcing', () => {
     const workspace = root();
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => workspace });
     try {
-      act(() => document.dispatchEvent(new Event('fullscreenchange')));
+      act(() => {
+        document.dispatchEvent(new Event('fullscreenchange'));
+      });
       await userEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Save as default for all stocks' }));
       await waitFor(() =>
         expect(screen.getByRole('status')).toHaveTextContent('Saved as the default chart for stocks without their own layout.'),

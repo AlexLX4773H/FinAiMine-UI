@@ -55,7 +55,10 @@ npm run preview                # serve dist/
 npm test                       # unit and component tests (Vitest, jsdom)
 npm run test:e2e               # browser tests (Playwright), desktop 1440x900 and mobile 390x844
 npx tsc --noEmit               # types only
+npm run lint                   # ESLint, type-aware, no warnings allowed
 ```
+
+ESLint (`eslint.config.js`) checks types across `src/` and `e2e/` (each has its own tsconfig). On top of the recommended rules it enforces the imports rule (no `import()`, no `import('…')` in a type, no import below other code) and exhaustive switches over unions and enums; a default case may stay for the `never` check. It runs the two classic React hooks rules, not the plugin's React Compiler rules, since the app is on React 18 without the compiler.
 
 The unit tests mock the chart library, so `klinecharts` is pinned to an exact version and an upgrade must run `e2e/chart.spec.ts` (`npx playwright test chart`) before it is merged. The Playwright run builds the app in sample mode into `dist-e2e/` (not `dist/`) and serves that on port 4173 itself; it never reuses a server that is already running, so free the port first. First time only, install its browser with `npx playwright install chromium`. The end-to-end tests cover every route, the chart (an indicator, a trend line that survives a reload, a formula, a compare line) an accessibility scan (axe, with WCAG 2.2 AA and best-practice rules; serious and critical findings fail the run) and a forced-colours check (up and down still differ when the browser drops fills).
 

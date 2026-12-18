@@ -48,7 +48,7 @@ export function useScreenerState(): ScreenerControls {
     if (settled === written.current) return;
     written.current = settled;
     const { state: now, pathname: path, navigate: go } = latest.current;
-    go({ pathname: path, search: toScreenerQuery({ ...now, q: settled }) }, { replace: true });
+    void go({ pathname: path, search: toScreenerQuery({ ...now, q: settled }) }, { replace: true });
   }, [settled]);
 
   // A press is judged against what is typed, so letters still waiting for their pause are not lost.
@@ -56,7 +56,7 @@ export function useScreenerState(): ScreenerControls {
     (patch: Partial<ScreenerState>) => {
       const next = { ...state, q: draft, ...patch };
       written.current = next.q;
-      navigate({ pathname, search: toScreenerQuery(next) });
+      void navigate({ pathname, search: toScreenerQuery(next) });
     },
     [state, draft, navigate, pathname],
   );

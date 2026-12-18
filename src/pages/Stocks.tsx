@@ -74,7 +74,7 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
           getKey={(r) => r.symbol}
           sort={sort}
           onSortChange={onSort}
-          onRowActivate={(r) => navigate(`/stocks/${encodeURIComponent(r.symbol)}`)}
+          onRowActivate={(r) => void navigate(`/stocks/${encodeURIComponent(r.symbol)}`)}
           loading={!data}
         />
       </div>
