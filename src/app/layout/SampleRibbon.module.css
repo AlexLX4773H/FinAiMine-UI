@@ -1,4 +1,7 @@
-/* --gold-deep with --bg text is 5.8:1; platinum on it would not pass. */
+/*
+ * --gold-deep with --bg text is 5.8:1; platinum on it would not pass.
+ * The notice is 12px and untracked: most of it is lowercase, and tracking or an 11px size is for short uppercase labels.
+ */
 .ribbon {
   display: flex;
   align-items: center;
@@ -7,9 +10,8 @@
   padding: 0 var(--space-4);
   background: var(--gold-deep);
   color: var(--bg);
-  font-size: var(--t-xs);
-  line-height: var(--t-xs-lh);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
   font-weight: 600;
-  letter-spacing: 0.08em;
   white-space: nowrap;
 }

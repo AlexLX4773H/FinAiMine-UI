@@ -77,6 +77,7 @@
     -webkit-line-clamp: 2;
     white-space: normal;
     overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 }
 

@@ -1,0 +1,27 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/components/DataTable.module.css"
+        ],
+        "createdAt": "2026-12-18T08:00:44.552Z",
+        "reason": "Agent: a focused row's ring is split across its cells (top and bottom on every cell, left on the first, right on the last) so a sticky cell cannot paint over it; DESIGN.md Elevation documents it"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "*",
+        "files": [
+          "src/**/*.test.ts",
+          "src/**/*.test.tsx"
+        ],
+        "createdAt": "2026-12-18T08:00:44.632Z",
+        "reason": "Agent: test fixtures use arbitrary colours (round-trip values and the superseded palette for migration tests); no test file renders UI"
+      }
+    ]
+  }
+}

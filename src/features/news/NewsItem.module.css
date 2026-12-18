@@ -77,7 +77,9 @@
   color: var(--silver-dim);
 }
 
+/* A measure of under 80 characters a line: at 12px the News page's column would otherwise hold about 93. */
 .snippet {
+  max-width: 68ch;
   margin: 0;
   color: var(--silver);
   font-size: var(--t-sm);

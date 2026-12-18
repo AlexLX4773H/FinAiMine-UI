@@ -160,7 +160,7 @@ components:
   notice-ribbon:
     backgroundColor: "{colors.gold-deep}"
     textColor: "{colors.bg}"
-    typography: "{typography.label}"
+    typography: "{typography.small}"
     height: "24px"
 ---
 
@@ -324,7 +324,7 @@ The signature move at card size: a 88px plot with the stock in gold 1.5px over t
 Label and value on one line, label `silver`, value platinum, tabular and right-aligned, with a dotted-underlined label where the term explains itself. A delivery spike appends the silver diamond. Prose notes are `silver` 12px, advice is `silver-dim`.
 
 ### News Item
-A meta line in `silver-dim` 11px (source, time in IST), the sentiment label at the far end of the line (`up` for bullish, `down` for bearish, `silver` otherwise), the headline in 14px 500 platinum with `text-wrap: pretty`, a `silver` 12px snippet, and ticker chips (24px, `border-control`). Rows rule with a 1px `border`.
+A meta line in `silver-dim` 11px (source, time in IST), the sentiment label at the far end of the line (`up` for bullish, `down` for bearish, `silver` otherwise), the headline in 14px 500 platinum with `text-wrap: pretty`, a `silver` 12px snippet no wider than 68ch, and ticker chips (24px, `border-control`). Rows rule with a 1px `border`.
 
 ### Chart
 Candles and every chart colour are read from the tokens at runtime (a canvas cannot read `var()`). Up candles are hollow with an `up` outline; down candles are filled `down`. The grid is horizontal only, in `border`. The last-price line is a dashed `silver-dim` line with a plate on `surface-2`; the crosshair is dashed `silver`. Histograms and volume sit back at 60% opacity. Drawings are platinum 1px until selected, when their handles turn gold. Delivery spikes are silver diamonds drawn on the price pane. Indicator lines take the series set in order.
