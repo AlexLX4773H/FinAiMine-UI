@@ -37,7 +37,8 @@ interface StoredRun {
 
 interface ChatRunApi {
   runs: Record<string, RunState>;
-  send: (sessionId: string | undefined, text: string, context: ChatContext | null) => Promise<void>;
+  /** Resolves when the whole turn ends. The value says whether a run started: false after a 401, a busy answer or a failed create. */
+  send: (sessionId: string | undefined, text: string, context: ChatContext | null) => Promise<boolean>;
   stop: (sessionId: string) => void;
 }
 
@@ -207,12 +208,12 @@ async function consumeTurn(
   text: string,
   context: ChatContext | null,
   run: StoredRun,
-): Promise<void> {
+): Promise<boolean> {
   const client = queryClientRef;
   try {
     for await (const event of source.send(sessionId, text, context, run.controller.signal)) {
       const current = runStore.get(sessionId);
-      if (!current || current.controller !== run.controller) return;
+      if (!current || current.controller !== run.controller) return true;
 
       const nextState = runReducer(current.state, { type: 'event', event, at: Date.now() });
       current.state = nextState;
@@ -244,35 +245,37 @@ async function consumeTurn(
     }
 
     const finished = runStore.get(sessionId);
-    if (!finished || finished.controller !== run.controller) return;
-    if (finished.sawFinal) return;
+    if (!finished || finished.controller !== run.controller) return true;
+    if (finished.sawFinal) return true;
 
     if (finished.controller.signal.aborted) {
       finished.state = { ...finished.state, phase: 'stopped' };
       runStore.set(sessionId, finished);
       notify();
-      return;
+      return true;
     }
 
     finished.state = runReducer(finished.state, { type: 'ended_without_final' });
     runStore.set(sessionId, finished);
     notify();
+    return true;
   } catch (error) {
     const current = runStore.get(sessionId);
-    if (!current || current.controller !== run.controller) return;
+    if (!current || current.controller !== run.controller) return true;
 
+    // Refused before the first event: nothing was asked, so the turn never started.
     if (error instanceof AuthError || error instanceof BusyError) {
       runStore.delete(sessionId);
       notify();
       handleAuthOrBusy(error, client);
-      return;
+      return false;
     }
 
     if (current.controller.signal.aborted) {
       current.state = { ...current.state, phase: 'stopped' };
       runStore.set(sessionId, current);
       notify();
-      return;
+      return true;
     }
 
     const message = error instanceof Error && error.message ? error.message : SEND_FAILED;
@@ -283,6 +286,7 @@ async function consumeTurn(
     };
     runStore.set(sessionId, current);
     notify();
+    return true;
   }
 }
 
@@ -329,7 +333,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
   }, [location.pathname]);
 
   const send = useCallback(
-    async (sessionId: string | undefined, text: string, context: ChatContext | null) => {
+    async (sessionId: string | undefined, text: string, context: ChatContext | null): Promise<boolean> => {
       let id = sessionId;
       if (!id) {
         let session: ChatSession;
@@ -338,7 +342,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
         } catch (error) {
           // No run exists yet, so there is nothing to mark failed: say it, and let send() resolve.
           if (!handleAuthOrBusy(error, queryClient)) toast.error(SEND_FAILED);
-          return;
+          return false;
         }
         queryClient.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], {
           session,
@@ -350,7 +354,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       }
 
       const existing = runStore.get(id);
-      if (existing && isActivePhase(existing.state.phase)) return;
+      if (existing && isActivePhase(existing.state.phase)) return false;
 
       const controller = new AbortController();
       const stored: StoredRun = {
@@ -362,7 +366,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       };
       runStore.set(id, stored);
       notify();
-      await consumeTurn(sourceRef.current, id, text, context, stored);
+      return consumeTurn(sourceRef.current, id, text, context, stored);
     },
     [navigate, queryClient],
   );

@@ -48,12 +48,12 @@ export const MODEL_ASLEEP = 'The model is asleep; the first answer takes about a
 
 /** The page. */
 export const PAGE_TITLE = 'Assistant';
-export const EMPTY_LEAD = 'Ask about a Nifty 50 stock, a fund or the market.';
+export const EMPTY_LEAD = 'Start with one of these, or ask your own.';
 export const COMPOSER_LABEL = 'Ask the assistant';
 export const COMPOSER_PLACEHOLDER = 'Ask about a stock, a fund or the market…';
 export const SEND = 'Send';
 export const STOP = 'Stop';
-export const CHAT_NOT_FOUND = "This chat can't be found.";
+export const CHAT_NOT_FOUND = "There's no chat at this address.";
 export const NEW_CHAT = 'Start a new chat';
 export const CONTEXT_GROUP_LABEL = 'What the assistant may look at';
 export const CONTEXT_WATCHLIST = 'About: my watchlist';

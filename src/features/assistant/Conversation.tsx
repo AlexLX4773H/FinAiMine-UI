@@ -29,6 +29,7 @@ function sendingView(at: number): TurnView {
   return {
     phase: 'sending',
     steps: [],
+    stepStartedAt: {},
     phases: [],
     ahead: null,
     startedAt: at,

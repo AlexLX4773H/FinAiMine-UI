@@ -40,6 +40,24 @@ function sendAt(at = 1_000): RunState {
 }
 
 describe('runReducer', () => {
+  it('records when each step first arrived, and keeps it when the step changes state', () => {
+    let state = sendAt(1_000);
+    state = runReducer(state, { type: 'event', at: 4_000, event: { event: 'step', data: runningStep } });
+    state = runReducer(state, {
+      type: 'event',
+      at: 4_500,
+      event: { event: 'step', data: { ...runningStep, id: 'step-2', label: 'Reading the news' } },
+    });
+    state = runReducer(state, {
+      type: 'event',
+      at: 9_000,
+      event: { event: 'step', data: { ...runningStep, state: 'done', source: 'gold_stock_features', as_of: '2026-12-09' } },
+    });
+
+    expect(state.stepStartedAt).toEqual({ 'step-1': 4_000, 'step-2': 4_500 });
+    expect(runReducer(state, { type: 'send', at: 20_000 }).stepStartedAt).toEqual({});
+  });
+
   it('send then accepted then thinking', () => {
     let state = sendAt(1_000);
     expect(state.phase).toBe('sending');

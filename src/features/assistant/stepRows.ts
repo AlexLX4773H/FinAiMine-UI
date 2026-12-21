@@ -36,8 +36,8 @@ export interface StepRowsInput {
   startedAt: number | null;
   /** When the current phase began; stands in for a `writing` row that no `status` event announced. */
   phaseStartedAt?: number | null;
-  /** When a running tool step was first seen, by step id. */
-  stepSeenAt?: ReadonlyMap<string, number>;
+  /** When each tool step arrived, by step id (`RunState.stepStartedAt`). */
+  stepStartedAt?: Readonly<Record<string, number>>;
 }
 
 type PhaseEntry = RunState['phases'][number];
@@ -83,7 +83,7 @@ type Raw =
 
 /** Phase rows and tool rows in the order they arrived, with each row's state worked out from the run's. */
 export function buildRows(input: StepRowsInput): StepRow[] {
-  const { steps, phase, ahead, startedAt, phaseStartedAt = null, stepSeenAt } = input;
+  const { steps, phase, ahead, startedAt, phaseStartedAt = null, stepStartedAt } = input;
   const entries = collapse(input.phases);
   const raw: Raw[] = [];
 
@@ -117,7 +117,7 @@ export function buildRows(input: StepRowsInput): StepRow[] {
         label: row.step.label,
         detail: toolDetail(row.step),
         phase: null,
-        since: state === 'running' ? (stepSeenAt?.get(row.step.id) ?? null) : null,
+        since: state === 'running' ? (stepStartedAt?.[row.step.id] ?? null) : null,
       };
     }
     const current = index === lastIndex;

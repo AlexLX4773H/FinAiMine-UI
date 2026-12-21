@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChatStep } from '../../data/contract';
 import { Steps } from './Steps';
 
@@ -19,7 +19,28 @@ function rows(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>('[data-step-state]'));
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('Steps', () => {
+  it('counts a running step from the time the run recorded for it, not from when it was drawn', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date('2026-12-09T12:00:10Z'));
+    const { container } = render(
+      <Steps
+        steps={[step({ id: 'slow', state: 'running', source: null, as_of: null })]}
+        phases={[]}
+        phase="thinking"
+        ahead={null}
+        startedAt={null}
+        stepStartedAt={{ slow: Date.parse('2026-12-09T12:00:00Z') }}
+      />,
+    );
+
+    expect(container.querySelector('[data-step-id="slow"]')).toHaveTextContent(/· 10 s/);
+  });
+
   it('failed step shows the cross and its label', () => {
     const { container } = render(
       <Steps

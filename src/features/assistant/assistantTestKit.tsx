@@ -1,5 +1,5 @@
 import { act, screen } from '@testing-library/react';
-import { Route, Routes, useLocation } from 'react-router-dom';
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { vi } from 'vitest';
 import { createSampleChatSource } from '../../data/chat/sample';
 import type { ChatSource } from '../../data/chat/types';
@@ -14,14 +14,30 @@ function LocationProbe() {
   return <div data-testid="path">{`${location.pathname}${location.search}`}</div>;
 }
 
-/** The two routes the page lives on, with the current location printed. */
+function NavButtons() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button type="button" onClick={() => void navigate('/elsewhere')}>
+        Go elsewhere
+      </button>
+      <button type="button" onClick={() => void navigate('/assistant/sample-chat-1')}>
+        Back to the chat
+      </button>
+    </>
+  );
+}
+
+/** The two routes the page lives on, another page to leave for, and the current location printed. */
 export function PageRoutes() {
   return (
     <>
       <LocationProbe />
+      <NavButtons />
       <Routes>
         <Route path="/assistant" element={<Assistant />} />
         <Route path="/assistant/:sessionId" element={<Assistant />} />
+        <Route path="/elsewhere" element={<p>Elsewhere</p>} />
       </Routes>
     </>
   );

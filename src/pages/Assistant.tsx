@@ -5,7 +5,7 @@ import { Skeleton } from '../components/Skeleton';
 import { VisuallyHidden } from '../components/VisuallyHidden';
 import type { ChatContext } from '../data/contract';
 import { NotFoundError } from '../data/errors';
-import { Composer } from '../features/assistant/Composer';
+import { Composer, type RestoredDraft } from '../features/assistant/Composer';
 import { ContextChips } from '../features/assistant/ContextChips';
 import { Conversation, type AskedQuestion } from '../features/assistant/Conversation';
 import { CHAT_NOT_FOUND, NEW_CHAT, PAGE_TITLE } from '../features/assistant/copy';
@@ -61,21 +61,32 @@ export default function Assistant() {
   const stockSymbol = aboutSymbol ?? (sessionContext?.kind === 'stock' ? sessionContext.symbol : null);
 
   const [asked, setAsked] = useState<Asked | null>(null);
+  // Text handed back to the composer when a question could not be sent at all.
+  const [restored, setRestored] = useState<RestoredDraft | null>(null);
+  const restoreCount = useRef(0);
 
   // Handlers keep one identity across the many renders a stream causes, so what sits beside the conversation is not redrawn.
   const latest = useRef({ chat, context, sessionId });
   latest.current = { chat, context, sessionId };
 
-  const ask = useCallback((text: string, withContext: ChatContext | null) => {
+  const ask = useCallback((text: string, withContext: ChatContext | null, fromComposer = false) => {
     const { chat: current, sessionId: id } = latest.current;
     const question: Asked = { text, context: withContext, at: Date.now(), sessionId: id, settled: false };
     setAsked(question);
     const settle = () => setAsked((current) => (current === question ? { ...question, settled: true } : current));
-    // `send` resolves when the whole turn has ended, not when it starts: never wait on it.
-    current.send(text, withContext).then(settle, settle);
+    // `send` resolves when the whole turn has ended, not when it starts: never wait on it. It says whether a run started;
+    // if none did (a failed create, a 401, a busy answer), the question goes back into the box the reader typed it in.
+    current.send(text, withContext).then((started) => {
+      settle();
+      if (!started && fromComposer) {
+        restoreCount.current += 1;
+        setRestored({ text, nonce: restoreCount.current });
+      }
+    }, settle);
   }, []);
 
-  const onSend = useCallback((text: string) => ask(text, latest.current.context), [ask]);
+  const onSend = useCallback((text: string) => ask(text, latest.current.context, true), [ask]);
+  const onPick = useCallback((prompt: string) => ask(prompt, latest.current.context), [ask]);
   const onStop = useCallback(() => latest.current.chat.stop(), []);
 
   const running = isActive(run.phase);
@@ -133,7 +144,7 @@ export default function Assistant() {
   } else if (sessionQuery.isError && run.phase === 'idle') {
     body = <PanelError error={sessionQuery.error} onRetry={() => void sessionQuery.refetch()} />;
   } else if (empty) {
-    body = <StartingPrompts disabled={blocked} onPick={onSend} />;
+    body = <StartingPrompts disabled={blocked} onPick={onPick} />;
   } else {
     body = <Conversation messages={savedMessages} run={run} pending={pending} lastAsked={askedHere} onRetry={retry} />;
   }
@@ -149,7 +160,14 @@ export default function Assistant() {
           <div className={`${styles.column} ${styles.dockInner}`}>
             <ModelNotice state={model} />
             <ContextChips value={context} onChange={setPicked} stockSymbol={stockSymbol} />
-            <Composer ref={composerRef} running={running} blocked={blocked} onSend={onSend} onStop={onStop} />
+            <Composer
+              ref={composerRef}
+              running={running}
+              blocked={blocked}
+              restored={restored}
+              onSend={onSend}
+              onStop={onStop}
+            />
           </div>
         </div>
       )}

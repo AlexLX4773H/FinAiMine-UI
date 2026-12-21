@@ -14,6 +14,7 @@ import { formatSeconds } from './useElapsed';
 export interface TurnView {
   phase: RunState['phase'];
   steps: ChatStep[];
+  stepStartedAt: Record<string, number>;
   phases: RunState['phases'];
   ahead: number | null;
   startedAt: number | null;
@@ -46,6 +47,7 @@ export function turnFromRun(run: RunState): TurnView {
   return {
     phase: run.phase,
     steps: run.steps,
+    stepStartedAt: run.stepStartedAt,
     phases: run.phases,
     ahead: run.ahead,
     startedAt: run.startedAt,
@@ -65,6 +67,7 @@ export function turnFromMessage(message: ChatMessage): TurnView {
   return {
     phase,
     steps: message.steps,
+    stepStartedAt: {},
     phases: [],
     ahead: null,
     startedAt: null,
@@ -114,6 +117,7 @@ export function AssistantTurn({ view, onRetry }: AssistantTurnProps) {
   const running = isActive(view.phase);
   const stepsProps = {
     steps: view.steps,
+    stepStartedAt: view.stepStartedAt,
     phases: view.phases,
     phase: view.phase,
     ahead: view.ahead,

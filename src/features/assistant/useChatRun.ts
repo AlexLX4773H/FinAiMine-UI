@@ -5,7 +5,8 @@ import { initialRun, type RunState } from './runReducer';
 
 export function useChatRun(sessionId: string | undefined): {
   state: RunState;
-  send(text: string, context: ChatContext | null): Promise<void>;
+  /** Resolves when the turn ends, with whether a run started (false after a 401, a busy answer or a failed create). */
+  send(text: string, context: ChatContext | null): Promise<boolean>;
   stop(): void;
 } {
   const api = useChatRunApi();

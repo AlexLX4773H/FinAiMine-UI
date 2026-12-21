@@ -3,6 +3,7 @@ import {
   memo,
   useId,
   useImperativeHandle,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -21,11 +22,18 @@ import {
 } from './copy';
 import styles from './Composer.module.css';
 
+/** Text handed back after a send that never started. A new `nonce` is a new hand-back. */
+export interface RestoredDraft {
+  text: string;
+  nonce: number;
+}
+
 interface ComposerProps {
   /** A turn is going: the button stops it, and Enter sends nothing. */
   running: boolean;
   /** The model is not running: nothing can be sent. */
   blocked: boolean;
+  restored: RestoredDraft | null;
   onSend: (text: string) => void;
   onStop: () => void;
 }
@@ -35,11 +43,18 @@ interface ComposerProps {
  * is Send, and while a turn runs it is Stop (the same button, so a keyboard user keeps their place).
  */
 export const Composer = memo(
-  forwardRef<HTMLTextAreaElement, ComposerProps>(function Composer({ running, blocked, onSend, onStop }, ref) {
+  forwardRef<HTMLTextAreaElement, ComposerProps>(function Composer({ running, blocked, restored, onSend, onStop }, ref) {
     const [draft, setDraft] = useState('');
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const counterId = useId();
     useImperativeHandle(ref, () => inputRef.current as HTMLTextAreaElement);
+
+    // A question that could not be sent is put back, in front of anything typed since, and the box takes focus.
+    useEffect(() => {
+      if (!restored) return;
+      setDraft((current) => (current ? `${restored.text}\n${current}` : restored.text));
+      inputRef.current?.focus();
+    }, [restored]);
 
     const canSend = draft.trim().length > 0 && !blocked && !running;
     const showCounter = draft.length >= COUNTER_FROM_CHARS;

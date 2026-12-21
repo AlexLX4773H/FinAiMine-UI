@@ -2,6 +2,8 @@ import { forwardRef, memo, type ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatSource } from '../../data/chat/types';
+import { AuthError, BusyError, UnavailableError } from '../../data/errors';
 import { SAMPLE_AS_OF } from '../../data/sample/dates';
 import { shortDate } from '../../lib/format';
 import { resetChatRuns } from './ChatRunProvider';
@@ -370,6 +372,119 @@ describe('the conversation page', () => {
     await waitFor(() => expect(container.querySelector('[data-run-phase="failed"]')).not.toBeNull());
     expect(screen.getByRole('button', { name: TRY_AGAIN })).toBeInTheDocument();
     expect(screen.getByText(/Half an ans/)).toBeInTheDocument();
+  });
+
+  it('gives the typed text back, and focus, when the session cannot be created', async () => {
+    const source = spySource({
+      createSession: async () => {
+        throw new UnavailableError();
+      },
+    });
+    await mountPage('/assistant', source);
+    const user = userEvent.setup();
+
+    await user.type(composer(), 'Keep this question{Enter}');
+
+    await waitFor(() => expect(composer().value).toBe('Keep this question'));
+    expect(document.activeElement).toBe(composer());
+    expect(source.send).not.toHaveBeenCalled();
+    // Nothing was asked, so no turn is left on the page.
+    expect(screen.getByRole('button', { name: QUESTION })).toBeInTheDocument();
+  });
+
+  it('gives the typed text back when the session has expired', async () => {
+    const source = spySource({
+      createSession: async () => {
+        throw new AuthError();
+      },
+    });
+    await mountPage('/assistant', source);
+    const user = userEvent.setup();
+
+    await user.type(composer(), 'Still mine{Enter}');
+
+    await waitFor(() => expect(composer().value).toBe('Still mine'));
+    expect(document.activeElement).toBe(composer());
+  });
+
+  it('gives the typed text back when the assistant is busy before the stream starts', async () => {
+    const busy: ChatSource['send'] = () => ({
+      [Symbol.asyncIterator]: () => ({
+        next: async (): Promise<IteratorResult<never>> => {
+          throw new BusyError('The assistant is busy. Try again in a minute.', 429);
+        },
+      }),
+    });
+    const source = spySource({ send: busy });
+    const { container } = await mountPage('/assistant', source);
+    const user = userEvent.setup();
+
+    await user.type(composer(), 'Ask me later{Enter}');
+
+    await waitFor(() => expect(composer().value).toBe('Ask me later'));
+    expect(document.activeElement).toBe(composer());
+    expect(container.querySelector('[data-run-phase]')).toBeNull();
+  });
+
+  it('a send that starts clears the box at once and keeps it clear', async () => {
+    const { container } = await mountPage();
+    useSampleClock();
+
+    fireEvent.change(composer(), { target: { value: 'And the funds?' } });
+    await click('Send');
+
+    // The turn is still running: the box emptied when the question went, not when the answer ended.
+    expect(composer().value).toBe('');
+    expect(container.querySelector('[data-run-phase="writing"], [data-run-phase="thinking"], [data-run-phase="sending"]')).not.toBeNull();
+
+    await finishTurn(container);
+    expect(composer().value).toBe('');
+  });
+
+  it('keeps counting a running step from when it started after the reader leaves the chat and comes back', async () => {
+    const gated: ChatSource['send'] = () =>
+      (async function* () {
+        await Promise.resolve();
+        yield { event: 'accepted', data: { user_message: message({ id: 'u1', text: QUESTION }), assistant_message_id: 'a1' } } as const;
+        yield { event: 'status', data: { phase: 'thinking' } } as const;
+        yield {
+          event: 'step',
+          data: { id: 'call-1', tool: 'get_stock', label: 'Reading RELIANCE', state: 'running', source: null, as_of: null },
+        } as const;
+        await new Promise<void>((resolve) => setTimeout(resolve, 3_600_000));
+      })();
+    const { container } = await mountPage('/assistant', spySource({ send: gated }));
+    useSampleClock();
+
+    await click(QUESTION);
+    await advance(2000);
+    const row = () => container.querySelector('[data-step-id="call-1"]') as HTMLElement;
+    expect(row()).toHaveTextContent(/· 2 s/);
+
+    await click('Go elsewhere');
+    expect(container.querySelector('[data-step-id]')).toBeNull();
+    await advance(5000);
+    await click('Back to the chat');
+
+    // The run kept going while the page was away: seven seconds in, not a restart from zero.
+    expect(row()).toHaveAttribute('data-step-state', 'running');
+    expect(row()).toHaveTextContent(/· 7 s/);
+    await advance(1000);
+    expect(row()).toHaveTextContent(/· 8 s/);
+  });
+
+  it('keeps counting the current phase the same way', async () => {
+    window.history.replaceState(null, '', '/?sampleChat=slow');
+    const { container } = await mountPage();
+    useSampleClock();
+
+    await click(QUESTION);
+    await advance(1000);
+    await click('Go elsewhere');
+    await advance(2000);
+    await click('Back to the chat');
+
+    expect(container.querySelector('[data-step-state="running"]')).toHaveTextContent(/· 3 s/);
   });
 
   it('returns focus to the composer after the turn', async () => {

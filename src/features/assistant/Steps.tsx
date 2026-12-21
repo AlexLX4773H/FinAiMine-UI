@@ -1,4 +1,4 @@
-import { memo, useRef } from 'react';
+import { memo } from 'react';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import { formatSeconds, useElapsed } from './useElapsed';
 import { buildRows, type RowState, type StepRowsInput } from './stepRows';
@@ -13,19 +13,14 @@ function Elapsed({ since }: { since: number }) {
   return <span className={styles.elapsed}> · {formatSeconds(seconds ?? 0)}</span>;
 }
 
-export type StepsProps = Omit<StepRowsInput, 'stepSeenAt'>;
+export type StepsProps = StepRowsInput;
 
 /**
  * What the assistant is doing, row by row, in the order it happened: a `●` while it runs, `✓` when it is done, `✕` if it
  * failed. The row it is on carries its running time.
  */
 export const Steps = memo(function Steps(props: StepsProps) {
-  // The stream does not time a tool step, so the first render that sees it running starts its clock.
-  const seen = useRef(new Map<string, number>());
-  for (const step of props.steps) {
-    if (step.state === 'running' && !seen.current.has(step.id)) seen.current.set(step.id, Date.now());
-  }
-  const rows = buildRows({ ...props, stepSeenAt: seen.current });
+  const rows = buildRows(props);
 
   return (
     <ol className={styles.list}>

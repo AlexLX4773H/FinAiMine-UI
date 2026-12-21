@@ -5,6 +5,8 @@ export interface RunState {
   phase: 'idle' | 'sending' | 'queued' | 'loading_model' | 'thinking' | 'writing' | 'done' | 'stopped' | 'failed';
   ahead: number | null;
   steps: ChatStep[];
+  /** When each step first arrived, by step id: the clock of a running tool, kept here so it survives leaving the page. */
+  stepStartedAt: Record<string, number>;
   phases: { phase: 'queued' | 'loading_model' | 'thinking' | 'writing'; at: number; afterStep: number }[];
   text: string;
   reasoning: string;
@@ -26,6 +28,7 @@ export const initialRun: RunState = {
   phase: 'idle',
   ahead: null,
   steps: [],
+  stepStartedAt: {},
   phases: [],
   text: '',
   reasoning: '',
@@ -67,7 +70,11 @@ function applyEvent(state: RunState, event: ChatEvent, at: number): RunState {
         index === -1
           ? [...state.steps, incoming]
           : state.steps.map((step, i) => (i === index ? incoming : step));
-      return { ...state, steps };
+      return {
+        ...state,
+        steps,
+        stepStartedAt: index === -1 ? { ...state.stepStartedAt, [incoming.id]: at } : state.stepStartedAt,
+      };
     }
     case 'reasoning':
       return { ...state, reasoning: state.reasoning + event.data.text };
