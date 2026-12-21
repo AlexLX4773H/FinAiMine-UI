@@ -76,10 +76,6 @@ async function mount(chatSource: ChatSource, path = '/assistant') {
   );
 }
 
-function row(title: string): HTMLElement {
-  return screen.getByRole('link', { name: title }).closest('li') as HTMLElement;
-}
-
 async function openMenu(user: ReturnType<typeof userEvent.setup>, title: string) {
   await user.click(screen.getByRole('button', { name: `Actions for ${title}` }));
 }
@@ -150,8 +146,38 @@ describe('ChatsPanel', () => {
     await user.type(field, '  Why delivery matters  {Enter}');
 
     expect(rename).toHaveBeenCalledExactlyOnceWith('c-today', 'Why delivery matters');
-    expect(await screen.findByRole('link', { name: 'Why delivery matters' })).toBeInTheDocument();
+    const renamed = await screen.findByRole('link', { name: 'Why delivery matters' });
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    await waitFor(() => expect(renamed).toHaveFocus());
+  });
+
+  it('keeps focus on the link when a rename moves the chat to another day', async () => {
+    const user = userEvent.setup();
+    // The server stamps a rename as the latest change, so an Earlier chat comes back under Today.
+    let rows = [TODAY, EARLIER];
+    const chat = spySource({
+      listSessions: async () => ({ sessions: rows, next_cursor: null }),
+      renameSession: async (id, title) => {
+        const renamed = { ...EARLIER, id, title, updated_at: '2026-12-21T17:00:00+05:30' };
+        rows = [renamed, TODAY];
+        return renamed;
+      },
+    });
+    await mount(chat);
+    const earlier = screen.getByRole('heading', { name: DAY_EARLIER }).closest('section') as HTMLElement;
+    expect(within(earlier).getByRole('link', { name: EARLIER.title })).toBeInTheDocument();
+
+    await openMenu(user, EARLIER.title);
+    await user.click(screen.getByRole('menuitem', { name: CHAT_RENAME }));
+    await user.clear(screen.getByRole('textbox', { name: CHAT_TITLE_LABEL }));
+    await user.type(screen.getByRole('textbox', { name: CHAT_TITLE_LABEL }), 'Funds, revisited{Enter}');
+
+    const moved = await screen.findByRole('link', { name: 'Funds, revisited' });
+    const today = screen.getByRole('heading', { name: DAY_TODAY }).closest('section') as HTMLElement;
+    expect(today).toContainElement(moved);
+    expect(screen.queryByRole('heading', { name: DAY_EARLIER })).not.toBeInTheDocument();
+    await waitFor(() => expect(moved).toHaveFocus());
+    expect(document.body).not.toHaveFocus();
   });
 
   it('does not call the server when the title is unchanged', async () => {
@@ -345,7 +371,7 @@ describe('ChatsPanel', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(rename).not.toHaveBeenCalled();
-    expect(row(TODAY.title).contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole('link', { name: TODAY.title })).toHaveFocus();
 
     // Escape closes the open menu and gives focus back to its button.
     const again = screen.getByRole('button', { name: `Actions for ${TODAY.title}` });

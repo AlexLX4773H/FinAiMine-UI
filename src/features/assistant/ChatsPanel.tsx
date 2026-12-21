@@ -1,6 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, Ellipsis, Pencil, Trash2, X } from 'lucide-react';
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -9,7 +10,6 @@ import {
   type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
-  type MutableRefObject,
 } from 'react';
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -52,11 +52,11 @@ function titleProblem(title: string): TitleProblem {
 interface ChatRowProps {
   session: ChatSession;
   selected: boolean;
-  /** The id of the row that should take focus once it is showing its link again (a rename can move a row to another day). */
-  focusRequest: MutableRefObject<string | null>;
+  /** The id of the chat whose link should take focus once its row shows it again. The panel acts on it, since a rename can move the row to another day. */
+  requestFocus: (id: string | null) => void;
 }
 
-function ChatRow({ session, selected, focusRequest }: ChatRowProps) {
+function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
   const navigate = useNavigate();
   const rename = useRenameSession();
   const remove = useDeleteSession();
@@ -66,18 +66,10 @@ function ChatRow({ session, selected, focusRequest }: ChatRowProps) {
   const [draft, setDraft] = useState(session.title);
   const [confirming, setConfirming] = useState(false);
 
-  const linkRef = useRef<HTMLAnchorElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   const cancelRef = useRef<HTMLDivElement>(null);
   // Set by Rename: when the menu has closed, focus goes to the field instead of back to the menu's button.
   const focusField = useRef(false);
-
-  useEffect(() => {
-    if (!renaming && focusRequest.current === session.id) {
-      focusRequest.current = null;
-      linkRef.current?.focus();
-    }
-  });
 
   // The question opens on its safer answer.
   useEffect(() => {
@@ -93,7 +85,7 @@ function ChatRow({ session, selected, focusRequest }: ChatRowProps) {
   };
 
   const stopRename = (refocus: boolean) => {
-    if (refocus) focusRequest.current = session.id;
+    if (refocus) requestFocus(session.id);
     setRenaming(false);
   };
 
@@ -104,11 +96,16 @@ function ChatRow({ session, selected, focusRequest }: ChatRowProps) {
       stopRename(true);
       return;
     }
+    // Asked for before the save: a rename can move the row to another day, and the row that mounts there looks for this.
+    requestFocus(session.id);
     rename.mutate(
       { id: session.id, title },
       {
         onSuccess: () => stopRename(true),
-        onError: () => toast.error(CHAT_RENAME_FAILED),
+        onError: () => {
+          requestFocus(null);
+          toast.error(CHAT_RENAME_FAILED);
+        },
       },
     );
   };
@@ -179,7 +176,7 @@ function ChatRow({ session, selected, focusRequest }: ChatRowProps) {
         </form>
       ) : (
         <Link
-          ref={linkRef}
+          data-chat-id={session.id}
           to={`/assistant/${session.id}`}
           className={styles.link}
           aria-current={selected ? 'page' : undefined}
@@ -247,7 +244,9 @@ export function ChatsPanel() {
   const query = useChatSessions();
   const open = useMatch('/assistant/:sessionId');
   const openId = open?.params.sessionId;
-  const focusRequest = useRef<string | null>(null);
+  // A fresh object for every request, so asking again runs the effect below again.
+  const [focus, setFocus] = useState<{ id: string } | null>(null);
+  const requestFocus = useCallback((id: string | null) => setFocus(id ? { id } : null), []);
 
   const pages = query.data?.pages;
   const sections = useMemo(
@@ -255,6 +254,23 @@ export function ChatsPanel() {
     [pages],
   );
   const headingBase = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // After a rename or a cancel the chat's link takes focus. The row may be remounted under another day when the list
+  // reloads, so the request stands until the list has settled, and it lapses if the reader has moved on meanwhile.
+  useEffect(() => {
+    if (!focus) return;
+    const link = panelRef.current?.querySelector<HTMLAnchorElement>(`a[data-chat-id="${CSS.escape(focus.id)}"]`);
+    const active = document.activeElement;
+    const free = !active || active === document.body || active === link || active.closest('form') !== null;
+    if (!free) {
+      setFocus(null);
+      return;
+    }
+    if (!link) return;
+    link.focus();
+    if (!query.isFetching) setFocus(null);
+  }, [focus, query.isFetching, sections]);
 
   if (query.isPending) {
     return (
@@ -271,7 +287,7 @@ export function ChatsPanel() {
   if (sections.length === 0) return <p className={styles.empty}>{CHATS_EMPTY}</p>;
 
   return (
-    <div className={styles.panel}>
+    <div ref={panelRef} className={styles.panel}>
       {sections.map(({ group, sessions }) => (
         <section key={group} aria-labelledby={`${headingBase}-${group}`} className={styles.section}>
           <h2 id={`${headingBase}-${group}`} className={styles.day}>
@@ -279,7 +295,7 @@ export function ChatsPanel() {
           </h2>
           <ul className={styles.list}>
             {sessions.map((session) => (
-              <ChatRow key={session.id} session={session} selected={session.id === openId} focusRequest={focusRequest} />
+              <ChatRow key={session.id} session={session} selected={session.id === openId} requestFocus={requestFocus} />
             ))}
           </ul>
         </section>
