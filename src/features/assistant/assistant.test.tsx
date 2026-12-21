@@ -1,0 +1,430 @@
+import { forwardRef, memo, type ComponentProps } from 'react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SAMPLE_AS_OF } from '../../data/sample/dates';
+import { shortDate } from '../../lib/format';
+import { resetChatRuns } from './ChatRunProvider';
+import type { Composer } from './Composer';
+import type { ContextChips } from './ContextChips';
+import {
+  advance,
+  finishTurn,
+  liveText,
+  mountPage,
+  message,
+  scripted,
+  spySource,
+  useSampleClock,
+} from './assistantTestKit';
+import {
+  ADVICE,
+  COMPOSER_LABEL,
+  MODEL_ASLEEP,
+  MODEL_OFFLINE,
+  NO_DATA_USED,
+  STARTING_PROMPTS,
+  STOPPED,
+  TRY_AGAIN,
+} from './copy';
+
+const QUESTION = STARTING_PROMPTS[0].prompt;
+const ANSWER_START = /Over the sample year to/;
+
+function composer(): HTMLTextAreaElement {
+  return screen.getByLabelText(COMPOSER_LABEL) as HTMLTextAreaElement;
+}
+
+function sendButton(): HTMLButtonElement {
+  return screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+}
+
+async function click(target: string | RegExp | HTMLElement) {
+  await act(async () => {
+    fireEvent.click(target instanceof HTMLElement ? target : screen.getByRole('button', { name: target }));
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  resetChatRuns();
+  window.history.replaceState(null, '', '/');
+});
+
+afterEach(() => {
+  act(() => {
+    resetChatRuns();
+  });
+  vi.useRealTimers();
+  window.history.replaceState(null, '', '/');
+});
+
+describe('the conversation page', () => {
+  it('shows the starting prompts and sends one on click', async () => {
+    const { container } = await mountPage();
+    useSampleClock();
+
+    for (const { label, prompt } of STARTING_PROMPTS) {
+      expect(screen.getByRole('heading', { level: 2, name: label })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: prompt })).toBeEnabled();
+    }
+
+    await click(QUESTION);
+    await finishTurn(container);
+
+    // The prompts give way to the conversation, which opens as a chat of its own.
+    expect(screen.queryByRole('button', { name: QUESTION })).toBeNull();
+    expect(screen.getByText(QUESTION)).toBeInTheDocument();
+    expect(screen.getByText(ANSWER_START)).toBeInTheDocument();
+    expect(screen.getByTestId('path')).toHaveTextContent('/assistant/sample-chat-1');
+  });
+
+  it('steps appear before any answer text', async () => {
+    const { container } = await mountPage();
+    useSampleClock();
+
+    await click(QUESTION);
+
+    // Right after sending: a step is on screen, the answer is not, and the question is.
+    expect(container.querySelector('[data-step-id]')).not.toBeNull();
+    expect(screen.getByText(QUESTION)).toBeInTheDocument();
+    expect(screen.queryByText(ANSWER_START)).toBeNull();
+    expect(container.querySelector('[data-run-phase]')).not.toBeNull();
+
+    // A tool row is up while the answer is still not.
+    await advance(600);
+    expect(container.querySelector('li[data-step-id="step-1"]')).toHaveTextContent('Reading RELIANCE');
+    expect(screen.queryByText(ANSWER_START)).toBeNull();
+
+    await finishTurn(container);
+    expect(screen.getByText(ANSWER_START)).toBeInTheDocument();
+  });
+
+  it('the running step shows elapsed seconds', async () => {
+    window.history.replaceState(null, '', '/?sampleChat=slow');
+    const { container } = await mountPage();
+    useSampleClock();
+
+    await click(QUESTION);
+    await advance(3000);
+
+    const running = container.querySelector('[data-step-state="running"]') as HTMLElement;
+    expect(running).not.toBeNull();
+    expect(running).toHaveTextContent(/· 3 s/);
+
+    await advance(1000);
+    expect(container.querySelector('[data-step-state="running"]')).toHaveTextContent(/· 4 s/);
+  });
+
+  it('the finished turn folds its steps and shows sources and the advice line', async () => {
+    const { container } = await mountPage();
+    useSampleClock();
+
+    await click(QUESTION);
+    await finishTurn(container);
+
+    const summary = screen.getByRole('button', { name: /^Used 2 tools · \d+ s$/ });
+    expect(summary).toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('[data-step-id]')).toBeNull();
+
+    const when = shortDate(SAMPLE_AS_OF);
+    const sources = screen.getByRole('list', { name: 'Sources' });
+    expect(within(sources).getByText(`gold_stock_features · ${when}`)).toBeInTheDocument();
+    expect(screen.getByText(ADVICE)).toBeInTheDocument();
+
+    await click(summary);
+    expect(summary).toHaveAttribute('aria-expanded', 'true');
+    expect(container.querySelectorAll('[data-step-id][data-step-state="done"]').length).toBeGreaterThanOrEqual(2);
+    expect(container.querySelector('li[data-step-id="step-1"]')).toHaveTextContent('Reading RELIANCE');
+  });
+
+  it('says when no data was used', async () => {
+    const source = spySource({
+      send: scripted([
+        { event: 'accepted', data: { user_message: message({ id: 'u1' }), assistant_message_id: 'a1' } },
+        { event: 'token', data: { text: 'A general answer.' } },
+        {
+          event: 'done',
+          data: { message: message({ id: 'a1', role: 'assistant', text: 'A general answer.', elapsed_ms: 4000 }) },
+        },
+      ]),
+    });
+    const { container } = await mountPage('/assistant', source);
+
+    await click(STARTING_PROMPTS[2].prompt);
+    await waitFor(() => expect(container.querySelector('[data-run-phase="done"]')).not.toBeNull());
+
+    expect(screen.getByText(NO_DATA_USED)).toBeInTheDocument();
+    expect(screen.getByText(ADVICE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Used no tools · 4 s' })).toBeInTheDocument();
+  });
+
+  it('stop keeps the partial text and marks it Stopped', async () => {
+    const { container } = await mountPage();
+    useSampleClock();
+
+    await click(QUESTION);
+    await advance(1800);
+    const partial = container.querySelector('[data-run-phase="writing"]')?.textContent ?? '';
+    expect(partial).toMatch(/Over the sample/);
+
+    await click('Stop');
+    await finishTurn(container);
+
+    const turn = container.querySelector('[data-run-phase="stopped"]') as HTMLElement;
+    expect(turn).not.toBeNull();
+    expect(within(turn).getByText(STOPPED)).toBeInTheDocument();
+    expect(turn.textContent).toContain('Over the sample');
+    expect(turn.textContent).not.toContain('latest session');
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(sendButton()).toBeInTheDocument();
+  });
+
+  it('offline model disables sending', async () => {
+    const source = spySource({
+      status: async () => ({ provider: 'ollama', model: 'qwen3.8:latest', available: false, loaded: false }),
+    });
+    await mountPage('/assistant', source);
+    const user = userEvent.setup();
+
+    expect(screen.getByText(MODEL_OFFLINE)).toBeInTheDocument();
+    expect(sendButton()).toBeDisabled();
+    for (const { prompt } of STARTING_PROMPTS) {
+      expect(screen.getByRole('button', { name: prompt })).toBeDisabled();
+    }
+
+    await user.click(screen.getByRole('button', { name: QUESTION }));
+    await user.type(composer(), 'Hello{Enter}');
+
+    expect(source.createSession).not.toHaveBeenCalled();
+    expect(source.send).not.toHaveBeenCalled();
+    expect(screen.getByTestId('path')).toHaveTextContent(/^\/assistant$/);
+  });
+
+  it('asleep model shows the slower-first-answer note', async () => {
+    const source = spySource({
+      status: async () => ({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: false }),
+    });
+    await mountPage('/assistant', source);
+
+    expect(screen.getByText(MODEL_ASLEEP)).toBeInTheDocument();
+    expect(screen.queryByText(MODEL_OFFLINE)).toBeNull();
+    // Asleep is a note, not a block.
+    expect(screen.getByRole('button', { name: QUESTION })).toBeEnabled();
+  });
+
+  it('a ready model shows neither note', async () => {
+    await mountPage('/assistant', spySource());
+
+    expect(screen.queryByText(MODEL_ASLEEP)).toBeNull();
+    expect(screen.queryByText(MODEL_OFFLINE)).toBeNull();
+  });
+
+  it('about param sets the stock chip and it is sent with the message', async () => {
+    const source = spySource({ send: scripted([]) });
+    await mountPage('/assistant?about=reliance', source);
+    const user = userEvent.setup();
+
+    const chip = screen.getByRole('button', { name: 'About: RELIANCE' });
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'About: funds' })).toHaveAttribute('aria-pressed', 'false');
+
+    await user.type(composer(), 'How is it doing?{Enter}');
+
+    await waitFor(() => expect(source.send).toHaveBeenCalled());
+    const stock = { kind: 'stock', symbol: 'RELIANCE' };
+    expect(source.createSession).toHaveBeenCalledWith(stock);
+    expect(source.send.mock.calls[0]?.[1]).toBe('How is it doing?');
+    expect(source.send.mock.calls[0]?.[2]).toEqual(stock);
+  });
+
+  it('ignores an about param that is not a symbol', async () => {
+    await mountPage('/assistant?about=%3Cscript%3E', spySource());
+
+    expect(screen.queryByRole('button', { name: /About: </ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'About: funds' })).toBeInTheDocument();
+  });
+
+  it('chips are chosen one at a time and sent with the message', async () => {
+    const source = spySource({ send: scripted([]) });
+    await mountPage('/assistant?about=TCS', source);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'About: funds' }));
+    expect(screen.getByRole('button', { name: 'About: funds' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'About: TCS' })).toHaveAttribute('aria-pressed', 'false');
+
+    await user.type(composer(), 'Compare them{Enter}');
+    await waitFor(() => expect(source.send).toHaveBeenCalled());
+    expect(source.send.mock.calls[0]?.[2]).toEqual({ kind: 'funds' });
+  });
+
+  it('Enter sends and Shift+Enter adds a line', async () => {
+    const source = spySource({ send: scripted([]) });
+    await mountPage('/assistant', source);
+    const user = userEvent.setup();
+
+    await user.type(composer(), 'first line{Shift>}{Enter}{/Shift}second line');
+    expect(composer().value).toBe('first line\nsecond line');
+    expect(source.send).not.toHaveBeenCalled();
+
+    await user.type(composer(), '{Enter}');
+    await waitFor(() => expect(source.send).toHaveBeenCalledTimes(1));
+    expect(source.send.mock.calls[0]?.[1]).toBe('first line\nsecond line');
+    // The box is emptied the moment the question goes, not when the answer ends.
+    expect(composer().value).toBe('');
+  });
+
+  it('does not send an empty question', async () => {
+    const source = spySource({ send: scripted([]) });
+    await mountPage('/assistant', source);
+    const user = userEvent.setup();
+
+    expect(sendButton()).toBeDisabled();
+    await user.type(composer(), '   {Enter}');
+    expect(source.send).not.toHaveBeenCalled();
+  });
+
+  it('the counter appears from 3500 characters and blocks at 4000', async () => {
+    await mountPage('/assistant', spySource());
+
+    expect(composer().maxLength).toBe(4000);
+
+    fireEvent.change(composer(), { target: { value: 'a'.repeat(3499) } });
+    expect(screen.queryByText(/\/ 4,000/)).toBeNull();
+
+    fireEvent.change(composer(), { target: { value: 'a'.repeat(3500) } });
+    expect(screen.getByText('3,500 / 4,000')).toBeInTheDocument();
+    expect(sendButton()).toBeEnabled();
+
+    fireEvent.change(composer(), { target: { value: 'a'.repeat(5000) } });
+    expect(composer().value).toHaveLength(4000);
+    expect(screen.getByText('4,000 / 4,000')).toBeInTheDocument();
+  });
+
+  it('live region announces steps but never tokens', async () => {
+    const { container } = await mountPage();
+    useSampleClock();
+    const live = screen.getByTestId('assistant-live');
+    expect(live).toHaveAttribute('aria-live', 'polite');
+
+    const heard = new Set<string>();
+    const duringWriting = new Set<string>();
+    await click(QUESTION);
+    for (let i = 0; i < 400; i += 1) {
+      heard.add(liveText());
+      if (container.querySelector('[data-run-phase="writing"]')) duringWriting.add(liveText());
+      if (container.querySelector('[data-run-phase="done"]')) break;
+      await advance(25);
+    }
+    heard.add(liveText());
+
+    const all = [...heard].join(' | ');
+    expect(all).toContain('Reading RELIANCE');
+    expect(all).toContain('Writing the answer');
+    expect(all).toContain('Answer ready');
+    for (const word of ['Over the sample', 'Reliance Industries', 'Window', 'RELIANCE finished']) {
+      expect(all).not.toContain(word);
+    }
+    // While tokens stream, the region holds still: one message, never the text.
+    expect(duringWriting.size).toBe(1);
+    // The tokens are on the page, outside the live region.
+    expect(within(container).getByText(ANSWER_START)).toBeInTheDocument();
+    expect(live.contains(screen.getByText(ANSWER_START))).toBe(false);
+  });
+
+  it('an error stays inside the turn with Try again, which sends the same question', async () => {
+    const failing = scripted([
+      { event: 'accepted', data: { user_message: message({ id: 'u1', text: QUESTION }), assistant_message_id: 'a1' } },
+      {
+        event: 'error',
+        data: { code: 'timeout', message: 'The model took too long. Try again.', partial: null },
+      },
+    ]);
+    const source = spySource({ send: failing });
+    const { container } = await mountPage('/assistant', source);
+
+    await click(QUESTION);
+    await waitFor(() => expect(container.querySelector('[data-run-phase="failed"]')).not.toBeNull());
+
+    const turn = container.querySelector('[data-run-phase="failed"]') as HTMLElement;
+    expect(within(turn).getByText('The model took too long. Try again.')).toBeInTheDocument();
+    expect(within(turn).queryByText(ADVICE)).toBeNull();
+
+    await click(TRY_AGAIN);
+    await waitFor(() => expect(source.send).toHaveBeenCalledTimes(2));
+    expect(source.send.mock.calls[1]?.[1]).toBe(QUESTION);
+  });
+
+  it('a stream that ends early shows a failed turn, not one stuck on writing', async () => {
+    const source = spySource({
+      send: scripted([
+        { event: 'accepted', data: { user_message: message({ id: 'u1', text: QUESTION }), assistant_message_id: 'a1' } },
+        { event: 'status', data: { phase: 'writing' } },
+        { event: 'token', data: { text: 'Half an ans' } },
+      ]),
+    });
+    const { container } = await mountPage('/assistant', source);
+
+    await click(QUESTION);
+    await waitFor(() => expect(container.querySelector('[data-run-phase="failed"]')).not.toBeNull());
+    expect(screen.getByRole('button', { name: TRY_AGAIN })).toBeInTheDocument();
+    expect(screen.getByText(/Half an ans/)).toBeInTheDocument();
+  });
+
+  it('returns focus to the composer after the turn', async () => {
+    const { container } = await mountPage();
+    useSampleClock();
+
+    await click(QUESTION);
+    expect(document.activeElement).not.toBe(composer());
+    await finishTurn(container);
+
+    expect(document.activeElement).toBe(composer());
+  });
+
+  it('keeps the page from re-rendering the chips and composer on every token', async () => {
+    const { container } = await mountPage();
+    useSampleClock();
+    renders.chips = 0;
+    renders.composer = 0;
+
+    await click(QUESTION);
+    await finishTurn(container);
+
+    // Roughly a hundred tokens went by. Counted by the stand-ins below.
+    expect(renders.chips).toBeLessThan(6);
+    expect(renders.composer).toBeLessThan(6);
+  });
+});
+
+const renders = vi.hoisted(() => ({ chips: 0, composer: 0 }));
+
+type ChipsProps = ComponentProps<typeof ContextChips>;
+type ComposerProps = ComponentProps<typeof Composer>;
+
+// Stand-ins that count how often the page re-renders each one (a memo'd component only re-renders when its props change).
+vi.mock('./ContextChips', async (importOriginal) => {
+  const real = await importOriginal<{ ContextChips: typeof ContextChips }>();
+  const Real = real.ContextChips;
+  return {
+    ...real,
+    ContextChips: memo(function Counted(props: ChipsProps) {
+      renders.chips += 1;
+      return <Real {...props} />;
+    }),
+  };
+});
+vi.mock('./Composer', async (importOriginal) => {
+  const real = await importOriginal<{ Composer: typeof Composer }>();
+  const Real = real.Composer;
+  return {
+    ...real,
+    Composer: memo(
+      forwardRef<HTMLTextAreaElement, ComposerProps>(function Counted(props, ref) {
+        renders.composer += 1;
+        return <Real {...props} ref={ref} />;
+      }),
+    ),
+  };
+});

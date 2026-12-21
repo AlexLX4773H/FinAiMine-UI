@@ -1,0 +1,44 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--silver);
+}
+
+/* A mark changes with the state; nothing about it moves. */
+.mark {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  font-size: var(--t-sm);
+}
+
+.row[data-step-state='running'] {
+  color: var(--platinum);
+}
+
+.row[data-step-state='failed'] .mark {
+  color: var(--down);
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.detail,
+.elapsed {
+  color: var(--silver-dim);
+}

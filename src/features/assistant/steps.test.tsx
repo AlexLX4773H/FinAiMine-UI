@@ -1,0 +1,150 @@
+import { render } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { ChatStep } from '../../data/contract';
+import { Steps } from './Steps';
+
+function step(overrides: Partial<ChatStep> = {}): ChatStep {
+  return {
+    id: 'call-1',
+    tool: 'get_stock',
+    label: 'Reading RELIANCE',
+    state: 'done',
+    source: 'gold_stock_features',
+    as_of: '2026-12-18',
+    ...overrides,
+  };
+}
+
+function rows(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>('[data-step-state]'));
+}
+
+describe('Steps', () => {
+  it('failed step shows the cross and its label', () => {
+    const { container } = render(
+      <Steps
+        steps={[step({ state: 'failed', source: null, as_of: null })]}
+        phases={[]}
+        phase="failed"
+        ahead={null}
+        startedAt={null}
+      />,
+    );
+
+    const row = container.querySelector('[data-step-id="call-1"]') as HTMLElement;
+    expect(row).toHaveAttribute('data-step-state', 'failed');
+    expect(row).toHaveTextContent('✕');
+    expect(row).toHaveTextContent('Reading RELIANCE');
+  });
+
+  it('marks a running step with the dot and a done step with the tick, source and date', () => {
+    const { container } = render(
+      <Steps
+        steps={[step({ id: 'a', state: 'done' }), step({ id: 'b', label: 'Reading the news', state: 'running', source: null, as_of: null })]}
+        phases={[]}
+        phase="thinking"
+        ahead={null}
+        startedAt={null}
+      />,
+    );
+
+    const done = container.querySelector('[data-step-id="a"]') as HTMLElement;
+    expect(done).toHaveAttribute('data-step-state', 'done');
+    expect(done).toHaveTextContent('✓');
+    expect(done).toHaveTextContent('gold_stock_features · 18 Dec');
+    const running = container.querySelector('[data-step-id="b"]') as HTMLElement;
+    expect(running).toHaveAttribute('data-step-state', 'running');
+    expect(running).toHaveTextContent('●');
+    expect(running).not.toHaveTextContent('gold_stock_features');
+  });
+
+  it('lists phase rows and tool rows in arrival order and marks a row done when the next one arrives', () => {
+    const { container } = render(
+      <Steps
+        steps={[step({ id: 'a' }), step({ id: 'b', label: 'Reading the news' })]}
+        phases={[
+          { phase: 'thinking', at: 1000, afterStep: 0 },
+          { phase: 'thinking', at: 3000, afterStep: 1 },
+          { phase: 'writing', at: 5000, afterStep: 2 },
+        ]}
+        phase="writing"
+        ahead={null}
+        startedAt={500}
+      />,
+    );
+
+    const list = rows(container);
+    expect(list.map((row) => row.getAttribute('data-phase') ?? row.getAttribute('data-step-id'))).toEqual([
+      'sending',
+      'thinking',
+      'a',
+      'thinking',
+      'b',
+      'writing',
+    ]);
+    expect(list.map((row) => row.getAttribute('data-step-state'))).toEqual([
+      'done',
+      'done',
+      'done',
+      'done',
+      'done',
+      'running',
+    ]);
+    expect(list[0]).toHaveTextContent('Waiting for the model');
+    expect(list[1]).toHaveTextContent('Working out the next step');
+    expect(list[5]).toHaveTextContent('Writing the answer');
+    expect(list[5]).toHaveAttribute('data-phase', 'writing');
+    // Phase rows carry an id too, so a validator can address any row the same way.
+    expect(list.every((row) => row.hasAttribute('data-step-id'))).toBe(true);
+  });
+
+  it('says how many questions are ahead, and one row for a queue that moves', () => {
+    const { container } = render(
+      <Steps
+        steps={[]}
+        phases={[
+          { phase: 'queued', at: 1000, afterStep: 0 },
+          { phase: 'queued', at: 2000, afterStep: 0 },
+        ]}
+        phase="queued"
+        ahead={2}
+        startedAt={500}
+      />,
+    );
+
+    const list = rows(container);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toHaveAttribute('data-phase', 'queued');
+    expect(list[0]).toHaveTextContent('In line: 2 questions ahead');
+  });
+
+  it('says one question ahead in the singular', () => {
+    const { container } = render(
+      <Steps steps={[]} phases={[{ phase: 'queued', at: 1000, afterStep: 0 }]} phase="queued" ahead={1} startedAt={500} />,
+    );
+
+    expect(rows(container)[0]).toHaveTextContent('In line: 1 question ahead');
+  });
+
+  it('names the cold start', () => {
+    const { container } = render(
+      <Steps steps={[]} phases={[{ phase: 'loading_model', at: 1000, afterStep: 0 }]} phase="loading_model" ahead={null} startedAt={500} />,
+    );
+
+    const all = rows(container);
+    expect(all[all.length - 1]).toHaveTextContent(
+      'Loading the model (the first answer after a pause takes about a minute)',
+    );
+  });
+
+  it('marks the row a failed run was on as failed', () => {
+    const { container } = render(
+      <Steps steps={[]} phases={[{ phase: 'thinking', at: 1000, afterStep: 0 }]} phase="failed" ahead={null} startedAt={500} />,
+    );
+
+    const all = rows(container);
+    const last = all[all.length - 1];
+    expect(last).toHaveAttribute('data-step-state', 'failed');
+    expect(last).toHaveTextContent('✕');
+  });
+});

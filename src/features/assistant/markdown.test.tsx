@@ -1,0 +1,82 @@
+import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { Markdown } from './Markdown';
+
+const TABLE = ['| Window | RELIANCE |', '| --- | ---: |', '| 1 month | +2.10% |', '| 1 year | +11.20% |'].join('\n');
+
+describe('Markdown', () => {
+  it('renders a GFM table', () => {
+    render(<Markdown text={TABLE} />);
+
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Window', 'RELIANCE']);
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(within(table).getByRole('cell', { name: '+11.20%' })).toBeInTheDocument();
+  });
+
+  it('renders text, lists, emphasis and a fenced block', () => {
+    const { container } = render(
+      <Markdown text={'A **strong** word and `code`.\n\n- one\n- two\n\n```\nplain block\n```'} />,
+    );
+
+    expect(container.querySelector('strong')).toHaveTextContent('strong');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(container.querySelector('pre')).toHaveTextContent('plain block');
+  });
+
+  it('drops raw HTML', () => {
+    const { container } = render(
+      <Markdown
+        text={'Before <script>window.hacked = true</script><img src="x" onerror="alert(1)"> <b>bold</b> after\n\n<div>block</div>'}
+      />,
+    );
+
+    expect(container.querySelector('script, img, b')).toBeNull();
+    // The tags go; the words between them stay as plain text, which cannot run.
+    expect(container.textContent).toContain('hacked');
+    expect(container.textContent).not.toContain('<');
+    expect(container.textContent).not.toContain('block');
+    expect(container.textContent).toContain('Before');
+    expect(container.textContent).toContain('after');
+  });
+
+  it('keeps only http and https links, opened safely', () => {
+    render(
+      <Markdown
+        text={[
+          '[secure](https://example.com/a)',
+          '[plain](http://example.org/b)',
+          '[script](javascript:alert(1))',
+          '[data](data:text/html;base64,PHNjcmlwdD4=)',
+          '[mail](mailto:someone@example.com)',
+          '[relative](/stocks/RELIANCE)',
+          '[protocol relative](//evil.example/x)',
+          '![tracker](https://tracker.example/p.png)',
+        ].join('\n\n')}
+      />,
+    );
+
+    for (const name of ['secure', 'plain']) {
+      const link = screen.getByRole('link', { name });
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    expect(screen.getByRole('link', { name: 'secure' })).toHaveAttribute('href', 'https://example.com/a');
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    for (const text of ['script', 'data', 'mail', 'relative', 'protocol relative']) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('wide tables scroll inside the turn', () => {
+    render(<Markdown text={TABLE} />);
+
+    const table = screen.getByRole('table');
+    const wrapper = table.parentElement as HTMLElement;
+    expect(wrapper.className).toMatch(/scroll/);
+    expect(getComputedStyle(wrapper).overflowX).toBe('auto');
+    // Only the wrapper scrolls: the text itself never makes the page wider.
+    expect(wrapper.parentElement?.className ?? '').not.toMatch(/scroll/);
+  });
+});

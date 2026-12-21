@@ -1,24 +1,164 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { PanelError } from '../components/PanelError';
+import { Skeleton } from '../components/Skeleton';
+import { VisuallyHidden } from '../components/VisuallyHidden';
+import type { ChatContext } from '../data/contract';
+import { NotFoundError } from '../data/errors';
+import { Composer } from '../features/assistant/Composer';
+import { ContextChips } from '../features/assistant/ContextChips';
+import { Conversation, type AskedQuestion } from '../features/assistant/Conversation';
+import { CHAT_NOT_FOUND, NEW_CHAT, PAGE_TITLE } from '../features/assistant/copy';
+import { ModelNotice, type ModelState } from '../features/assistant/ModelNotice';
+import { useChatSession, useChatStatus } from '../features/assistant/queries';
+import { isActive } from '../features/assistant/runPhase';
+import { StartingPrompts } from '../features/assistant/StartingPrompts';
+import { useAnnouncement } from '../features/assistant/useAnnouncement';
+import { useChatRun } from '../features/assistant/useChatRun';
 import styles from './Assistant.module.css';
 
-/** The four starting-prompt groups from the design (§8.7). Plain text: nothing here is a control. */
-const STARTING_PROMPTS: ReadonlyArray<{ label: string; prompt: string }> = [
-  { label: 'Stocks', prompt: 'How did RELIANCE do against the Nifty this year?' },
-  { label: 'Funds', prompt: "Compare my funds' 3-year returns." },
-  { label: 'Learning to invest', prompt: 'What does delivery % tell me?' },
-  { label: 'What to watch out for', prompt: 'What are the risks of buying after a big delivery spike?' },
-];
+/** NSE symbols run to letters, digits and a few marks (M&M, BAJAJ-AUTO). Anything else in `?about=` is ignored. */
+const SYMBOL = /^[A-Z0-9&_-]{1,20}$/;
+
+function parseSymbol(raw: string | null): string | null {
+  const symbol = raw?.trim().toUpperCase() ?? '';
+  return SYMBOL.test(symbol) ? symbol : null;
+}
+
+interface Asked extends AskedQuestion {
+  /** The chat it was asked in; undefined when it was asked on a new chat, which got its id from this question. */
+  sessionId: string | undefined;
+  /** The turn has ended, so the question is no longer waiting for the run to start. */
+  settled: boolean;
+}
 
 export default function Assistant() {
+  const { sessionId } = useParams();
+  const [params] = useSearchParams();
+  const aboutSymbol = parseSymbol(params.get('about'));
+  const sessionQuery = useChatSession(sessionId);
+  const status = useChatStatus();
+  const chat = useChatRun(sessionId);
+  const run = chat.state;
+
+  const session = sessionQuery.data?.session;
+  const messages = sessionQuery.data?.messages;
+
+  // The chip the reader chose. Untouched, the chat's own context stands: the `?about=` stock, or the one it started with.
+  const [picked, setPicked] = useState<ChatContext | null | undefined>(undefined);
+  const pickKey = `${sessionId ?? 'new'}|${aboutSymbol ?? ''}`;
+  const [pickedFor, setPickedFor] = useState(pickKey);
+  if (pickedFor !== pickKey) {
+    setPickedFor(pickKey);
+    setPicked(undefined);
+  }
+  const sessionContext = session?.context ?? null;
+  const context = useMemo<ChatContext | null>(() => {
+    if (picked !== undefined) return picked;
+    if (aboutSymbol) return { kind: 'stock', symbol: aboutSymbol };
+    return sessionContext;
+  }, [picked, aboutSymbol, sessionContext]);
+  const stockSymbol = aboutSymbol ?? (sessionContext?.kind === 'stock' ? sessionContext.symbol : null);
+
+  const [asked, setAsked] = useState<Asked | null>(null);
+
+  // Handlers keep one identity across the many renders a stream causes, so what sits beside the conversation is not redrawn.
+  const latest = useRef({ chat, context, sessionId });
+  latest.current = { chat, context, sessionId };
+
+  const ask = useCallback((text: string, withContext: ChatContext | null) => {
+    const { chat: current, sessionId: id } = latest.current;
+    const question: Asked = { text, context: withContext, at: Date.now(), sessionId: id, settled: false };
+    setAsked(question);
+    const settle = () => setAsked((current) => (current === question ? { ...question, settled: true } : current));
+    // `send` resolves when the whole turn has ended, not when it starts: never wait on it.
+    current.send(text, withContext).then(settle, settle);
+  }, []);
+
+  const onSend = useCallback((text: string) => ask(text, latest.current.context), [ask]);
+  const onStop = useCallback(() => latest.current.chat.stop(), []);
+
+  const running = isActive(run.phase);
+  const model: ModelState =
+    status.data?.available === false ? 'offline' : status.data && !status.data.loaded ? 'asleep' : 'ready';
+  const blocked = model === 'offline';
+
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  // After a turn, focus goes back to the box, unless the reader has moved to something outside the page.
+  const wasRunning = useRef({ id: sessionId, running });
+  useEffect(() => {
+    const before = wasRunning.current;
+    wasRunning.current = { id: sessionId, running };
+    if (before.id !== sessionId || !before.running || running) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.closest('main')) composerRef.current?.focus();
+  }, [sessionId, running]);
+
+  const announcement = useAnnouncement(sessionId, run);
+
+  const notFound = sessionQuery.error instanceof NotFoundError;
+  // The question is shown until the run has started, in the chat it was asked in.
+  const pending =
+    asked && !asked.settled && (asked.sessionId === sessionId || (asked.sessionId === undefined && run.phase !== 'idle'))
+      ? asked
+      : null;
+  // The question to ask again when a turn failed before the stream said what it was.
+  const askedHere = asked && (asked.sessionId === sessionId || asked.sessionId === undefined) ? asked : null;
+  const retry = useCallback(
+    (text: string, withContext: ChatContext | null) => ask(text, withContext),
+    [ask],
+  );
+  const savedMessages = messages ?? NO_MESSAGES;
+  const loading = Boolean(sessionId) && sessionQuery.isPending && run.phase === 'idle';
+  const empty = !loading && savedMessages.length === 0 && run.phase === 'idle' && !pending;
+
+  let body;
+  if (notFound) {
+    body = (
+      <div className={styles.missing}>
+        <p className={styles.missingText}>{CHAT_NOT_FOUND}</p>
+        <Link to="/assistant" className={styles.link}>
+          {NEW_CHAT}
+        </Link>
+      </div>
+    );
+  } else if (loading) {
+    body = (
+      <div className={styles.loading} aria-hidden="true">
+        <Skeleton width="60%" />
+        <Skeleton height={64} />
+      </div>
+    );
+  } else if (sessionQuery.isError && run.phase === 'idle') {
+    body = <PanelError error={sessionQuery.error} onRetry={() => void sessionQuery.refetch()} />;
+  } else if (empty) {
+    body = <StartingPrompts disabled={blocked} onPick={onSend} />;
+  } else {
+    body = <Conversation messages={savedMessages} run={run} pending={pending} lastAsked={askedHere} onRetry={retry} />;
+  }
+
   return (
     <div className={styles.page}>
-      <h1 className={styles.title}>Assistant</h1>
-      <p className={styles.note}>Coming in a later release</p>
-      {STARTING_PROMPTS.map(({ label, prompt }) => (
-        <section key={label} className={styles.group}>
-          <h2 className={styles.label}>{label}</h2>
-          <p className={styles.prompt}>{prompt}</p>
-        </section>
-      ))}
+      <div className={`${styles.column} ${styles.body}`}>
+        <h1 className={styles.title}>{PAGE_TITLE}</h1>
+        {body}
+      </div>
+      {!notFound && (
+        <div className={styles.dock}>
+          <div className={`${styles.column} ${styles.dockInner}`}>
+            <ModelNotice state={model} />
+            <ContextChips value={context} onChange={setPicked} stockSymbol={stockSymbol} />
+            <Composer ref={composerRef} running={running} blocked={blocked} onSend={onSend} onStop={onStop} />
+          </div>
+        </div>
+      )}
+      {/* Step changes and "Answer ready", never the answer's words. */}
+      <div aria-live="polite" aria-atomic="true" data-testid="assistant-live">
+        <VisuallyHidden>{announcement}</VisuallyHidden>
+      </div>
     </div>
   );
 }
+
+const NO_MESSAGES: never[] = [];

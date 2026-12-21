@@ -1,3 +1,5 @@
+import type { ChatContext } from '../../data/contract';
+
 /** Cut-off stream: the iterator ended with neither `done` nor `error`. */
 export const CUT_OFF_MESSAGE = 'The answer was cut off. Try again.';
 
@@ -10,3 +12,80 @@ export const BUSY_FALLBACK = 'The assistant is busy. Try again in a minute.';
 
 /** A send that failed for a reason other than auth or busy. */
 export const SEND_FAILED = 'The answer could not start. Try again.';
+
+/** The rows of a running turn (design §9). Phase rows come from the stream's `status` events. */
+export const WAITING_FOR_MODEL = 'Waiting for the model';
+export const WORKING_OUT_NEXT_STEP = 'Working out the next step';
+export const LOADING_MODEL = 'Loading the model (the first answer after a pause takes about a minute)';
+export const WRITING_ANSWER = 'Writing the answer';
+/** A queue row once its turn has come. The count is gone by then, so it says only that there was a wait. */
+export const WAITED_IN_LINE = 'Waited in line';
+
+const PLURALS = new Intl.PluralRules('en');
+
+export function inLine(ahead: number): string {
+  return `In line: ${ahead} ${PLURALS.select(ahead) === 'one' ? 'question' : 'questions'} ahead`;
+}
+
+/** The folded steps of a finished turn: `Used 2 tools · 41 s`. */
+export function usedTools(count: number, elapsed: string | null): string {
+  const used = count === 0 ? 'Used no tools' : `Used ${count} ${PLURALS.select(count) === 'one' ? 'tool' : 'tools'}`;
+  return elapsed ? `${used} · ${elapsed}` : used;
+}
+
+export const STOPPED = 'Stopped';
+export const ADVICE = 'Not financial advice.';
+export const NO_DATA_USED = 'No FinAiMine data used';
+export const SOURCES_LABEL = 'Sources';
+export const REASONING = 'Reasoning';
+export const TRY_AGAIN = 'Try again';
+/** A stored answer that failed, shown when the chat is reopened. */
+export const ANSWER_FAILED = "This answer didn't finish.";
+
+/** The model's state, from `GET /api/chat/status`. */
+export const MODEL_OFFLINE = "The assistant's model isn't running. Answers can't start until it is.";
+export const MODEL_ASLEEP = 'The model is asleep; the first answer takes about a minute longer.';
+
+/** The page. */
+export const PAGE_TITLE = 'Assistant';
+export const EMPTY_LEAD = 'Ask about a Nifty 50 stock, a fund or the market.';
+export const COMPOSER_LABEL = 'Ask the assistant';
+export const COMPOSER_PLACEHOLDER = 'Ask about a stock, a fund or the market…';
+export const SEND = 'Send';
+export const STOP = 'Stop';
+export const CHAT_NOT_FOUND = "This chat can't be found.";
+export const NEW_CHAT = 'Start a new chat';
+export const CONTEXT_GROUP_LABEL = 'What the assistant may look at';
+export const CONTEXT_WATCHLIST = 'About: my watchlist';
+export const CONTEXT_FUNDS = 'About: funds';
+export const CONTEXT_YOU_ASKED = 'You asked';
+
+export const MAX_QUESTION_CHARS = 4000;
+export const COUNTER_FROM_CHARS = 3500;
+
+export function contextStock(symbol: string): string {
+  return `About: ${symbol}`;
+}
+
+/** The four starting-prompt groups from the platform design §8.7. Each prompt is a button that sends it. */
+export const STARTING_PROMPTS: ReadonlyArray<{ label: string; prompt: string }> = [
+  { label: 'Stocks', prompt: 'How did RELIANCE do against the Nifty this year?' },
+  { label: 'Funds', prompt: "Compare my funds' 3-year returns." },
+  { label: 'Learning to invest', prompt: 'What does delivery % tell me?' },
+  { label: 'What to watch out for', prompt: 'What are the risks of buying after a big delivery spike?' },
+];
+
+export function contextText(context: ChatContext): string {
+  switch (context.kind) {
+    case 'stock':
+      return contextStock(context.symbol);
+    case 'watchlist':
+      return CONTEXT_WATCHLIST;
+    case 'funds':
+      return CONTEXT_FUNDS;
+    default: {
+      const _exhaustive: never = context;
+      return _exhaustive;
+    }
+  }
+}
