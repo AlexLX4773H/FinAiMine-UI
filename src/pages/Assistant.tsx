@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useDockSlot } from '../app/layout/DockContext';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import { VisuallyHidden } from '../components/VisuallyHidden';
 import type { ChatContext } from '../data/contract';
 import { NotFoundError } from '../data/errors';
+import { ChatsPanel } from '../features/assistant/ChatsPanel';
 import { Composer, type RestoredDraft } from '../features/assistant/Composer';
 import { ContextChips } from '../features/assistant/ContextChips';
 import { Conversation, type AskedQuestion } from '../features/assistant/Conversation';
@@ -20,6 +22,9 @@ import styles from './Assistant.module.css';
 /** NSE symbols run to letters, digits and a few marks (M&M, BAJAJ-AUTO). Anything else in `?about=` is ignored. */
 const SYMBOL = /^[A-Z0-9&_-]{1,20}$/;
 
+/** The Chats tab, opened first on this page. One element for the page's life, so the dock is not re-registered on every streamed token. */
+const DOCK_CHATS = { chats: <ChatsPanel />, defaultTab: 'chats' } as const;
+
 function parseSymbol(raw: string | null): string | null {
   const symbol = raw?.trim().toUpperCase() ?? '';
   return SYMBOL.test(symbol) ? symbol : null;
@@ -34,6 +39,7 @@ interface Asked extends AskedQuestion {
 
 export default function Assistant() {
   const { sessionId } = useParams();
+  useDockSlot(DOCK_CHATS);
   const [params] = useSearchParams();
   const aboutSymbol = parseSymbol(params.get('about'));
   const sessionQuery = useChatSession(sessionId);
@@ -180,3 +186,4 @@ export default function Assistant() {
 }
 
 const NO_MESSAGES: never[] = [];
+

@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-export type DockTab = 'watchlist' | 'details' | 'news';
+export type DockTab = 'watchlist' | 'details' | 'news' | 'chats';
 
-/** What a page adds to the dock. The Watchlist tab is always there; Details and News exist while a page registers them. */
+/** What a page adds to the dock. The Watchlist tab is always there; Details, News and Chats exist while a page registers them. */
 export interface DockSlot {
   details?: ReactNode;
   news?: ReactNode;
+  chats?: ReactNode;
   defaultTab?: DockTab;
 }
 
@@ -29,8 +30,8 @@ export function DockProvider({ children }: { children: ReactNode }) {
 /** For a page: registers its dock tabs, and removes them when the page unmounts. */
 export function useDockSlot(slot: DockSlot): void {
   const setSlot = useContext(DockSlotSetterContext);
-  const { details, news, defaultTab } = slot;
-  const registered = useMemo<DockSlot>(() => ({ details, news, defaultTab }), [details, news, defaultTab]);
+  const { details, news, chats, defaultTab } = slot;
+  const registered = useMemo<DockSlot>(() => ({ details, news, chats, defaultTab }), [details, news, chats, defaultTab]);
 
   useEffect(() => {
     if (!setSlot) return;

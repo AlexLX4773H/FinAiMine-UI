@@ -30,6 +30,11 @@ function DetailsPage() {
   return <h1>Stock page</h1>;
 }
 
+function ChatsPage() {
+  useDockSlot({ chats: <p>Chats body</p>, defaultTab: 'chats' });
+  return <h1>Assistant page</h1>;
+}
+
 async function mountShell(width: number, path = '/', seed?: (c: PrefsController) => void) {
   setWidth(width);
   controller = createPrefsController(emptyStore);
@@ -39,6 +44,7 @@ async function mountShell(width: number, path = '/', seed?: (c: PrefsController)
       <Route element={<AppShell />}>
         <Route index element={<h1>Markets page</h1>} />
         <Route path="stocks/:symbol" element={<DetailsPage />} />
+        <Route path="assistant" element={<ChatsPage />} />
         <Route path="watchlist" element={<h1>Watchlist page</h1>} />
       </Route>
     </Routes>,
@@ -233,6 +239,15 @@ describe('AppShell', () => {
       expect(details).toHaveFocus();
       expect(screen.getByRole('tab', { name: 'Watchlist', selected: false })).toBeInTheDocument();
       expect(screen.getByText('Detail body')).toBeInTheDocument();
+    });
+
+    it('a page that registers Chats opens the dock on it, with a strip icon of its own', async () => {
+      const user = userEvent.setup();
+      await mountShell(1000, '/assistant');
+      await user.click(screen.getByRole('button', { name: 'Open Chats' }));
+      expect(screen.getByRole('tab', { name: 'Chats', selected: true })).toBeInTheDocument();
+      expect(screen.getByText('Chats body')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Watchlist', selected: false })).toBeInTheDocument();
     });
 
     it('the strip icons open the drawer on their own tab', async () => {

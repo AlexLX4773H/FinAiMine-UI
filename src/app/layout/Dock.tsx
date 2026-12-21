@@ -1,6 +1,7 @@
 import * as Tabs from '@radix-ui/react-tabs';
-import { ChevronsLeft, ChevronsRight, Info, Newspaper, Star, type LucideIcon } from 'lucide-react';
+import { ChevronsLeft, ChevronsRight, Info, MessagesSquare, Newspaper, Star, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { CHATS_TAB } from '../../features/assistant/copy';
 import { WatchlistPanel } from '../../features/watchlist/WatchlistPanel';
 import { useShortcut } from '../../lib/keys';
 import { useFocusTrap } from '../../lib/useFocusTrap';
@@ -19,6 +20,7 @@ const TAB_META: Record<DockTab, { label: string; Icon: LucideIcon }> = {
   watchlist: { label: 'Watchlist', Icon: Star },
   details: { label: 'Details', Icon: Info },
   news: { label: 'News', Icon: Newspaper },
+  chats: { label: CHATS_TAB, Icon: MessagesSquare },
 };
 
 const ICON_SIZE = 18;
@@ -33,6 +35,7 @@ export function Dock({ state, onSetOpen }: DockProps) {
   const available: DockTab[] = ['watchlist'];
   if (slot.details) available.push('details');
   if (slot.news) available.push('news');
+  if (slot.chats) available.push('chats');
 
   // The tab the user picked; a new page (a new default) starts over from its own default.
   const [chosen, setChosen] = useState<DockTab | null>(null);
@@ -92,6 +95,11 @@ export function Dock({ state, onSetOpen }: DockProps) {
       {slot.news && (
         <Tabs.Content value="news" className={styles.content}>
           {slot.news}
+        </Tabs.Content>
+      )}
+      {slot.chats && (
+        <Tabs.Content value="chats" className={styles.content}>
+          {slot.chats}
         </Tabs.Content>
       )}
     </Tabs.Root>

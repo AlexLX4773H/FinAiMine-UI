@@ -171,6 +171,11 @@ export function abortChatRun(sessionId: string, reason: AbortReason = 'delete'):
   if (!run) return;
   run.abortReason = reason;
   if (!run.controller.signal.aborted) run.controller.abort();
+  // A deleted chat has nothing left to show, so its entry goes too (the Sidebar's WORKING would otherwise linger).
+  if (reason === 'delete') {
+    runStore.delete(sessionId);
+    notify();
+  }
 }
 
 function abortAllRuns(reason: AbortReason): void {

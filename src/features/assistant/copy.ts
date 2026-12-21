@@ -89,3 +89,25 @@ export function contextText(context: ChatContext): string {
     }
   }
 }
+
+/** The Chats tab in the dock. */
+export const CHATS_TAB = 'Chats';
+export const CHATS_EMPTY = 'No chats yet.';
+export const CHATS_LOAD_MORE = 'Load more';
+export const DAY_TODAY = 'Today';
+export const DAY_YESTERDAY = 'Yesterday';
+export const DAY_EARLIER = 'Earlier';
+export const CHAT_RENAME = 'Rename';
+export const CHAT_DELETE = 'Delete';
+export const CHAT_CANCEL = 'Cancel';
+export const CHAT_DELETE_CONFIRM = 'Delete this chat?';
+export const CHAT_TITLE_LABEL = 'Chat title';
+export const CHAT_TITLE_SAVE = 'Save';
+export const CHAT_TITLE_TOO_LONG = 'Use 80 characters or fewer.';
+export const CHAT_RENAME_FAILED = "The chat couldn't be renamed. Try again.";
+export const CHAT_DELETE_FAILED = "The chat couldn't be deleted. Try again.";
+export const MAX_TITLE_CHARS = 80;
+
+export function chatActionsLabel(title: string): string {
+  return `Actions for ${title}`;
+}
