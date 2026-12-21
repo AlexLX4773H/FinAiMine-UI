@@ -24,7 +24,11 @@ const source = vi.hoisted(() => ({
 }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
-const env = vi.hoisted(() => ({ workspaceUrl: 'http://localhost:8090', dataMode: 'api' as 'api' | 'sample' }));
+const env = vi.hoisted(() => ({
+  apiUrl: 'http://localhost:8000',
+  workspaceUrl: 'http://localhost:8090',
+  dataMode: 'api' as 'api' | 'sample',
+}));
 vi.mock('../../env', () => ({ env }));
 
 const stock = (id: string): WatchItem => ({ kind: 'stock', id });
