@@ -12,6 +12,8 @@ export type { ChatSource } from './types';
  */
 const SAMPLE_BUILD = import.meta.env.VITE_DATA_MODE === 'sample';
 
+const apiUrl = typeof env.apiUrl === 'string' && env.apiUrl !== '' ? env.apiUrl : 'http://localhost:8000';
+
 export const chatSource: ChatSource = SAMPLE_BUILD
   ? createSampleChatSource()
-  : createHttpChatSource(env.apiUrl);
+  : createHttpChatSource(apiUrl);

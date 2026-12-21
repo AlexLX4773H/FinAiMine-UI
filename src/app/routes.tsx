@@ -28,6 +28,7 @@ export function AppRoutes() {
         <Route path="funds/:code" element={<Fund />} />
         <Route path="news" element={<News />} />
         <Route path="assistant" element={<Assistant />} />
+        <Route path="assistant/:sessionId" element={<Assistant />} />
         <Route path="watchlist" element={<Watchlist />} />
         <Route path="*" element={<NotFound />} />
       </Route>

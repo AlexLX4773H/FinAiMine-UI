@@ -16,7 +16,7 @@ let controller: PrefsController | null = null;
 function Slow() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setReady(true), 30);
+    const timer = setTimeout(() => setReady(true), 200);
     return () => clearTimeout(timer);
   }, []);
   return ready ? <h1>Slow page</h1> : <p>Loading</p>;
@@ -26,7 +26,7 @@ function Slow() {
 function Swapping() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setReady(true), 30);
+    const timer = setTimeout(() => setReady(true), 200);
     return () => clearTimeout(timer);
   }, []);
   return ready ? <h1 key="loaded">Loaded heading</h1> : <h1 key="loading">Loading heading</h1>;
@@ -117,7 +117,7 @@ describe('focus on a route change', () => {
     // Until the heading exists, the page itself has it, so the keyboard is not left behind on the old page.
     expect(screen.getByRole('main')).toHaveFocus();
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await new Promise((resolve) => setTimeout(resolve, 250));
     });
     expect(screen.getByRole('heading', { name: 'Slow page' })).toHaveFocus();
   });
@@ -128,7 +128,7 @@ describe('focus on a route change', () => {
     const skip = screen.getByRole('link', { name: 'Skip to content' });
     skip.focus();
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await new Promise((resolve) => setTimeout(resolve, 250));
     });
     expect(skip).toHaveFocus();
   });
@@ -144,7 +144,7 @@ describe('focus on a route change', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Go to swapping' }));
     expect(screen.getByRole('heading', { name: 'Loading heading' })).toHaveFocus();
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await new Promise((resolve) => setTimeout(resolve, 250));
     });
     expect(screen.getByRole('heading', { name: 'Loaded heading' })).toHaveFocus();
   });
@@ -154,7 +154,7 @@ describe('focus on a route change', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Go to swapping' }));
     screen.getByRole('link', { name: 'Skip to content' }).focus();
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await new Promise((resolve) => setTimeout(resolve, 250));
     });
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveFocus();
   });
