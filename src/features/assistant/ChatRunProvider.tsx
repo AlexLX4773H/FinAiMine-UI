@@ -16,6 +16,7 @@ import type { ChatSource } from '../../data/chat/types';
 import type {
   ChatContext,
   ChatMessage,
+  ChatSession,
   ChatSessionDetail,
   ChatSessionsResponse,
 } from '../../data/contract';
@@ -184,6 +185,22 @@ export function resetChatRuns(): void {
   notify();
 }
 
+/**
+ * The outcomes shared by creating a chat and sending a turn: a 401 reports the expired session,
+ * a busy answer shows the server's words. Returns false for anything else, which the caller words itself.
+ */
+function handleAuthOrBusy(error: unknown, client: QueryClient | null): boolean {
+  if (error instanceof AuthError) {
+    if (client) reportSessionExpired(client);
+    return true;
+  }
+  if (error instanceof BusyError) {
+    toast.error(error.detail || BUSY_FALLBACK);
+    return true;
+  }
+  return false;
+}
+
 async function consumeTurn(
   source: ChatSource,
   sessionId: string,
@@ -244,17 +261,10 @@ async function consumeTurn(
     const current = runStore.get(sessionId);
     if (!current || current.controller !== run.controller) return;
 
-    if (error instanceof AuthError) {
+    if (error instanceof AuthError || error instanceof BusyError) {
       runStore.delete(sessionId);
       notify();
-      if (client) reportSessionExpired(client);
-      return;
-    }
-
-    if (error instanceof BusyError) {
-      runStore.delete(sessionId);
-      notify();
-      toast.error(error.detail || BUSY_FALLBACK);
+      handleAuthOrBusy(error, client);
       return;
     }
 
@@ -322,7 +332,14 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
     async (sessionId: string | undefined, text: string, context: ChatContext | null) => {
       let id = sessionId;
       if (!id) {
-        const session = await sourceRef.current.createSession(context);
+        let session: ChatSession;
+        try {
+          session = await sourceRef.current.createSession(context);
+        } catch (error) {
+          // No run exists yet, so there is nothing to mark failed: say it, and let send() resolve.
+          if (!handleAuthOrBusy(error, queryClient)) toast.error(SEND_FAILED);
+          return;
+        }
         queryClient.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], {
           session,
           messages: [],

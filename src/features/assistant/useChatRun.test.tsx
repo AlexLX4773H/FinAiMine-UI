@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { StrictMode, type ReactNode } from 'react';
+import { StrictMode, useState, type ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import type { ChatSource } from '../../data/chat/types';
 import type { ChatEvent, ChatSession, ChatSessionDetail } from '../../data/contract';
 import { AuthError, BusyError } from '../../data/errors';
 import { ChatRunProvider, resetChatRuns } from './ChatRunProvider';
+import { BUSY_FALLBACK, SEND_FAILED } from './copy';
 import { useChatRun } from './useChatRun';
 import { useDeleteSession } from './queries';
 
@@ -47,6 +48,16 @@ function wrapSource(inner: ChatSource, signals: AbortSignal[]): ChatSource {
   };
 }
 
+function sourceWithCreateFailure(error: Error): ChatSource {
+  const inner = createSampleChatSource();
+  return {
+    ...wrapSource(inner, []),
+    createSession: async () => {
+      throw error;
+    },
+  };
+}
+
 function LocationProbe() {
   const location = useLocation();
   return <div data-testid="path">{location.pathname}</div>;
@@ -78,9 +89,22 @@ function NavButtons() {
 
 function ChatProbe({ sessionId }: { sessionId?: string }) {
   const run = useChatRun(sessionId);
+  const [outcome, setOutcome] = useState('pending');
   return (
     <div>
       <div data-testid="phase">{run.state.phase}</div>
+      <div data-testid="outcome">{outcome}</div>
+      <button
+        type="button"
+        onClick={() => {
+          run.send(QUESTION, null).then(
+            () => setOutcome('resolved'),
+            () => setOutcome('rejected'),
+          );
+        }}
+      >
+        Send tracked
+      </button>
       <div data-testid="steps">{run.state.steps.map((step) => `${step.label}:${step.state}`).join('|')}</div>
       <div data-testid="text">{run.state.text}</div>
       <button type="button" onClick={() => void run.send(QUESTION, null)}>
@@ -213,6 +237,7 @@ describe('useChatRun', () => {
       resetChatRuns();
       toast.dismiss();
     });
+    vi.restoreAllMocks();
     window.history.replaceState(null, '', '/');
     vi.useRealTimers();
   });
@@ -418,6 +443,7 @@ describe('useChatRun', () => {
     const client = createTestClient();
     client.setQueryData(['me'], { username: 'alex' });
     const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const toastError = vi.spyOn(toast, 'error');
     await renderChat({ source, path: `/assistant/${session.id}`, client });
 
     await click('Send');
@@ -427,7 +453,7 @@ describe('useChatRun', () => {
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] });
     expect(screen.getByTestId('phase')).toHaveTextContent('idle');
-    expect(screen.queryByText('Login required')).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it('a 409 shows the busy copy and does not start a run', async () => {
@@ -473,5 +499,72 @@ describe('useChatRun', () => {
     expect(cached?.messages[0]?.text).toBe(QUESTION);
     expect(cached?.messages[1]?.role).toBe('assistant');
     expect(cached?.messages[1]?.status).toBe('complete');
+  });
+
+  describe('creating the chat on the first message fails', () => {
+    it('a 401 reports the session expired, shows nothing, and send() does not reject', async () => {
+      const toastError = vi.spyOn(toast, 'error');
+      const client = createTestClient();
+      client.setQueryData(['me'], { username: 'alex' });
+      const invalidate = vi.spyOn(client, 'invalidateQueries');
+      await renderChat({ source: sourceWithCreateFailure(new AuthError()), path: '/assistant', client });
+
+      await click('Send tracked');
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId('outcome')).toHaveTextContent('resolved');
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] });
+      expect(toastError).not.toHaveBeenCalled();
+      expect(screen.getByTestId('path')).toHaveTextContent('/assistant');
+    });
+
+    it('a busy answer shows the server detail, and send() does not reject', async () => {
+      const toastError = vi.spyOn(toast, 'error');
+      await renderChat({
+        source: sourceWithCreateFailure(new BusyError('Too many chats are open.', 429)),
+        path: '/assistant',
+      });
+
+      await click('Send tracked');
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId('outcome')).toHaveTextContent('resolved');
+      expect(toastError).toHaveBeenCalledWith('Too many chats are open.');
+      expect(screen.getByTestId('path')).toHaveTextContent('/assistant');
+    });
+
+    it('a busy answer with no detail falls back to the busy copy', async () => {
+      const toastError = vi.spyOn(toast, 'error');
+      await renderChat({ source: sourceWithCreateFailure(new BusyError('', 429)), path: '/assistant' });
+
+      await click('Send tracked');
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId('outcome')).toHaveTextContent('resolved');
+      expect(toastError).toHaveBeenCalledWith(BUSY_FALLBACK);
+    });
+
+    it('any other failure says the answer could not start, and send() does not reject', async () => {
+      const toastError = vi.spyOn(toast, 'error');
+      const client = createTestClient();
+      const invalidate = vi.spyOn(client, 'invalidateQueries');
+      await renderChat({ source: sourceWithCreateFailure(new Error('Failed to fetch')), path: '/assistant', client });
+
+      await click('Send tracked');
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId('outcome')).toHaveTextContent('resolved');
+      expect(toastError).toHaveBeenCalledWith(SEND_FAILED);
+      expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['me'] });
+      expect(screen.getByTestId('path')).toHaveTextContent('/assistant');
+    });
   });
 });
