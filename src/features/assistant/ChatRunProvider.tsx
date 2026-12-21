@@ -175,6 +175,15 @@ function abortAllRuns(reason: AbortReason): void {
   for (const id of runStore.keys()) abortChatRun(id, reason);
 }
 
+/** Drop every in-tab run. Tests call this so module-level state cannot leak between cases. */
+export function resetChatRuns(): void {
+  abortAllRuns('pagehide');
+  runStore.clear();
+  pendingCacheWrites.length = 0;
+  pageUnloading = false;
+  notify();
+}
+
 async function consumeTurn(
   source: ChatSource,
   sessionId: string,

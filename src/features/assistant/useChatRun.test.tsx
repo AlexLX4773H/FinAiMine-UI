@@ -10,7 +10,7 @@ import { createSampleChatSource } from '../../data/chat/sample';
 import type { ChatSource } from '../../data/chat/types';
 import type { ChatEvent, ChatSession, ChatSessionDetail } from '../../data/contract';
 import { AuthError, BusyError } from '../../data/errors';
-import { ChatRunProvider } from './ChatRunProvider';
+import { ChatRunProvider, resetChatRuns } from './ChatRunProvider';
 import { useChatRun } from './useChatRun';
 import { useDeleteSession } from './queries';
 
@@ -111,18 +111,20 @@ function AppTree({
   source,
   client,
   path,
+  providerKey = 'run',
   children,
 }: {
   source: ChatSource;
   client: QueryClient;
   path: string;
+  providerKey?: string;
   children?: ReactNode;
 }) {
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <ChatSourceProvider source={source}>
-          <ChatRunProvider>
+          <ChatRunProvider key={providerKey}>
             <AppToaster />
             <LocationProbe />
             <NavButtons />
@@ -145,11 +147,17 @@ async function renderChat(options: {
   path?: string;
   client?: QueryClient;
   strict?: boolean;
+  providerKey?: string;
   children?: ReactNode;
 }) {
   const client = options.client ?? createTestClient();
   const tree = (
-    <AppTree source={options.source} client={client} path={options.path ?? '/assistant'}>
+    <AppTree
+      source={options.source}
+      client={client}
+      path={options.path ?? '/assistant'}
+      providerKey={options.providerKey}
+    >
       {options.children}
     </AppTree>
   );
@@ -193,6 +201,7 @@ async function waitForText(text: string) {
 
 describe('useChatRun', () => {
   beforeEach(() => {
+    resetChatRuns();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.setSystemTime(new Date('2026-12-09T12:30:00Z'));
     window.history.replaceState(null, '', '/assistant');
@@ -201,7 +210,7 @@ describe('useChatRun', () => {
 
   afterEach(() => {
     act(() => {
-      window.dispatchEvent(new Event('pagehide'));
+      resetChatRuns();
       toast.dismiss();
     });
     window.history.replaceState(null, '', '/');
@@ -222,6 +231,18 @@ describe('useChatRun', () => {
     const listed = await source.listSessions();
     expect(listed.sessions).toHaveLength(1);
     expect(listed.sessions[0]?.id).toBe('sample-chat-1');
+  });
+
+  it('starts every case with an empty run store', async () => {
+    // The previous case left a finished run for sample-chat-1 in the module-level store.
+    // resetChatRuns() in beforeEach must have dropped it, or this chat would not be idle.
+    const source = createSampleChatSource();
+    const session = await source.createSession(null);
+    await renderChat({ source, path: `/assistant/${session.id}` });
+
+    expect(session.id).toBe('sample-chat-1');
+    expect(screen.getByTestId('phase')).toHaveTextContent('idle');
+    expect(screen.getByTestId('text').textContent).toBe('');
   });
 
   it('keeps running across route changes', async () => {
@@ -277,19 +298,37 @@ describe('useChatRun', () => {
   });
 
   it('a StrictMode remount does not abort an in-flight run', async () => {
+    window.history.replaceState(null, '', '/assistant?sampleChat=slow');
     const signals: AbortSignal[] = [];
     const inner = createSampleChatSource();
     const session = await inner.createSession(null);
     const source = wrapSource(inner, signals);
-    await renderChat({ source, path: `/assistant/${session.id}`, strict: true });
+    const client = createTestClient();
+    const path = `/assistant/${session.id}`;
+    const view = await renderChat({ source, path, client, strict: true, providerKey: 'first' });
 
     await click('Send');
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await advance(400);
     expect(signals[0]?.aborted).toBe(false);
+    expect(screen.getByTestId('phase').textContent).not.toBe('idle');
+    expect(screen.getByTestId('phase').textContent).not.toBe('done');
 
-    await flushTurn();
+    await act(async () => {
+      view.rerender(
+        <StrictMode>
+          <AppTree source={source} client={client} path={path} providerKey="second" />
+        </StrictMode>,
+      );
+    });
+
+    expect(signals[0]?.aborted).toBe(false);
+    expect(screen.getByTestId('phase').textContent).not.toBe('idle');
+    expect(screen.getByTestId('phase').textContent).not.toBe('done');
+
+    for (let i = 0; i < 200; i += 1) {
+      await advance(250);
+      if (screen.getByTestId('phase').textContent === 'done') break;
+    }
     expect(signals[0]?.aborted).toBe(false);
     expect(screen.getByTestId('phase')).toHaveTextContent('done');
   });
