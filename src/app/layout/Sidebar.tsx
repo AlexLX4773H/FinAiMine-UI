@@ -1,6 +1,7 @@
 import { ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { forwardRef, type ComponentPropsWithoutRef } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useMatch } from 'react-router-dom';
+import { useActiveRuns } from '../../features/assistant/ChatRunProvider';
 import styles from './Sidebar.module.css';
 import { ASSISTANT, FUNDS, MARKETS, NAV_ICON_SIZE, NAV_ICON_STROKE, NEWS, STOCKS, type NavItem } from './navItems';
 import { Tip } from './Tip';
@@ -19,11 +20,22 @@ const SideLink = forwardRef<HTMLAnchorElement, Omit<ComponentPropsWithoutRef<typ
   },
 );
 
+const WORKING = 'WORKING';
+const ASSISTANT_WORKING_TIP = `${ASSISTANT.label} \u00b7 working`;
+
+/** Whether an answer is being written in a chat other than the one on screen (that one shows its own steps). */
+function useAssistantWorkingAway(): boolean {
+  const runs = useActiveRuns();
+  const open = useMatch('/assistant/:sessionId')?.params.sessionId;
+  return runs.some((run) => run.sessionId !== open);
+}
+
 /** The left navigation: 220px with labels, or a 56px icon rail with tooltips. */
 export function Sidebar({ state, onToggle }: SidebarProps) {
   const rail = state === 'rail';
   const labelClass = rail ? styles.srOnly : styles.label;
   const { Icon: AssistantIcon } = ASSISTANT;
+  const working = useAssistantWorkingAway();
 
   return (
     <nav aria-label="Main" className={styles.sidebar} data-state={state}>
@@ -51,12 +63,13 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           </div>
           <ul className={styles.list}>
             <li>
-              <Tip label={rail ? `${ASSISTANT.label} \u00b7 Coming in a later release` : 'Coming in a later release'}>
-                <button type="button" aria-disabled="true" className={`${styles.item} ${styles.disabled}`}>
+              <Tip label={working ? ASSISTANT_WORKING_TIP : ASSISTANT.label} muted={!rail}>
+                <SideLink to={ASSISTANT.to}>
                   <AssistantIcon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden className={styles.icon} />
                   <span className={labelClass}>{ASSISTANT.label}</span>
-                  {!rail && <span className={styles.chip}>SOON</span>}
-                </button>
+                  {/* In the rail the chip has no room, so the tooltip says it, and a reader of the link still hears it. */}
+                  {working && <span className={rail ? styles.srOnly : styles.chip}>{WORKING}</span>}
+                </SideLink>
               </Tip>
             </li>
           </ul>

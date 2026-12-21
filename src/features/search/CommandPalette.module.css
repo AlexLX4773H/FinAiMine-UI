@@ -167,6 +167,13 @@
   line-height: var(--t-base-lh);
 }
 
+.askText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note {
   margin: 0;
   padding: var(--space-3);

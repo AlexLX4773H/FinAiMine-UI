@@ -353,6 +353,9 @@ function selectReply(world: World, text: string, context: ChatContext | null): S
 }
 
 export function createSampleChatSource(seed = 20261209): ChatSource {
+  // Read when the page opens as well as at each send: the first question of a new chat moves the address to /assistant/:id,
+  // which drops `?sampleChat=slow` before the stream has started.
+  const slowAtOpen = isSlowMode();
   let world: World | undefined;
   const getWorld = (): World => (world ??= buildWorld(seed));
 
@@ -432,7 +435,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
       activeRuns.add(id);
       const startedAt = Date.now();
-      const slow = isSlowMode();
+      const slow = slowAtOpen || isSlowMode();
       const thinkMs = slow ? SLOW_THINK_MS : NORMAL_THINK_MS;
       const tokenMs = slow ? SLOW_TOKEN_MS : NORMAL_TOKEN_MS;
       const isFirstTurn = entry.session.message_count === 0;

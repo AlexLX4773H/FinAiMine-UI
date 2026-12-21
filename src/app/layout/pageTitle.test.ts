@@ -17,6 +17,15 @@ describe('pageTitle', () => {
     expect(pageTitle('/funds/900101')).toBe('Fund 900101 \u00B7 Funds \u00B7 FinAiMine');
   });
 
+  it('names the chat that is open, falling back to Assistant until its title is known', () => {
+    expect(pageTitle('/assistant/abc', 'RELIANCE against the Nifty')).toBe(
+      'RELIANCE against the Nifty \u00B7 Assistant \u00B7 FinAiMine',
+    );
+    expect(pageTitle('/assistant/abc')).toBe('Assistant \u00B7 FinAiMine');
+    expect(pageTitle('/assistant/abc', null)).toBe('Assistant \u00B7 FinAiMine');
+    expect(pageTitle('/assistant/abc/', '  ')).toBe('Assistant \u00B7 FinAiMine');
+  });
+
   it('says so for a page that does not exist, and survives a broken escape', () => {
     expect(pageTitle('/nope')).toBe('Page not found \u00B7 FinAiMine');
     expect(pageTitle('/stocks/100%')).toBe('100% \u00B7 Stocks \u00B7 FinAiMine');

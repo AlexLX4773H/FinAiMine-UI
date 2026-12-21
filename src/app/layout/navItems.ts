@@ -13,7 +13,7 @@ export const STOCKS: NavItem = { to: '/stocks', label: 'Stocks', Icon: Candlesti
 export const FUNDS: NavItem = { to: '/funds', label: 'Funds', Icon: PieChart };
 export const NEWS: NavItem = { to: '/news', label: 'News', Icon: Newspaper };
 export const WATCHLIST: NavItem = { to: '/watchlist', label: 'Watchlist', Icon: Star };
-export const ASSISTANT = { label: 'Assistant', Icon: Sparkles };
+export const ASSISTANT: NavItem = { to: '/assistant', label: 'Assistant', Icon: Sparkles };
 
 export const NAV_ICON_SIZE = 18;
 export const NAV_ICON_STROKE = 1.5;

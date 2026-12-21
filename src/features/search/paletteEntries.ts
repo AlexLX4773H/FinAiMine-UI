@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import type { FundRow, SearchResult, StockRow } from '../../data/contract';
-import { FUNDS, MARKETS, NEWS, STOCKS, WATCHLIST } from '../../app/layout/navItems';
+import { ASSISTANT, FUNDS, MARKETS, NEWS, STOCKS, WATCHLIST } from '../../app/layout/navItems';
+import { MAX_QUESTION_CHARS } from '../assistant/copy';
 import type { WatchItem } from '../../lib/prefs/schema';
 
 /** A thing with a price: the Nifty 50, a stock or a fund. Figures are null where the data has none. */
@@ -28,7 +29,17 @@ export interface PageEntry {
   Icon: LucideIcon;
 }
 
-export type Entry = Instrument | PageEntry;
+/** What was typed, as a question for the assistant: choosing it opens a new chat and sends the words. */
+export interface AskEntry {
+  type: 'ask';
+  value: string;
+  text: string;
+}
+
+export type Entry = Instrument | PageEntry | AskEntry;
+
+/** Never more than one: the words are the question, so there is no list to rank. */
+export const ASK_VALUE = 'ask:assistant';
 
 /** The Nifty 50 has no page of its own: it lives on Markets. */
 export const INDEX_ROUTE = MARKETS.to;
@@ -93,11 +104,21 @@ export function instrumentFromRecent(
   }
 }
 
-/** Assistant is not listed (it is not built yet). Watchlist is a page only where there is no dock (mobile). */
+/** Watchlist is a page only where there is no dock (mobile). */
 export function pageEntries(query: string, mobile: boolean): PageEntry[] {
   const q = query.trim().toLowerCase();
-  const items = mobile ? [MARKETS, STOCKS, FUNDS, NEWS, WATCHLIST] : [MARKETS, STOCKS, FUNDS, NEWS];
+  const items = mobile ? [MARKETS, STOCKS, FUNDS, NEWS, ASSISTANT, WATCHLIST] : [MARKETS, STOCKS, FUNDS, NEWS, ASSISTANT];
   return items
     .filter((item) => q === '' || ` ${item.label.toLowerCase()}`.includes(` ${q}`))
     .map(({ to, label, Icon }) => ({ type: 'page', value: `page:${to}`, label, to, Icon }));
 }
+
+/** The typed words as a question, or none when there are none or they are longer than the assistant takes. */
+export function askEntries(query: string): AskEntry[] {
+  const text = query.trim();
+  if (text === '' || text.length > MAX_QUESTION_CHARS) return [];
+  return [{ type: 'ask', value: ASK_VALUE, text }];
+}
+
+/** `Ask the assistant: "what does delivery mean"`. */
+export const askLabel = (text: string) => `Ask the assistant: "${text}"`;

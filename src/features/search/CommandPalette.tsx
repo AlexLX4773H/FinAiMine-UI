@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useBand } from '../../app/layout/bands';
 import type { FundRow, StockRow } from '../../data/contract';
 import { useFunds, useSearch, useStocks } from '../../data/queries';
+import { useChatRunApi } from '../assistant/ChatRunProvider';
 import { num } from '../../lib/format';
 import { usePref } from '../../lib/prefs/usePref';
 import { MOD_KEY } from '../../lib/shortcutHint';
@@ -11,6 +12,7 @@ import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useWatchlist } from '../watchlist/useWatchlist';
 import styles from './CommandPalette.module.css';
 import {
+  askEntries,
   instrumentFromRecent,
   instrumentFromResult,
   pageEntries,
@@ -54,6 +56,7 @@ export function noMatchCopy(query: string, fundCount: number | undefined): strin
 /** The dialog and everything in it. Mounted only while open, so its data and query start fresh each time. */
 function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>) {
   const navigate = useNavigate();
+  const { send } = useChatRunApi();
   const mobile = useBand() === 'mobile';
   const watchlist = useWatchlist();
   const [prefs] = usePref('prefs');
@@ -114,6 +117,9 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
   const ready = text === '' || (settled && !searching);
   const pages = useMemo(() => (mode === 'go' && ready ? pageEntries(text, mobile) : []), [mode, ready, text, mobile]);
 
+  // Last, so Enter on a typed name still opens what it names; and, like the pages, only once the results are in.
+  const asks = useMemo(() => (mode === 'go' && ready ? askEntries(text) : []), [mode, ready, text]);
+
   const indexes = mode === 'go' ? results.filter((r) => r.type === 'index') : [];
   const stockResults = results.filter((r) => r.type === 'stock');
   const fundResults = results.filter((r) => r.type === 'fund');
@@ -128,6 +134,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
           { heading: 'Stocks', entries: stockResults },
           { heading: 'Funds', entries: fundResults },
           { heading: 'Pages', entries: pages },
+          { heading: 'Ask', entries: asks },
         ];
   const shown = groups.filter((group) => group.entries.length > 0);
   const byValue = new Map(shown.flatMap((group) => group.entries).map((entry) => [entry.value, entry]));
@@ -138,7 +145,8 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
   useLayoutEffect(() => {
     setHighlight(orderKey === '' ? '' : orderKey.split('\n')[0]);
   }, [orderKey]);
-  const noMatch = text !== '' && settled && !searching && !failed && byValue.size === 0;
+  // The ask row is always there to be chosen, so it does not count as a match.
+  const noMatch = text !== '' && settled && !searching && !failed && byValue.size === asks.length;
 
   const close = () => onOpenChange(false);
 
@@ -146,6 +154,12 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
     if (mode === 'add') {
       // Pages and the Index are not offered here. Something already watched is left as it is.
       if (isWatchable(entry)) watchlist.add(entry.type, entry.id);
+      close();
+      return;
+    }
+    if (entry.type === 'ask') {
+      // The same path as the composer's Send: it makes the chat, moves to it and starts the answer, which goes on after this closes.
+      void send(undefined, entry.text, null);
       close();
       return;
     }

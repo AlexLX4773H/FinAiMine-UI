@@ -205,6 +205,46 @@ describe('createSampleChatSource', () => {
     }
   });
 
+  it('slow mode stays on after the page moves off ?sampleChat=slow (a new chat moves to /assistant/:id)', async () => {
+    window.history.replaceState(null, '', '/assistant?sampleChat=slow');
+    const source = createSampleChatSource();
+    const session = await source.createSession(null);
+    // The first question of a new chat changes the address before the stream starts, and the address no longer says slow.
+    window.history.pushState(null, '', `/assistant/${session.id}`);
+
+    const stepTimes: number[] = [];
+    let thinkingAt: number | null = null;
+    const running = (async () => {
+      for await (const ev of source.send(session.id, FOUR_PROMPTS[2], null, new AbortController().signal)) {
+        if (ev.event === 'status' && ev.data.phase === 'thinking') thinkingAt = Date.now();
+        if (ev.event === 'step' && ev.data.state === 'running') stepTimes.push(Date.now());
+      }
+    })();
+    await vi.runAllTimersAsync();
+    await running;
+
+    expect(stepTimes[0] - thinkingAt!).toBe(5000);
+  });
+
+  it('is quick for a page that never asked for slow', async () => {
+    window.history.replaceState(null, '', '/assistant');
+    const source = createSampleChatSource();
+    const session = await source.createSession(null);
+
+    let thinkingAt: number | null = null;
+    let firstStepAt: number | null = null;
+    const running = (async () => {
+      for await (const ev of source.send(session.id, FOUR_PROMPTS[2], null, new AbortController().signal)) {
+        if (ev.event === 'status' && ev.data.phase === 'thinking') thinkingAt = Date.now();
+        if (ev.event === 'step' && ev.data.state === 'running' && firstStepAt === null) firstStepAt = Date.now();
+      }
+    })();
+    await vi.runAllTimersAsync();
+    await running;
+
+    expect(firstStepAt! - thinkingAt!).toBe(400);
+  });
+
   it('manages sessions in memory and throws NotFoundError / BusyError', async () => {
     const source = createSampleChatSource();
     const created = await source.createSession({ kind: 'funds' });

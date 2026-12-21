@@ -11,6 +11,9 @@ import { DEFAULTS, type WatchItem } from '../../lib/prefs/schema';
 import type { PrefsStore } from '../../lib/prefs/store';
 import { PrefsContext } from '../../lib/prefs/usePref';
 import NotFound from '../../pages/NotFound';
+import type { ChatSource } from '../../data/chat/types';
+import { resetChatRuns } from '../assistant/ChatRunProvider';
+import { spySource } from '../assistant/assistantTestKit';
 import { renderApp, setWidth } from '../../test/harness';
 import { WatchlistPanel } from '../watchlist/WatchlistPanel';
 import { useRecordRecent } from './useRecordRecent';
@@ -71,9 +74,10 @@ interface MountOptions {
   watch?: WatchItem[];
   recent?: WatchItem[];
   ui?: ReactNode;
+  chatSource?: ChatSource;
 }
 
-async function mount({ width = 1500, path = '/', watch = [], recent = [], ui }: MountOptions = {}) {
+async function mount({ width = 1500, path = '/', watch = [], recent = [], ui, chatSource }: MountOptions = {}) {
   setWidth(width);
   controller = createPrefsController(storeWith(watch, recent));
   const view = await renderApp(
@@ -83,7 +87,7 @@ async function mount({ width = 1500, path = '/', watch = [], recent = [], ui }: 
       {ui}
       <Where />
     </>,
-    { controller, path },
+    { controller, path, chatSource },
   );
   return { ...view, user: userEvent.setup() };
 }
@@ -107,6 +111,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => {
+    resetChatRuns();
+  });
   controller?.dispose();
   controller = null;
 });
@@ -247,7 +254,7 @@ describe('searching and going', () => {
     expect(within(stockRow).getByText(/\+1\.84%/)).toBeInTheDocument();
   });
 
-  it('groups results as Index, Stocks, Funds and Pages in that order', async () => {
+  it('groups results as Index, Stocks, Funds, Pages and Ask in that order', async () => {
     source.search.mockResolvedValue({
       results: [
         { kind: 'fund', id: '900103', name: 'Nifty Fund', last: 10, ret_1d_pct: 0.5 },
@@ -260,7 +267,7 @@ describe('searching and going', () => {
     await user.keyboard('s');
     await option(/Nifty Fund/);
     const headings = Array.from(palette().querySelectorAll('[cmdk-group-heading]')).map((h) => h.textContent);
-    expect(headings).toEqual(['Index', 'Stocks', 'Funds', 'Pages']);
+    expect(headings).toEqual(['Index', 'Stocks', 'Funds', 'Pages', 'Ask']);
   });
 
   it('the Index result goes to Markets, where the Nifty 50 lives', async () => {
@@ -273,7 +280,7 @@ describe('searching and going', () => {
     expect(pathname()).toBe('/');
   });
 
-  it('lists the pages that match, never Assistant, and Watchlist only on a mobile width', async () => {
+  it('lists the pages that match, Assistant among them', async () => {
     const { user } = await mount();
     await openWithKeys(user);
     await user.keyboard('n');
@@ -281,17 +288,69 @@ describe('searching and going', () => {
     expect(pathname()).toBe('/news');
   });
 
-  it('offers every page for an empty query, Watchlist only on mobile', async () => {
+  it('offers every page for an empty query, Assistant included and Watchlist only on mobile', async () => {
     const desktop = await mount();
     await openWithKeys(desktop.user);
     const labels = () => screen.getAllByRole('option').map((o) => o.textContent);
-    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News']);
+    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Assistant']);
+    await desktop.user.click(await option('Assistant'));
+    expect(pathname()).toBe('/assistant');
     desktop.unmount();
     controller?.dispose();
 
     const mobile = await mount({ width: 390 });
     await openWithKeys(mobile.user);
-    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Watchlist']);
+    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Assistant', 'Watchlist']);
+  });
+
+  it('the palette offers to ask and the ask entry sends', async () => {
+    const chatSource = spySource();
+    const { user } = await mount({ chatSource });
+    await openWithKeys(user);
+    // Nothing to ask while nothing is typed.
+    expect(screen.queryByRole('option', { name: /^Ask the assistant/ })).toBeNull();
+
+    await user.keyboard('what does delivery mean');
+    const ask = await option('Ask the assistant: "what does delivery mean"');
+    // It is the last row, so Enter on a typed stock still opens the stock, not the assistant.
+    const rows = screen.getAllByRole('option');
+    expect(rows[rows.length - 1]).toBe(ask);
+
+    await user.click(ask);
+    noPalette();
+    // A new chat is made, the question goes into it as its first message, and the page follows.
+    await waitFor(() => expect(pathname()).toBe('/assistant/sample-chat-1'));
+    expect(chatSource.createSession).toHaveBeenCalledWith(null);
+    expect(chatSource.send).toHaveBeenCalledWith('sample-chat-1', 'what does delivery mean', null, expect.any(AbortSignal));
+  });
+
+  it('Enter on a typed stock opens the stock and asks nothing', async () => {
+    const chatSource = spySource();
+    const { user } = await mount({ chatSource });
+    await openWithKeys(user);
+    await user.keyboard('rel');
+    await option(/RELIANCE/);
+    await option(/^Ask the assistant: "rel"$/);
+    await user.keyboard('{Enter}');
+    expect(pathname()).toBe('/stocks/RELIANCE');
+    expect(chatSource.send).not.toHaveBeenCalled();
+    expect(chatSource.createSession).not.toHaveBeenCalled();
+  });
+
+  it('keeps the no-match note when only the ask entry is left', async () => {
+    const { user } = await mount();
+    await openWithKeys(user);
+    await user.keyboard('zzzz');
+    await option('Ask the assistant: "zzzz"');
+    expect(await screen.findByText(/No stock or fund matches 'zzzz'/)).toBeInTheDocument();
+  });
+
+  it('offers no ask in the add-to-watchlist mode', async () => {
+    const { user } = await mount({ ui: <WatchlistPanel /> });
+    await user.click(screen.getByRole('button', { name: 'Add to watchlist' }));
+    await user.keyboard('tcs');
+    await option(/Tata Consultancy Services/);
+    expect(screen.queryByRole('option', { name: /^Ask the assistant/ })).toBeNull();
   });
 
   it('shows a quiet loading line while it searches', async () => {
@@ -345,10 +404,11 @@ describe('what Enter means while results are on the way', () => {
     const top = (await sampleSource.search('fu')).results[0];
     expect(top.kind).toBe('fund');
     await option(new RegExp(top.name));
-    // The Page matching "fu" comes after the results, and the highlight is on the first row.
+    // The Page matching "fu" comes after the results, then the ask row; the highlight is on the first row.
     const rows = screen.getAllByRole('option');
     expect(rows[0]).toHaveAttribute('aria-selected', 'true');
-    expect(rows[rows.length - 1]).toHaveTextContent('Funds');
+    expect(rows[rows.length - 2]).toHaveTextContent('Funds');
+    expect(rows[rows.length - 1]).toHaveTextContent('Ask the assistant: "fu"');
     await user.keyboard('{Enter}');
     expect(pathname()).toBe(`/funds/${top.id}`);
   });

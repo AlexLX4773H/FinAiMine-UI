@@ -1,0 +1,205 @@
+import { expect, test, type Page } from '@playwright/test';
+import { ASK, READY, ask, askAndWait, composer, turns, watchErrors } from './support';
+
+// All of this runs against the sample chat (the build is `--mode sample`): the answers are scripted, nothing is a model. With
+// `?sampleChat=slow` the sample thinks for five seconds and writes a word every quarter second, so a run lasts long enough to
+// be watched. Sample chats live in the page's memory, so a reload starts with none.
+
+const SLOW = '/assistant?sampleChat=slow';
+const MAIN_NAV = (page: Page) => page.getByRole('navigation', { name: 'Main' });
+const isMobile = (name: string) => name === 'mobile';
+
+/** Goes to a stock without leaving the app (a reload would end a running answer): the search, as a person would. */
+async function openStockFromSearch(page: Page, symbol: string) {
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill(symbol);
+  await page.getByRole('option', { name: new RegExp(`^${symbol}`) }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/stocks/${symbol}$`));
+}
+
+test('ask a starting prompt and see steps, a streamed answer, sources and the advice line', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/assistant');
+  await expect(READY['/assistant'](page)).toBeVisible();
+
+  await page.getByRole('button', { name: ASK.table }).click();
+  // From the moment it is sent there is a row saying what is going on.
+  await expect(page.getByText(ASK.table).first()).toBeVisible();
+  await expect(page.locator('[data-step-id]').first()).toBeVisible();
+
+  const turn = turns(page).last();
+  await expect(turn).toHaveAttribute('data-run-phase', 'done', { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/assistant\/sample-chat-1$/);
+  await expect(turn.getByRole('table')).toBeVisible();
+  await expect(turn.getByText(/Over the sample year to/)).toBeVisible();
+  await expect(turn.getByText('Sources')).toBeVisible();
+  await expect(turn.getByText(/^gold_stock_features · /).first()).toBeVisible();
+  await expect(turn.getByText('Not financial advice.')).toBeVisible();
+
+  // The steps fold to one line, and open to the rows the assistant went through.
+  await turn.getByRole('button', { name: /^Used 2 tools/ }).click();
+  await expect(turn.getByText('Reading RELIANCE', { exact: true })).toBeVisible();
+  await expect(turn.getByText('Reading RELIANCE and Nifty 50 prices, 1 year')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('something visible changes every second of a slow run', async ({ page }) => {
+  await page.goto(SLOW);
+  await expect(READY['/assistant'](page)).toBeVisible();
+  await ask(page, ASK.generic);
+  const turn = turns(page).last();
+  await expect(turn).toBeVisible();
+
+  // The turn's own text, not a picture: the running time on the row it is on, and the words once they come.
+  const samples: Array<{ at: number; text: string }> = [];
+  const began = Date.now();
+  while (Date.now() - began < 8000) {
+    samples.push({ at: Date.now(), text: await turn.innerText() });
+    await page.waitForTimeout(500);
+  }
+  // It is still going: the run is as slow as it was meant to be, and the samples did not simply catch the end.
+  await expect(turn).not.toHaveAttribute('data-run-phase', 'done');
+
+  expect(samples.length).toBeGreaterThanOrEqual(15);
+  for (const [index, sample] of samples.entries()) {
+    const later = samples.slice(index + 1).find((other) => other.at - sample.at >= 1000);
+    if (!later) continue;
+    expect(later.text, `nothing changed between ${sample.at - began} ms and ${later.at - began} ms`).not.toBe(sample.text);
+  }
+});
+
+test('stop mid-answer', async ({ page }) => {
+  await page.goto(SLOW);
+  await ask(page, ASK.generic);
+  const turn = turns(page).last();
+  // Wait until the answer is being written, then stop it.
+  await expect(turn.getByText(/^In the sample data/)).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Stop' }).click();
+
+  await expect(turn).toHaveAttribute('data-run-phase', 'stopped');
+  await expect(turn.getByText('Stopped', { exact: true })).toBeVisible();
+  // What had been written stays.
+  await expect(turn.getByText(/^In the sample data/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+  await expect(composer(page)).toBeEnabled();
+  await composer(page).fill('And the funds?');
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
+});
+
+test('leaving a running chat keeps it running', async ({ page }, testInfo) => {
+  // A slow answer is about fifteen seconds, and the test waits it out away from the chat.
+  test.setTimeout(90_000);
+  await page.goto(SLOW);
+  await ask(page, ASK.generic);
+  await expect(turns(page).last()).toBeVisible();
+
+  await openStockFromSearch(page, 'RELIANCE');
+  await expect(READY['/stocks/RELIANCE'](page)).toBeVisible();
+
+  // The sidebar says the assistant is still at it. (A phone has no sidebar: the toast below is all it has.)
+  if (!isMobile(testInfo.project.name)) await expect(MAIN_NAV(page).getByText('WORKING')).toBeVisible();
+
+  const ready = page.getByText('Answer ready');
+  await expect(ready).toBeVisible({ timeout: 60_000 });
+  if (!isMobile(testInfo.project.name)) await expect(MAIN_NAV(page).getByText('WORKING')).toHaveCount(0);
+
+  // The toast leads back to a finished answer.
+  await page.getByRole('button', { name: 'Open' }).click();
+  await expect(page).toHaveURL(/\/assistant\/sample-chat-1$/);
+  const turn = turns(page).last();
+  await expect(turn).toHaveAttribute('data-run-phase', 'done');
+  await expect(turn.getByText(/^In the sample data/)).toBeVisible();
+  await expect(turn.getByText('Not financial advice.')).toBeVisible();
+});
+
+test('reloading mid-answer stops it', async ({ page }, testInfo) => {
+  // Sample chats live in the page's memory, so after a reload there is no chat to show `Stopped` on: that stored turn is the
+  // server's (it keeps the partial answer when the connection drops) and is checked on the real stack in the final review.
+  // What a browser can honestly show here is that the reload ends the run: nothing is left running, working or streaming.
+  await page.goto(SLOW);
+  await ask(page, ASK.generic);
+  await expect(turns(page).last().getByText(/^In the sample data/)).toBeVisible({ timeout: 20_000 });
+
+  await page.reload();
+  await expect(page.getByText("There's no chat at this address.")).toBeVisible();
+  await expect(turns(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+  if (!isMobile(testInfo.project.name)) await expect(MAIN_NAV(page).getByText('WORKING')).toHaveCount(0);
+  // Nothing comes back by itself a moment later.
+  await page.waitForTimeout(1500);
+  await expect(turns(page)).toHaveCount(0);
+
+  // And the assistant is as usable as before.
+  await page.getByRole('link', { name: 'Start a new chat' }).click();
+  await expect(READY['/assistant'](page)).toBeVisible();
+  await askAndWait(page, ASK.short);
+});
+
+test('rename and delete a chat from the dock', async ({ page }, testInfo) => {
+  test.skip(isMobile(testInfo.project.name), 'A phone has no dock: the chat list is a desktop panel.');
+  await page.goto('/assistant');
+  await expect(READY['/assistant'](page)).toBeVisible();
+  await askAndWait(page, ASK.short);
+
+  const chats = page.getByRole('tabpanel', { name: 'Chats' });
+  await expect(chats.getByRole('link', { name: ASK.short })).toBeVisible();
+
+  await chats.getByRole('button', { name: `Actions for ${ASK.short}` }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const field = chats.getByRole('textbox', { name: 'Chat title' });
+  await field.fill('Delivery notes');
+  await field.press('Enter');
+  await expect(chats.getByRole('link', { name: 'Delivery notes' })).toBeVisible();
+  // The tab's title follows the rename.
+  await expect(page).toHaveTitle('Delivery notes \u00B7 Assistant \u00B7 FinAiMine');
+
+  await chats.getByRole('button', { name: 'Actions for Delivery notes' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page.getByText('Delete this chat?')).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(chats.getByText('No chats yet.')).toBeVisible();
+  await expect(page).toHaveTitle('Assistant \u00B7 FinAiMine');
+});
+
+test('ask about a stock from its page', async ({ page }) => {
+  await page.goto('/stocks/RELIANCE');
+  await expect(READY['/stocks/RELIANCE'](page)).toBeVisible();
+  await page.getByRole('link', { name: 'Ask about RELIANCE' }).click();
+
+  await expect(page).toHaveURL(/\/assistant\?about=RELIANCE$/);
+  await expect(READY['/assistant'](page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'About: RELIANCE' })).toHaveAttribute('aria-pressed', 'true');
+
+  await askAndWait(page, ASK.generic);
+  // The question went with the stock it was about, and the answer is about it.
+  await expect(page.getByRole('article', { name: 'You asked' }).getByText('About: RELIANCE')).toBeVisible();
+  await expect(turns(page).last().getByText(/Reliance Industries \(RELIANCE\) closed at/)).toBeVisible();
+});
+
+test('the palette sends what was typed as the first message of a new chat', async ({ page }) => {
+  await page.goto('/stocks');
+  await expect(READY['/stocks'](page)).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill(ASK.short);
+  await page.getByRole('option', { name: `Ask the assistant: "${ASK.short}"` }).click();
+
+  await expect(page).toHaveURL(/\/assistant\/sample-chat-1$/);
+  await expect(page.getByRole('article', { name: 'You asked' }).getByText(ASK.short)).toBeVisible();
+  await expect(turns(page).last()).toHaveAttribute('data-run-phase', 'done', { timeout: 20_000 });
+  await expect(turns(page).last().getByText(/Delivery %/)).toBeVisible();
+});
+
+test('the conversation never scrolls the page sideways on a phone', async ({ page }) => {
+  await page.goto('/assistant');
+  await expect(READY['/assistant'](page)).toBeVisible();
+  await askAndWait(page, ASK.table);
+  await expect(turns(page).last().getByRole('table')).toBeVisible();
+
+  const widths = await page.evaluate(() => ({
+    page: [document.documentElement.scrollWidth, document.documentElement.clientWidth],
+    main: [document.querySelector('main')!.scrollWidth, document.querySelector('main')!.clientWidth],
+  }));
+  expect(widths.page[0]).toBe(widths.page[1]);
+  expect(widths.main[0]).toBe(widths.main[1]);
+});
