@@ -1,0 +1,19 @@
+import type {
+  ChatContext,
+  ChatEvent,
+  ChatSession,
+  ChatSessionDetail,
+  ChatSessionsResponse,
+  ChatStatus,
+} from '../contract';
+
+export interface ChatSource {
+  status(): Promise<ChatStatus>;
+  listSessions(cursor?: string): Promise<ChatSessionsResponse>;
+  createSession(context: ChatContext | null): Promise<ChatSession>;
+  getSession(id: string): Promise<ChatSessionDetail>;
+  renameSession(id: string, title: string): Promise<ChatSession>;
+  deleteSession(id: string): Promise<void>;
+  /** Streams one turn. Rejects before the first event on 401 (AuthError), 404 (NotFoundError), 409/429 (BusyError), 422/other (UnavailableError). */
+  send(id: string, text: string, context: ChatContext | null, signal: AbortSignal): AsyncIterable<ChatEvent>;
+}
