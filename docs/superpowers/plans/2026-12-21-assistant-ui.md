@@ -10,7 +10,7 @@
 **Architecture:**
 - **Data:** a `ChatSource` beside the existing `DataSource`, with an HTTP implementation (fetch + a small server-sent-events parser over a `POST` body stream) and a deterministic sample implementation for sample mode and tests. Session lists and details go through TanStack Query; a streamed turn is a pure reducer over events, driven by a hook that owns the `AbortController`.
 - **Page:** `src/features/assistant/` holds the parts (conversation, turn, steps, markdown, sources, composer, chips, chats panel); `src/pages/Assistant.tsx` composes them.
-- **Container:** a multi-stage Dockerfile (Node build, then `nginx:alpine` serving `dist/`).
+- **Container:** a multi-stage Dockerfile (Node build, then `nginxinc/nginx-unprivileged:1.27-alpine` serving `dist/` as non-root on 8080).
 
 **Tech Stack:** React 18, TypeScript, Vite 7, React Router 7, TanStack Query 5, Radix primitives already in the repo, lucide-react; new: `react-markdown` and `remark-gfm`. Vitest + Testing Library, Playwright + axe.
 
@@ -43,7 +43,7 @@
 
 **Files:**
 - Modify: `src/data/contract.ts` (the chat types of design §7, verbatim names)
-- Create: `src/data/chat/types.ts`, `src/data/chat/sse.ts`, `src/data/chat/http.ts`, `src/data/chat/sample.ts`, `src/data/chat/source.ts`, and tests `src/data/chat/sse.test.ts`, `src/data/chat/http.test.ts`, `src/data/chat/sample.test.ts`
+- Create: `src/data/chat/types.ts`, `src/data/chat/sse.ts`, `src/data/chat/http.ts`, `src/data/chat/sample.ts`, `src/data/chat/source.ts`, `src/data/chat/ChatSourceContext.tsx`, and tests `src/data/chat/sse.test.ts`, `src/data/chat/http.test.ts`, `src/data/chat/sample.test.ts`
 - Modify: `src/data/errors.ts` (add `BusyError` for 409/429, carrying the server's `detail`)
 
 **Interfaces:**
@@ -107,7 +107,7 @@ export function useChatSource(): ChatSource;   // every chat hook reads the sour
 
 **Files:**
 - Create: `src/features/assistant/queries.ts`, `src/features/assistant/runReducer.ts`, `src/features/assistant/ChatRunProvider.tsx`, `src/features/assistant/useChatRun.ts`, tests `runReducer.test.ts`, `useChatRun.test.tsx`
-- Modify: `src/app/providers.tsx` (mount `ChatSourceProvider` and `ChatRunProvider` inside the query and router providers, above the routes)
+- Modify: `src/app/providers.tsx` (mount `ChatSourceProvider` and `ChatRunProvider` inside the query and router providers, above the routes), `src/app/routes.tsx` (add `assistant/:sessionId` with the same `Assistant` element, because `send` navigates there from this task on)
 
 **Interfaces:**
 - Consumes: `useChatSource`, `ChatEvent` (Task 1), `reportSessionExpired` (`src/data/session.ts`), the app's sonner toaster (`src/app/layout/AppToaster.tsx`).
@@ -199,7 +199,7 @@ export function useChatRun(sessionId: string | undefined): {
 
 **Interfaces:**
 - Consumes: `useChatSessions`, `useRenameSession`, `useDeleteSession` (Task 2).
-- Behaviour: rows grouped `Today` / `Yesterday` / `Earlier` (IST), newest first, the open chat selected (gold outline, as other selections); each row links to `/assistant/:id`; a row menu (the existing `menu.module.css` pattern) with *Rename* (inline field, Enter saves, Escape cancels, 1–80 chars) and *Delete* (a confirm step in the menu: *Delete this chat?* / *Delete* / *Cancel*); deleting the open chat navigates to `/assistant`; *Load more* when `next_cursor`; an empty list says `No chats yet.`
+- Behaviour: rows grouped `Today` / `Yesterday` / `Earlier` (IST), newest first, the open chat selected (gold outline, as other selections); each row links to `/assistant/:id`; a row menu (the existing `src/components/menu.module.css` pattern) with *Rename* (inline field, Enter saves, Escape cancels, 1–80 chars) and *Delete* (a confirm step in the menu: *Delete this chat?* / *Delete* / *Cancel*); deleting the open chat navigates to `/assistant`; *Load more* when `next_cursor`; an empty list says `No chats yet.`
 
 - [ ] **Step 1: Write the failing tests:** `lists chats grouped by day`, `opens a chat`, `renames inline and saves on Enter`, `escape cancels a rename`, `delete asks first and leaves the open chat`, `loads more`, `keyboard reaches every row action`.
 - [ ] **Step 2–4:** fail, implement, pass (lint, types, all tests).
@@ -208,7 +208,7 @@ export function useChatRun(sessionId: string | undefined): {
 ### Task 5: Entry points, navigation and end-to-end checks
 
 **Files:**
-- Modify: `src/app/routes.tsx` (`assistant/:sessionId`), `src/app/layout/navItems.ts` (`ASSISTANT` becomes a `NavItem` with `to: '/assistant'`), `src/app/layout/Sidebar.tsx` (enabled, no `SOON`; a `WORKING` chip in the old chip's style while `useActiveRuns()` has a run and the user is not on its chat; in the collapsed rail the item's tooltip says `Assistant · working` instead), `src/app/layout/pageTitle.ts` (`/assistant/:id` → the chat title, falling back to `Assistant`), `src/features/search/paletteEntries.ts` (+ `Assistant` page; when the query is non-empty, an `Ask the assistant: "…"` entry that opens `/assistant` and sends it), `src/features/stock/DetailsTab.tsx` (`Ask about SYMBOL` link → `/assistant?about=SYMBOL`), their tests (`AppShell.test.tsx`, `pageTitle.test.ts`, `palette.test.tsx`, `Stock.test.tsx`)
+- Modify: `src/app/layout/navItems.ts` (`ASSISTANT` becomes a `NavItem` with `to: '/assistant'`), `src/app/layout/Sidebar.tsx` (enabled, no `SOON`; a `WORKING` chip in the old chip's style while `useActiveRuns()` has a run and the user is not on its chat; in the collapsed rail the item's tooltip says `Assistant · working` instead), `src/app/layout/pageTitle.ts` (`/assistant/:id` → the chat title, falling back to `Assistant`), `src/features/search/paletteEntries.ts` (+ `Assistant` page; when the query is non-empty, an `Ask the assistant: "…"` entry that opens `/assistant` and sends it), `src/features/stock/DetailsTab.tsx` (`Ask about SYMBOL` link → `/assistant?about=SYMBOL`), their tests (`AppShell.test.tsx`, `pageTitle.test.ts`, `palette.test.tsx`, `Stock.test.tsx`)
 - Create: `e2e/assistant.spec.ts`; modify `e2e/a11y.spec.ts`, `e2e/pages.spec.ts` (the Assistant now has an input) and `e2e/support.ts` (the `/assistant` ready check waits for the composer, not only the `h1`)
 
 - [ ] **Step 1: Write the failing tests:** unit tests for each modified file (`the sidebar links to the assistant`, `the sidebar shows WORKING while a run is away`, `the palette offers to ask and the ask entry sends`, `the stock dock links to ask about it`, `page title follows the chat title`); `e2e/assistant.spec.ts` in sample mode on desktop and mobile: `ask a starting prompt and see steps, a streamed answer, sources and the advice line`, `something visible changes every second of a slow run` (`?sampleChat=slow`: sample the page text every 500 ms for 8 s; no two samples a full second apart are identical), `stop mid-answer`, `leaving a running chat keeps it running` (go to `/stocks/RELIANCE`, see `WORKING` and then the *Answer ready* toast, return to a finished answer), `reloading mid-answer stops it`, `rename and delete a chat from the dock`, `ask about a stock from its page`, `the conversation never scrolls the page sideways on a phone` (`document.documentElement.scrollWidth === clientWidth` after a table answer); axe on `/assistant` empty and after an answer; forced-colours shows the step marks.
