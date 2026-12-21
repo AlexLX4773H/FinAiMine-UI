@@ -355,6 +355,32 @@ describe('AppShell', () => {
     expect(prefs(c).dock.mobile).toBe('auto');
   });
 
+  it('the phone bottom bar has an Assistant cell after Watchlist, current on a chat too', async () => {
+    await mountShell(390, '/assistant/sample-chat-1');
+    const cells = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
+    expect(cells.map((cell) => cell.textContent)).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Watchlist', 'Assistant']);
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByTestId('assistant-working-mark')).toBeNull();
+  });
+
+  it('the phone Assistant cell says working while a run is away, and not on the chat that is running', async () => {
+    const user = userEvent.setup();
+    const chatSource = spySource({ send: endless });
+    await chatSource.createSession(null);
+    await mountShell(390, '/away', undefined, chatSource);
+    expect(screen.getByRole('link', { name: 'Assistant' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Start a run' }));
+    const cell = await screen.findByRole('link', { name: 'Assistant \u00b7 working' });
+    // A static mark that can be seen, built from text like the steps' own.
+    expect(within(cell).getByTestId('assistant-working-mark')).toHaveTextContent('\u25CF');
+
+    await user.click(screen.getByRole('button', { name: 'Open the chat' }));
+    expect(await screen.findByRole('link', { name: 'Assistant' })).toBeInTheDocument();
+    expect(screen.queryByTestId('assistant-working-mark')).toBeNull();
+  });
+
   it('on mobile Ctrl B and Ctrl . are not default-prevented', async () => {
     await mountShell(390);
     for (const key of ['b', '.']) {

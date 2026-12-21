@@ -3,11 +3,10 @@ import { ChevronsLeft, ChevronsRight, Info, MessagesSquare, Newspaper, Star, typ
 import { useEffect, useRef, useState } from 'react';
 import { CHATS_TAB } from '../../features/assistant/copy';
 import { WatchlistPanel } from '../../features/watchlist/WatchlistPanel';
-import { useShortcut } from '../../lib/keys';
-import { useFocusTrap } from '../../lib/useFocusTrap';
 import type { DockState } from './bands';
 import { useDockSlotValue, type DockTab } from './DockContext';
 import styles from './Dock.module.css';
+import { Drawer } from './Drawer';
 import { Tip } from './Tip';
 
 interface DockProps {
@@ -45,10 +44,6 @@ export function Dock({ state, onSetOpen }: DockProps) {
 
   const overlay = state === 'overlay';
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const drawerRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(drawerRef, overlay);
-  // Esc closes the drawer from anywhere, not only from inside it (focus can be anywhere once the user clicked or tabbed).
-  useShortcut('escape', () => onSetOpen(false), { allowInFields: true, enabled: overlay });
   // Closing the drawer always hands focus back to the strip's toggle, however it was opened (a tab icon, Ctrl .).
   useEffect(() => {
     if (!overlay) return;
@@ -147,19 +142,9 @@ export function Dock({ state, onSetOpen }: DockProps) {
         )}
       </div>
       {overlay && (
-        <>
-          <div data-testid="dock-scrim" className={styles.scrim} onClick={() => onSetOpen(false)} aria-hidden />
-          <div
-            ref={drawerRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Dock"
-            tabIndex={-1}
-            className={styles.drawer}
-          >
-            {panel}
-          </div>
-        </>
+        <Drawer label="Dock" onClose={() => onSetOpen(false)}>
+          {panel}
+        </Drawer>
       )}
     </>
   );

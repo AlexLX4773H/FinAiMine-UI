@@ -203,3 +203,97 @@ test('the conversation never scrolls the page sideways on a phone', async ({ pag
   expect(widths.page[0]).toBe(widths.page[1]);
   expect(widths.main[0]).toBe(widths.main[1]);
 });
+
+// A phone has no sidebar and no dock: the bottom bar is the way in, and the Chats list is a drawer on the page.
+const BAR = (page: Page) => page.getByRole('navigation', { name: 'Main' });
+
+/** Whether every cell of the bottom bar holds its icon and label whole: nothing is cut off, wrapped or pushed past the edge. */
+const barFits = (page: Page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector('nav[aria-label="Main"]') as HTMLElement;
+    const viewport = document.documentElement.clientWidth;
+    const cells = [...bar.querySelectorAll('li')].map((cell) => {
+      const box = cell.getBoundingClientRect();
+      const label = cell.querySelector('a > span:last-child') as HTMLElement;
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      const ink = text.getBoundingClientRect();
+      return {
+        name: label.textContent,
+        cell: [Math.round(box.left), Math.round(box.right)],
+        // The words must sit inside the cell they belong to, on one line.
+        fits: ink.left >= box.left - 0.5 && ink.right <= box.right + 0.5,
+        oneLine: text.getClientRects().length === 1,
+        overflowing: label.scrollWidth > label.clientWidth,
+      };
+    });
+    return { cells, count: cells.length, pageScrolls: document.documentElement.scrollWidth > viewport, barScrolls: bar.scrollWidth > bar.clientWidth };
+  });
+
+for (const width of [390, 320]) {
+  test(`the phone bottom bar has six whole cells at ${width}px, Assistant last`, async ({ page }, testInfo) => {
+    test.skip(!isMobile(testInfo.project.name), 'The bottom bar is a phone control.');
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/watchlist');
+    await expect(READY['/watchlist'](page)).toBeVisible();
+
+    const cells = BAR(page).getByRole('link');
+    await expect(cells).toHaveText(['Markets', 'Stocks', 'Funds', 'News', 'Watchlist', 'Assistant']);
+    const fit = await barFits(page);
+    expect(fit.count).toBe(6);
+    for (const cell of fit.cells) expect(cell, `${cell.name} at ${width}px`).toMatchObject({ fits: true, oneLine: true, overflowing: false });
+    expect(fit.pageScrolls).toBe(false);
+    expect(fit.barScrolls).toBe(false);
+    await BAR(page).screenshot({ path: `test-results/phone-bottom-bar-${width}.png` });
+  });
+}
+
+test('the phone bottom bar says working at 320px without crowding the cell', async ({ page }, testInfo) => {
+  test.skip(!isMobile(testInfo.project.name), 'The bottom bar is a phone control.');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(SLOW);
+  await ask(page, ASK.generic);
+  await expect(turns(page).last()).toBeVisible();
+  await openStockFromSearch(page, 'RELIANCE');
+
+  const cell = BAR(page).getByRole('link', { name: 'Assistant \u00b7 working' });
+  await expect(cell).toBeVisible();
+  await expect(cell.getByTestId('assistant-working-mark')).toBeVisible();
+  const fit = await barFits(page);
+  for (const entry of fit.cells) expect(entry, `${entry.name} while working`).toMatchObject({ fits: true, oneLine: true, overflowing: false });
+  await BAR(page).screenshot({ path: 'test-results/phone-bottom-bar-working-320.png' });
+});
+
+test('reach the assistant from the bottom bar, then open a chat from the Chats drawer', async ({ page }, testInfo) => {
+  test.skip(!isMobile(testInfo.project.name), 'A phone has the bottom bar and the Chats drawer; a desktop has the sidebar and the dock.');
+  await page.goto('/');
+  await expect(READY['/'](page)).toBeVisible();
+  await BAR(page).getByRole('link', { name: 'Assistant' }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(READY['/assistant'](page)).toBeVisible();
+  await expect(BAR(page).getByRole('link', { name: 'Assistant' })).toHaveAttribute('aria-current', 'page');
+
+  await askAndWait(page, ASK.short);
+  await expect(page).toHaveURL(/\/assistant\/sample-chat-1$/);
+  await expect(BAR(page).getByRole('link', { name: 'Assistant' })).toHaveAttribute('aria-current', 'page');
+
+  // A new, empty chat; the one just asked is then only in the list.
+  await BAR(page).getByRole('link', { name: 'Assistant' }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(turns(page)).toHaveCount(0);
+
+  const chats = page.getByRole('button', { name: 'Chats' });
+  await chats.click();
+  const drawer = page.getByRole('dialog', { name: 'Chats' });
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(chats).toBeFocused();
+
+  await chats.click();
+  await drawer.getByRole('link', { name: ASK.short }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(/\/assistant\/sample-chat-1$/);
+  await expect(turns(page).last()).toHaveAttribute('data-run-phase', 'done');
+  await expect(turns(page).last().getByText('Not financial advice.')).toBeVisible();
+});

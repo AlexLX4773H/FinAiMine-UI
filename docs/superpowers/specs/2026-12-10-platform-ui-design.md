@@ -273,7 +273,7 @@ They are assigned in that order and cycle. Gold, silver, `--up` and `--down` are
 | ≥ 1440 | expanded | open |
 | 1200–1439 | rail | open |
 | 960–1199 | rail | collapsed; opening it **overlays** content as a drawer (with focus trap and `Esc` to close) |
-| < 960 | hidden; a **bottom tab bar** replaces it: Markets, Stocks, Funds, News, Watchlist | the Watchlist tab is a full page; *Details* becomes sections below the chart |
+| < 960 | hidden; a **bottom tab bar** replaces it: Markets, Stocks, Funds, News, Watchlist, Assistant (marked, and named *Assistant · working*, while an answer is written in a chat that is not on screen) | the Watchlist tab is a full page; *Details* becomes sections below the chart |
 
 A manual toggle overrides the default for that width band and persists per user. "Auto" returns when the user resets layout in the user menu.
 

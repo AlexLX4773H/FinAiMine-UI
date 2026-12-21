@@ -43,6 +43,19 @@ test('/assistant after an answer has no serious or critical accessibility violat
   await expectNoBlockingViolations(page, '/assistant (answered)');
 });
 
+test('the phone Chats drawer, open, has no serious or critical accessibility violations', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'The Chats drawer is how a phone reaches its chats; a desktop has the dock.');
+  await page.goto('/assistant');
+  await expect(READY['/assistant'](page)).toBeVisible();
+  await askAndWait(page, ASK.short);
+  // Within the app, not a reload: the sample chats live in the page's memory.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Assistant' }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await expect(page.getByRole('dialog', { name: 'Chats' }).getByRole('link', { name: ASK.short })).toBeVisible();
+  await expectNoBlockingViolations(page, '/assistant (Chats drawer)');
+});
+
 test('the first Tab stop is a skip link that lands focus on the page, and the title names the page', async ({ page }) => {
   await page.goto('/news');
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();

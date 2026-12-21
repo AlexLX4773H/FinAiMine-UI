@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useBand } from '../app/layout/bands';
 import { useDockSlot } from '../app/layout/DockContext';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
@@ -12,6 +13,7 @@ import { ContextChips } from '../features/assistant/ContextChips';
 import { Conversation, type AskedQuestion } from '../features/assistant/Conversation';
 import { CHAT_NOT_FOUND, NEW_CHAT, PAGE_TITLE } from '../features/assistant/copy';
 import { ModelNotice, type ModelState } from '../features/assistant/ModelNotice';
+import { PhoneChats } from '../features/assistant/PhoneChats';
 import { useChatSession, useChatStatus } from '../features/assistant/queries';
 import { isActive } from '../features/assistant/runPhase';
 import { StartingPrompts } from '../features/assistant/StartingPrompts';
@@ -40,6 +42,8 @@ interface Asked extends AskedQuestion {
 export default function Assistant() {
   const { sessionId } = useParams();
   useDockSlot(DOCK_CHATS);
+  // A phone has no dock: its chats are a drawer the page opens.
+  const phone = useBand() === 'mobile';
   const [params] = useSearchParams();
   const aboutSymbol = parseSymbol(params.get('about'));
   const sessionQuery = useChatSession(sessionId);
@@ -158,7 +162,10 @@ export default function Assistant() {
   return (
     <div className={styles.page}>
       <div className={`${styles.column} ${styles.body}`}>
-        <h1 className={styles.title}>{PAGE_TITLE}</h1>
+        <div className={styles.head}>
+          <h1 className={styles.title}>{PAGE_TITLE}</h1>
+          {phone && <PhoneChats />}
+        </div>
         {body}
       </div>
       {!notFound && (

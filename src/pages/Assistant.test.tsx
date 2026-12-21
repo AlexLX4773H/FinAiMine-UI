@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotFoundError } from '../data/errors';
 import { resetChatRuns } from '../features/assistant/ChatRunProvider';
@@ -11,6 +12,7 @@ import {
   useSampleClock,
 } from '../features/assistant/assistantTestKit';
 import { ADVICE, CHAT_NOT_FOUND, COMPOSER_LABEL, STARTING_PROMPTS } from '../features/assistant/copy';
+import { setWidth } from '../test/harness';
 
 const QUESTION = STARTING_PROMPTS[0].prompt;
 
@@ -149,5 +151,62 @@ describe('Assistant', () => {
     expect(screen.getByText('And the funds?')).toBeInTheDocument();
     expect(container.querySelectorAll('[data-run-phase="done"]')).toHaveLength(2);
     expect(screen.getAllByText(ADVICE)).toHaveLength(2);
+  });
+});
+
+describe('Assistant on a phone', () => {
+  async function mountPhone(path = '/assistant') {
+    setWidth(390);
+    const chatSource = spySource();
+    const first = await chatSource.createSession(null);
+    await chatSource.renameSession(first.id, 'Delivery spikes explained');
+    const second = await chatSource.createSession(null);
+    await chatSource.renameSession(second.id, 'Comparing my funds');
+    return { ...(await mountPage(path, chatSource)), chatSource, first, second };
+  }
+
+  it('has a Chats button, which opens the chats in a drawer; Escape closes it and focus returns', async () => {
+    const user = userEvent.setup();
+    await mountPhone();
+    const button = screen.getByRole('button', { name: 'Chats' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await user.click(button);
+    const drawer = screen.getByRole('dialog', { name: 'Chats' });
+    expect(drawer).toHaveAttribute('aria-modal', 'true');
+    expect(await within(drawer).findByRole('link', { name: 'Delivery spikes explained' })).toBeInTheDocument();
+    expect(drawer.contains(document.activeElement)).toBe(true);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it('closes with its own Close button and with a tap on the scrim', async () => {
+    const user = userEvent.setup();
+    await mountPhone();
+    await user.click(screen.getByRole('button', { name: 'Chats' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Chats' })).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Chats' }));
+    await user.click(screen.getByTestId('dock-scrim'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('picking a chat opens it and closes the drawer', async () => {
+    const user = userEvent.setup();
+    const { first } = await mountPhone();
+    await user.click(screen.getByRole('button', { name: 'Chats' }));
+    await user.click(await screen.findByRole('link', { name: 'Delivery spikes explained' }));
+
+    expect(screen.getByTestId('path')).toHaveTextContent(`/assistant/${first.id}`);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('is not there on a wide window, where the dock has the Chats tab', async () => {
+    setWidth(1500);
+    await mountPage();
+    expect(screen.queryByRole('button', { name: 'Chats' })).toBeNull();
   });
 });

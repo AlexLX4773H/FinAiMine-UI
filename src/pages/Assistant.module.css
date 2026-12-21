@@ -18,8 +18,16 @@
   padding-bottom: var(--space-6);
 }
 
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+
 .title {
-  margin: 0 0 var(--space-6);
+  margin: 0;
   font-size: var(--t-lg);
   line-height: var(--t-lg-lh);
   font-weight: 600;

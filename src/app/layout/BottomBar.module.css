@@ -6,7 +6,7 @@
 
 .list {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -30,6 +30,22 @@
   text-decoration: none;
   border-top: 2px solid transparent;
   transition: color var(--dur) var(--ease);
+}
+
+/* The icon's own box, so a mark can sit at its corner. */
+.icon {
+  position: relative;
+  display: inline-flex;
+}
+
+/* Where the assistant is working: a mark at the icon's corner, in platinum (gold is the selection's). */
+.working {
+  position: absolute;
+  top: -4px;
+  right: -7px;
+  color: var(--platinum);
+  font-size: var(--t-xs);
+  line-height: 1;
 }
 
 .item:hover {

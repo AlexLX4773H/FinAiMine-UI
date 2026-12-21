@@ -92,6 +92,7 @@ export function contextText(context: ChatContext): string {
 
 /** The Chats tab in the dock. */
 export const CHATS_TAB = 'Chats';
+export const CHATS_CLOSE = 'Close';
 export const CHATS_EMPTY = 'No chats yet.';
 export const CHATS_LOAD_MORE = 'Load more';
 export const DAY_TODAY = 'Today';
