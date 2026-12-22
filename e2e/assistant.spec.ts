@@ -77,6 +77,7 @@ test('stop mid-answer', async ({ page }) => {
   await page.getByRole('button', { name: 'Stop' }).click();
 
   await expect(turn).toHaveAttribute('data-run-phase', 'stopped');
+  await expect(turn.getByRole('button', { name: /^Used \d+ tools? · \d+ s$/ })).toBeVisible();
   await expect(turn.getByText('Stopped', { exact: true })).toBeVisible();
   // What had been written stays.
   await expect(turn.getByText(/^In the sample data/)).toBeVisible();

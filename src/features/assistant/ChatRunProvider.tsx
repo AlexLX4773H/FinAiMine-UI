@@ -32,6 +32,7 @@ interface StoredRun {
   state: RunState;
   controller: AbortController;
   abortReason: AbortReason | null;
+  abortedAt: number | null;
   userMessage: ChatMessage | null;
   sawFinal: boolean;
 }
@@ -184,6 +185,7 @@ export function abortChatRun(sessionId: string, reason: AbortReason = 'delete'):
   const run = runStore.get(sessionId);
   if (!run) return;
   run.abortReason = reason;
+  if (run.abortedAt === null) run.abortedAt = Date.now();
   if (!run.controller.signal.aborted) run.controller.abort();
   // A deleted chat has nothing left to show, so its entry goes too (the Sidebar's WORKING would otherwise linger).
   if (reason === 'delete') {
@@ -285,7 +287,7 @@ async function consumeTurn(
     if (finished.sawFinal) return true;
 
     if (finished.controller.signal.aborted) {
-      finished.state = { ...finished.state, phase: 'stopped' };
+      finished.state = runReducer(finished.state, { type: 'stopped', at: finished.abortedAt ?? Date.now() });
       runStore.set(sessionId, finished);
       notify();
       invalidateSessionQueries(sessionId, finished);
@@ -310,7 +312,7 @@ async function consumeTurn(
     }
 
     if (current.controller.signal.aborted) {
-      current.state = { ...current.state, phase: 'stopped' };
+      current.state = runReducer(current.state, { type: 'stopped', at: current.abortedAt ?? Date.now() });
       runStore.set(sessionId, current);
       notify();
       invalidateSessionQueries(sessionId, current);
@@ -413,6 +415,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
         state: runReducer(initialRun, { type: 'send', at: Date.now() }),
         controller,
         abortReason: null,
+        abortedAt: null,
         userMessage: null,
         sawFinal: false,
       };

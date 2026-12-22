@@ -55,8 +55,7 @@ export function turnFromRun(run: RunState): TurnView {
     text: run.text,
     reasoning: run.reasoning,
     sources: run.final?.sources ?? sourcesFromSteps(run.steps),
-    // Only the server knows how long it took; a stream that was cut has no such figure.
-    elapsedMs: run.final?.elapsed_ms ?? null,
+    elapsedMs: run.final?.elapsed_ms ?? run.elapsedMs,
     error: run.error?.message ?? null,
   };
 }
@@ -115,6 +114,7 @@ export function AssistantTurn({ view, onRetry }: AssistantTurnProps) {
   const [stepsOpen, setStepsOpen] = useState(false);
   const [reasoningOpen, setReasoningOpen] = useState(false);
   const running = isActive(view.phase);
+  const showDisclosure = !running && (view.phase !== 'failed' || view.steps.length > 0);
   const stepsProps = {
     steps: view.steps,
     stepStartedAt: view.stepStartedAt,
@@ -130,7 +130,7 @@ export function AssistantTurn({ view, onRetry }: AssistantTurnProps) {
     <article className={styles.turn} aria-label="Assistant" data-run-phase={view.phase}>
       {running ? (
         <Steps {...stepsProps} />
-      ) : (
+      ) : showDisclosure ? (
         <>
           <Disclosure
             label={usedTools(view.steps.length, elapsed)}
@@ -142,7 +142,7 @@ export function AssistantTurn({ view, onRetry }: AssistantTurnProps) {
             {stepsOpen && <Steps {...stepsProps} />}
           </div>
         </>
-      )}
+      ) : null}
       {view.reasoning && (
         <div>
           <Disclosure

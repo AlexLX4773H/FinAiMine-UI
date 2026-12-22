@@ -180,6 +180,19 @@ describe('runReducer', () => {
     expect(state.text).toBe('cut');
   });
 
+  it('stopped computes elapsedMs from startedAt at the moment it stopped', () => {
+    let state = sendAt(1_000);
+    state = runReducer(state, { type: 'event', at: 4_500, event: { event: 'token', data: { text: 'part' } } });
+    state = runReducer(state, { type: 'stopped', at: 11_400 });
+
+    expect(state.phase).toBe('stopped');
+    expect(state.elapsedMs).toBe(10_400);
+    expect(state.phaseStartedAt).toBe(11_400);
+
+    // Ignoring stopped once already terminal.
+    expect(runReducer(state, { type: 'stopped', at: 99_000 }).elapsedMs).toBe(10_400);
+  });
+
   it('reset returns to idle', () => {
     let state = sendAt();
     state = runReducer(state, {

@@ -180,10 +180,62 @@ describe('the conversation page', () => {
     const turn = container.querySelector('[data-run-phase="stopped"]') as HTMLElement;
     expect(turn).not.toBeNull();
     expect(within(turn).getByText(STOPPED)).toBeInTheDocument();
+    expect(within(turn).getByRole('button', { name: 'Used 2 tools · 1 s' })).toBeInTheDocument();
     expect(turn.textContent).toContain('Over the sample');
     expect(turn.textContent).not.toContain('latest session');
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     expect(sendButton()).toBeInTheDocument();
+  });
+
+  it('a stopped turn shows elapsed time live matching the reopened chat', async () => {
+    window.history.replaceState(null, '', '/?sampleChat=slow');
+    const source = spySource();
+    const firstMount = await mountPage('/assistant', source);
+    useSampleClock();
+
+    await click(QUESTION);
+    await advance(5_200);
+    await click('Stop');
+    await finishTurn(firstMount.container);
+
+    const liveTurn = firstMount.container.querySelector('[data-run-phase="stopped"]') as HTMLElement;
+    expect(within(liveTurn).getByRole('button', { name: 'Used 1 tool · 5 s' })).toBeInTheDocument();
+    firstMount.unmount();
+    act(() => {
+      resetChatRuns();
+    });
+    vi.useRealTimers();
+
+    const reopened = await mountPage('/assistant/sample-chat-1', source);
+    const savedTurn = reopened.container.querySelector('[data-run-phase="stopped"]') as HTMLElement;
+    expect(within(savedTurn).getByRole('button', { name: 'Used 1 tool · 5 s' })).toBeInTheDocument();
+  });
+
+  it('a failed turn hides the disclosure when it has no steps, and keeps it when it has steps', async () => {
+    const noStepFail = scripted([
+      { event: 'accepted', data: { user_message: message({ id: 'u1', text: QUESTION }), assistant_message_id: 'a1' } },
+      { event: 'error', data: { code: 'model_unavailable', message: 'Model is down.', partial: null } },
+    ]);
+    const first = await mountPage('/assistant', spySource({ send: noStepFail }));
+    await click(QUESTION);
+    await waitFor(() => expect(first.container.querySelector('[data-run-phase="failed"]')).not.toBeNull());
+    expect(first.container.querySelector('[data-run-phase="failed"] button[aria-expanded]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Used / })).toBeNull();
+    first.unmount();
+    resetChatRuns();
+
+    const withStepFail = scripted([
+      { event: 'accepted', data: { user_message: message({ id: 'u2', text: QUESTION }), assistant_message_id: 'a2' } },
+      {
+        event: 'step',
+        data: { id: 's1', tool: 'get_stock', label: 'Reading RELIANCE', state: 'failed', source: null, as_of: null },
+      },
+      { event: 'error', data: { code: 'timeout', message: 'Timed out.', partial: null } },
+    ]);
+    const second = await mountPage('/assistant', spySource({ send: withStepFail }));
+    await click(QUESTION);
+    await waitFor(() => expect(second.container.querySelector('[data-run-phase="failed"]')).not.toBeNull());
+    expect(screen.getByRole('button', { name: /^Used 1 tool/ })).toBeInTheDocument();
   });
 
   it('offline model disables sending', async () => {

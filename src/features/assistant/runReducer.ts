@@ -13,6 +13,7 @@ export interface RunState {
   userMessage: ChatMessage | null;
   assistantId: string | null;
   final: ChatMessage | null;
+  elapsedMs: number | null;
   error: { code: string; message: string } | null;
   startedAt: number | null;
   phaseStartedAt: number | null;
@@ -21,6 +22,7 @@ export interface RunState {
 export type RunAction =
   | { type: 'send'; at: number }
   | { type: 'event'; event: ChatEvent; at: number }
+  | { type: 'stopped'; at: number }
   | { type: 'ended_without_final' }
   | { type: 'reset' };
 
@@ -35,6 +37,7 @@ export const initialRun: RunState = {
   userMessage: null,
   assistantId: null,
   final: null,
+  elapsedMs: null,
   error: null,
   startedAt: null,
   phaseStartedAt: null,
@@ -96,6 +99,7 @@ function applyEvent(state: RunState, event: ChatEvent, at: number): RunState {
         ...state,
         phase: stopped ? 'stopped' : 'done',
         final: message,
+        elapsedMs: message.elapsed_ms,
         text: message.text,
         steps: message.steps.length > 0 ? message.steps : state.steps,
         phaseStartedAt: at,
@@ -107,6 +111,7 @@ function applyEvent(state: RunState, event: ChatEvent, at: number): RunState {
         ...state,
         phase: 'failed',
         final: partial,
+        elapsedMs: partial?.elapsed_ms ?? null,
         text: partial?.text ?? state.text,
         steps: partial && partial.steps.length > 0 ? partial.steps : state.steps,
         error: { code: event.data.code, message: event.data.message },
@@ -131,6 +136,14 @@ export function runReducer(state: RunState, action: RunAction): RunState {
       };
     case 'event':
       return applyEvent(state, action.event, action.at);
+    case 'stopped':
+      if (isTerminal(state.phase)) return state;
+      return {
+        ...state,
+        phase: 'stopped',
+        phaseStartedAt: action.at,
+        elapsedMs: state.startedAt === null ? null : Math.max(0, action.at - state.startedAt),
+      };
     case 'ended_without_final':
       if (isTerminal(state.phase)) return state;
       return {

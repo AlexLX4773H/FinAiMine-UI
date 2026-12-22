@@ -92,8 +92,10 @@ describe('Assistant', () => {
     const stopped = container.querySelector('[data-run-phase="stopped"]') as HTMLElement;
     expect(stopped).toHaveTextContent('Part of an ans');
     expect(within(stopped).getByText('Stopped')).toBeInTheDocument();
+    expect(within(stopped).getByRole('button', { name: 'Used no tools · 9 s' })).toBeInTheDocument();
     const failed = container.querySelector('[data-run-phase="failed"]') as HTMLElement;
     expect(failed).toHaveTextContent("This answer didn't finish.");
+    expect(within(failed).queryByRole('button', { name: /^Used / })).toBeNull();
   });
 
   it('an unknown chat says so and offers a new one', async () => {
