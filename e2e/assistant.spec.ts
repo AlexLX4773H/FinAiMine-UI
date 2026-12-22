@@ -112,6 +112,19 @@ test('leaving a running chat keeps it running', async ({ page }, testInfo) => {
   await expect(turn.getByText('Not financial advice.')).toBeVisible();
 });
 
+test('clicking Assistant in navigation while a run is active opens the running chat', async ({ page }) => {
+  await page.goto(SLOW);
+  await ask(page, ASK.generic);
+  await expect(turns(page).last()).toBeVisible();
+
+  await openStockFromSearch(page, 'RELIANCE');
+  await expect(READY['/stocks/RELIANCE'](page)).toBeVisible();
+
+  await MAIN_NAV(page).getByRole('link', { name: /^Assistant/ }).click();
+  await expect(page).toHaveURL(/\/assistant\/sample-chat-1$/);
+  await expect(turns(page).last()).toBeVisible();
+});
+
 test('reloading mid-answer stops it', async ({ page }, testInfo) => {
   // Sample chats live in the page's memory, so after a reload there is no chat to show `Stopped` on: that stored turn is the
   // server's (it keeps the partial answer when the connection drops) and is checked on the real stack in the final review.

@@ -375,12 +375,17 @@ describe('AppShell', () => {
 
     await user.click(screen.getByRole('button', { name: 'Start a run' }));
     const cell = await screen.findByRole('link', { name: 'Assistant \u00b7 working' });
+    expect(cell).toHaveAttribute('href', '/assistant/sample-chat-1');
     // A static mark that can be seen, built from text like the steps' own.
     expect(within(cell).getByTestId('assistant-working-mark')).toHaveTextContent('\u25CF');
 
     await user.click(screen.getByRole('button', { name: 'Open the chat' }));
-    expect(await screen.findByRole('link', { name: 'Assistant' })).toBeInTheDocument();
+    const onChatCell = await screen.findByRole('link', { name: 'Assistant' });
+    expect(onChatCell).toHaveAttribute('href', '/assistant/sample-chat-1');
     expect(screen.queryByTestId('assistant-working-mark')).toBeNull();
+
+    act(() => resetChatRuns());
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
   });
 
   it('on mobile Ctrl B and Ctrl . are not default-prevented', async () => {
@@ -416,18 +421,72 @@ describe('AppShell', () => {
 
     await user.click(screen.getByRole('button', { name: 'Start a run' }));
     expect(await screen.findByText('WORKING')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Assistant/ })).toHaveTextContent('WORKING');
+    const workingLink = screen.getByRole('link', { name: /Assistant/ });
+    expect(workingLink).toHaveTextContent('WORKING');
+    expect(workingLink).toHaveAttribute('href', '/assistant/sample-chat-1');
 
     // On the chat that is running, the page shows it, so the sidebar is quiet.
     await user.click(screen.getByRole('button', { name: 'Open the chat' }));
     expect(await screen.findByRole('heading', { name: 'Assistant page' })).toBeInTheDocument();
     expect(screen.queryByText('WORKING')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant/sample-chat-1');
 
-    // Leaving it brings the chip back; stopping the run takes it away.
+    // Leaving it brings the chip back; stopping the run takes it away and restores /assistant.
     await user.click(screen.getByRole('button', { name: 'Go away' }));
     expect(await screen.findByText('WORKING')).toBeInTheDocument();
     act(() => resetChatRuns());
     expect(screen.queryByText('WORKING')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
+  });
+
+  it('the rail Assistant link also points at the active run', async () => {
+    const user = userEvent.setup();
+    const chatSource = spySource({ send: endless });
+    await chatSource.createSession(null);
+    await mountShell(1300, '/away', undefined, chatSource);
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
+
+    await user.click(screen.getByRole('button', { name: 'Start a run' }));
+    expect(await screen.findByRole('link', { name: /Assistant/ })).toHaveAttribute('href', '/assistant/sample-chat-1');
+    act(() => resetChatRuns());
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
+  });
+
+  it('points the Assistant link at the newest active run when more than one runs', async () => {
+    const user = userEvent.setup();
+    const chatSource = spySource({ send: endless });
+    function TwoRunControls() {
+      const { send } = useChatRunApi();
+      return (
+        <>
+          <button type="button" onClick={() => void send('chat-old', 'First', null)}>
+            Start old run
+          </button>
+          <button type="button" onClick={() => void send('chat-new', 'Second', null)}>
+            Start new run
+          </button>
+        </>
+      );
+    }
+    setWidth(1500);
+    controller = createPrefsController(emptyStore);
+    await renderApp(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="away" element={<TwoRunControls />} />
+        </Route>
+      </Routes>,
+      { path: '/away', controller, chatSource },
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Start old run' }));
+    expect(await screen.findByRole('link', { name: /Assistant/ })).toHaveAttribute('href', '/assistant/chat-old');
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await user.click(screen.getByRole('button', { name: 'Start new run' }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('link', { name: /Assistant/ })).toHaveAttribute('href', '/assistant/chat-new'),
+    );
   });
 
   it('the rail tooltip says Assistant, and Assistant \u00b7 working while a run is away', async () => {

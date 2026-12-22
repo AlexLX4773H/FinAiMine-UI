@@ -4,7 +4,7 @@ import { NavLink } from 'react-router-dom';
 import styles from './Sidebar.module.css';
 import { ASSISTANT, FUNDS, MARKETS, NAV_ICON_SIZE, NAV_ICON_STROKE, NEWS, STOCKS, type NavItem } from './navItems';
 import { Tip } from './Tip';
-import { ASSISTANT_WORKING, useAssistantWorkingAway } from './useAssistantWorking';
+import { ASSISTANT_WORKING, useAssistantHref, useAssistantWorkingAway } from './useAssistantWorking';
 
 interface SidebarProps {
   state: 'expanded' | 'rail';
@@ -28,6 +28,7 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
   const labelClass = rail ? styles.srOnly : styles.label;
   const { Icon: AssistantIcon } = ASSISTANT;
   const working = useAssistantWorkingAway();
+  const assistantHref = useAssistantHref();
 
   return (
     <nav aria-label="Main" className={styles.sidebar} data-state={state}>
@@ -56,7 +57,7 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           <ul className={styles.list}>
             <li>
               <Tip label={working ? ASSISTANT_WORKING : ASSISTANT.label} muted={!rail}>
-                <SideLink to={ASSISTANT.to}>
+                <SideLink to={assistantHref}>
                   <AssistantIcon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden className={styles.icon} />
                   <span className={labelClass}>{ASSISTANT.label}</span>
                   {/* In the rail the chip has no room, so the tooltip says it, and a reader of the link still hears it. */}

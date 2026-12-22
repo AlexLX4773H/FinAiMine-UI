@@ -401,6 +401,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
         userMessage: null,
         sawFinal: false,
       };
+      runStore.delete(id);
       runStore.set(id, stored);
       notify();
       return consumeTurn(sourceRef.current, id, text, context, stored);
@@ -423,13 +424,13 @@ export function useChatRunApi(): ChatRunApi {
   return api;
 }
 
-export function useActiveRuns(): { sessionId: string; phase: RunState['phase'] }[] {
+export function useActiveRuns(): { sessionId: string; phase: RunState['phase']; startedAt: number | null }[] {
   const { runs } = useChatRunApi();
   return useMemo(
     () =>
       Object.entries(runs)
         .filter(([, state]) => isActivePhase(state.phase))
-        .map(([sessionId, state]) => ({ sessionId, phase: state.phase })),
+        .map(([sessionId, state]) => ({ sessionId, phase: state.phase, startedAt: state.startedAt })),
     [runs],
   );
 }

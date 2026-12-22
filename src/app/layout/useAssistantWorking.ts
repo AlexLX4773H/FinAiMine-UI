@@ -11,3 +11,14 @@ export function useAssistantWorkingAway(): boolean {
   const open = useMatch('/assistant/:sessionId')?.params.sessionId;
   return runs.some((run) => run.sessionId !== open);
 }
+
+/** Where the Assistant nav link points: the newest active run while one is running, otherwise `/assistant`. */
+export function useAssistantHref(): string {
+  const runs = useActiveRuns();
+  if (runs.length === 0) return ASSISTANT.to;
+  let newest = runs[0];
+  for (const run of runs) {
+    if ((run.startedAt ?? 0) >= (newest.startedAt ?? 0)) newest = run;
+  }
+  return `${ASSISTANT.to}/${encodeURIComponent(newest.sessionId)}`;
+}
