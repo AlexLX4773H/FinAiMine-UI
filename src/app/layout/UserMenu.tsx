@@ -51,7 +51,7 @@ export function UserMenu({ initial }: { initial: boolean }) {
   const name = initial ? (Array.from(me.username)[0] ?? '').toUpperCase() : me.username;
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger className={styles.trigger} data-initial={initial} aria-label={`User menu, ${me.username}`}>
         <span className={styles.name}>{name}</span>
         {!initial && <ChevronDown size={14} strokeWidth={1.5} aria-hidden />}

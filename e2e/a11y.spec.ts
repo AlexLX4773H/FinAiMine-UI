@@ -83,6 +83,19 @@ test('a chat row menu, open and confirming delete, has no serious or critical ac
   await expect(actions).toBeFocused();
 });
 
+test('the user menu, open, has no serious or critical accessibility violations', async ({ page }) => {
+  await page.goto('/');
+  await expect(READY['/'](page)).toBeVisible();
+  const trigger = page.getByRole('button', { name: /^User menu,/ });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expectNoBlockingViolations(page, '/ (user menu)');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test('the first Tab stop is a skip link that lands focus on the page, and the title names the page', async ({ page }) => {
   await page.goto('/news');
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();

@@ -200,6 +200,7 @@ describe('TopBar user menu', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByRole('menu')).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Open Data workspace' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'FINAIMINE' }).closest('[aria-hidden="true"]')).toBeNull();
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
