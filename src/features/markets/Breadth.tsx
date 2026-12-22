@@ -8,15 +8,23 @@ import styles from './Breadth.module.css';
 import { OverviewPanel } from './Panel';
 import { BarLegend, StackedBar } from './StackedBar';
 
-const total = (b: BreadthCounts) => b.up + b.down + b.unchanged;
+const reported = (b: BreadthCounts) => b.up + b.down + b.unchanged;
 
 function BreadthBody({ breadth }: { breadth: BreadthCounts }) {
   const { up, down, unchanged, delivery_spikes: spikes } = breadth;
+  if (!reported(breadth)) {
+    return <EmptyState title="No one-day returns available">All {num(breadth.missing)} tracked stocks lack a one-day return.</EmptyState>;
+  }
   return (
     <div className={styles.body}>
+      {breadth.missing > 0 && (
+        <p className={styles.counts}>
+          One-day returns available for {num(reported(breadth))} of {num(reported(breadth) + breadth.missing)} stocks.
+        </p>
+      )}
       <p className={styles.counts}>{`${num(up)} up · ${num(down)} down · ${num(unchanged)} unchanged`}</p>
       <StackedBar
-        label={`${num(up)} up, ${num(down)} down, ${num(unchanged)} unchanged, out of ${num(total(breadth))} stocks`}
+        label={`${num(up)} up, ${num(down)} down, ${num(unchanged)} unchanged, out of ${num(reported(breadth))} stocks`}
         segments={[
           { key: 'up', tone: 'up', count: up },
           { key: 'down', tone: 'down', count: down },
@@ -58,7 +66,7 @@ export function Breadth() {
       name="Breadth"
       title="Breadth"
       select={selectBreadth}
-      isEmpty={(b) => total(b) === 0}
+      isEmpty={(b) => reported(b) === 0 && !b.missing}
       empty={<EmptyState title="No session to count yet">The count appears once a trading session is in the warehouse.</EmptyState>}
       skeleton={<BreadthSkeleton />}
     >

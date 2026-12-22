@@ -59,7 +59,7 @@ describe('createSampleChatSource', () => {
     const source = createSampleChatSource();
     expect(await source.status()).toEqual({
       provider: 'ollama',
-      model: 'qwen3.8:latest',
+      model: 'qwen3.5:latest',
       available: true,
       loaded: true,
     });

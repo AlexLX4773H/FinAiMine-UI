@@ -45,7 +45,8 @@ export function overview(world: World): MarketOverview {
     breadth: {
       up: rows.filter((r) => (r.ret_1d_pct ?? 0) > 0).length,
       down: rows.filter((r) => (r.ret_1d_pct ?? 0) < 0).length,
-      unchanged: rows.filter((r) => (r.ret_1d_pct ?? 0) === 0).length,
+      unchanged: rows.filter((r) => r.ret_1d_pct === 0).length,
+      missing: rows.filter((r) => r.ret_1d_pct === null).length,
       delivery_spikes: rows.filter((r) => r.delivery_spike).length,
     },
     movers: {

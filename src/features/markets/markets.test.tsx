@@ -103,7 +103,7 @@ describe('ModelPanel', () => {
 
 describe('Breadth', () => {
   it('breadth bar labels counts', async () => {
-    serve({ breadth: { up: 31, down: 18, unchanged: 1, delivery_spikes: 4 } });
+    serve({ breadth: { up: 31, down: 18, unchanged: 1, missing: 0, delivery_spikes: 4 } });
     await renderApp(<Breadth />);
     expect(screen.getByText('31 up · 18 down · 1 unchanged')).toBeInTheDocument();
     const bar = screen.getByRole('img', { name: '31 up, 18 down, 1 unchanged, out of 50 stocks' });
@@ -115,8 +115,22 @@ describe('Breadth', () => {
     expect(screen.getByText('4')).toBeInTheDocument();
   });
 
+  it('excludes missing returns from the bar and reports coverage', async () => {
+    serve({ breadth: { up: 1, down: 1, unchanged: 0, missing: 48, delivery_spikes: 0 } });
+    await renderApp(<Breadth />);
+    expect(screen.getByText('One-day returns available for 2 of 50 stocks.')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '1 up, 1 down, 0 unchanged, out of 2 stocks' })).toBeInTheDocument();
+  });
+
+  it('distinguishes missing returns from an empty universe', async () => {
+    serve({ breadth: { up: 0, down: 0, unchanged: 0, missing: 50, delivery_spikes: 0 } });
+    await renderApp(<Breadth />);
+    expect(screen.getByText('No one-day returns available')).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
   it('sizes the segments by their counts', async () => {
-    serve({ breadth: { up: 30, down: 10, unchanged: 10, delivery_spikes: 0 } });
+    serve({ breadth: { up: 30, down: 10, unchanged: 10, missing: 0, delivery_spikes: 0 } });
     const { container } = await renderApp(<Breadth />);
     const parts = Array.from(container.querySelectorAll<HTMLElement>('[data-segment]'));
     expect(parts.map((p) => [p.dataset.segment, p.style.flexGrow])).toEqual([
@@ -127,7 +141,7 @@ describe('Breadth', () => {
   });
 
   it('shows an empty state when there are no stocks in the breadth', async () => {
-    serve({ breadth: { up: 0, down: 0, unchanged: 0, delivery_spikes: 0 } });
+    serve({ breadth: { up: 0, down: 0, unchanged: 0, missing: 0, delivery_spikes: 0 } });
     await renderApp(<Breadth />);
     expect(screen.getByText('No session to count yet')).toBeInTheDocument();
   });
@@ -452,7 +466,7 @@ describe('Markets page', () => {
     expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
     // The panels still draw what the session holds, without a notice of their own.
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(6);
-    expect(screen.getByText('36 up · 12 down · 2 unchanged')).toBeInTheDocument();
+    expect(screen.getByText('36 up · 12 down · 1 unchanged')).toBeInTheDocument();
     expect(screen.getByText('Close of Wed 9 Dec 2026')).toBeInTheDocument();
   });
 
@@ -467,7 +481,7 @@ describe('Markets page', () => {
     const alerts = screen.getAllByRole('alert');
     expect(alerts).toHaveLength(1);
     expect(within(screen.getByRole('region', { name: 'Movers' })).getByRole('alert')).toBe(alerts[0]);
-    expect(screen.getByText('36 up · 12 down · 2 unchanged')).toBeInTheDocument();
+    expect(screen.getByText('36 up · 12 down · 1 unchanged')).toBeInTheDocument();
     // The map still draws all 50 tiles.
     expect(within(screen.getByRole('region', { name: /Nifty 50 map/ })).getAllByRole('link')).toHaveLength(base.map.length);
   });
