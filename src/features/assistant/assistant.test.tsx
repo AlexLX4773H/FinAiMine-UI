@@ -2,6 +2,7 @@ import { forwardRef, memo, type ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatStatus } from '../../data/contract';
 import type { ChatSource } from '../../data/chat/types';
 import { AuthError, BusyError, UnavailableError } from '../../data/errors';
 import { SAMPLE_AS_OF } from '../../data/sample/dates';
@@ -220,6 +221,94 @@ describe('the conversation page', () => {
 
     expect(screen.queryByText(MODEL_ASLEEP)).toBeNull();
     expect(screen.queryByText(MODEL_OFFLINE)).toBeNull();
+  });
+
+  it('polls chat status every 10 s only while offline and clears the notice once available', async () => {
+    let resolveFirst!: (value: ChatStatus) => void;
+    const status = vi
+      .fn<ChatSource['status']>()
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValueOnce({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: true });
+    await mountPage('/assistant', spySource({ status }));
+    useSampleClock();
+
+    await act(async () => {
+      resolveFirst({ provider: 'ollama', model: 'qwen3.8:latest', available: false, loaded: false });
+      await Promise.resolve();
+    });
+    await advance(0);
+    expect(screen.getByText(MODEL_OFFLINE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: QUESTION })).toBeDisabled();
+
+    await advance(9_999);
+    expect(status).toHaveBeenCalledTimes(1);
+
+    await advance(1);
+    expect(status).toHaveBeenCalledTimes(2);
+    await advance(50);
+    expect(screen.queryByText(MODEL_OFFLINE)).toBeNull();
+    expect(screen.getByRole('button', { name: QUESTION })).toBeEnabled();
+
+    // Once available, polling stops.
+    await advance(30_000);
+    expect(status).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not poll chat status when the model is available', async () => {
+    let resolveFirst!: (value: ChatStatus) => void;
+    const status = vi
+      .fn<ChatSource['status']>()
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)));
+    await mountPage('/assistant', spySource({ status }));
+    useSampleClock();
+
+    await act(async () => {
+      resolveFirst({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: true });
+      await Promise.resolve();
+    });
+    await advance(0);
+    expect(screen.queryByText(MODEL_OFFLINE)).toBeNull();
+
+    await advance(30_000);
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates chat status when a turn ends with model_unavailable so the offline notice appears', async () => {
+    const status = vi
+      .fn<ChatSource['status']>()
+      .mockResolvedValueOnce({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: true })
+      .mockResolvedValueOnce({ provider: 'ollama', model: 'qwen3.8:latest', available: false, loaded: false });
+    const failing = scripted([
+      { event: 'accepted', data: { user_message: message({ id: 'u1', text: QUESTION }), assistant_message_id: 'a1' } },
+      { event: 'error', data: { code: 'model_unavailable', message: 'The model went away.', partial: null } },
+    ]);
+    const { container } = await mountPage('/assistant', spySource({ status, send: failing }));
+
+    expect(screen.queryByText(MODEL_OFFLINE)).toBeNull();
+    await click(QUESTION);
+
+    await waitFor(() => expect(container.querySelector('[data-run-phase="failed"]')).not.toBeNull());
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(MODEL_OFFLINE)).toBeInTheDocument();
+    expect(sendButton()).toBeDisabled();
+  });
+
+  it('does not invalidate chat status when a turn ends with another error code', async () => {
+    const status = vi.fn<ChatSource['status']>().mockResolvedValue({
+      provider: 'ollama',
+      model: 'qwen3.8:latest',
+      available: true,
+      loaded: true,
+    });
+    const failing = scripted([
+      { event: 'accepted', data: { user_message: message({ id: 'u2', text: QUESTION }), assistant_message_id: 'a2' } },
+      { event: 'error', data: { code: 'timeout', message: 'Timed out.', partial: null } },
+    ]);
+    const { container } = await mountPage('/assistant', spySource({ status, send: failing }));
+
+    await click(QUESTION);
+    await waitFor(() => expect(container.querySelector('[data-run-phase="failed"]')).not.toBeNull());
+    expect(status).toHaveBeenCalledTimes(1);
   });
 
   it('about param sets the stock chip and it is sent with the message', async () => {

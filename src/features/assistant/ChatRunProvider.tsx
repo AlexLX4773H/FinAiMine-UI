@@ -249,9 +249,14 @@ async function consumeTurn(
         const assistant = event.event === 'done' ? event.data.message : event.data.partial;
         const user = current.userMessage;
         const skipWrite = current.abortReason === 'pagehide' || current.abortReason === 'delete';
+        const modelUnavailable = event.event === 'error' && event.data.code === 'model_unavailable';
         if (!skipWrite) {
           writeIfOwned(() => {
-            if (queryClientRef) writeFinalMessages(queryClientRef, source, sessionId, user, assistant);
+            if (!queryClientRef) return;
+            writeFinalMessages(queryClientRef, source, sessionId, user, assistant);
+            if (modelUnavailable) {
+              void queryClientRef.invalidateQueries({ queryKey: ['chat', 'status'] });
+            }
           });
         }
         if (event.event === 'done' && !skipWrite && current.abortReason !== 'stop') {

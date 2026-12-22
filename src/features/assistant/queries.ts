@@ -11,6 +11,7 @@ import { shouldRetry } from '../../data/queries';
 import { abortChatRun } from './ChatRunProvider';
 
 const CHAT_STATUS_STALE_MS = 30_000;
+const CHAT_STATUS_OFFLINE_POLL_MS = 10_000;
 
 export const useChatStatus = () => {
   const source = useChatSource();
@@ -18,6 +19,7 @@ export const useChatStatus = () => {
     queryKey: ['chat', 'status'],
     queryFn: () => source.status(),
     staleTime: CHAT_STATUS_STALE_MS,
+    refetchInterval: (query) => (query.state.data?.available === false ? CHAT_STATUS_OFFLINE_POLL_MS : false),
     refetchOnWindowFocus: true,
     retry: shouldRetry,
   });
