@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ASK, READY, ask, turns } from './support';
+import { ASK, READY, ask, askAndWait, turns } from './support';
 
 // With forced colours on (Windows high contrast) the browser drops fills, gradients and shadows, so the hatch that tells a fall from
 // a gain is gone. What is left must still tell them apart: system colours and borders. Read from the page's own computed style.
@@ -108,7 +108,7 @@ test("the assistant's step marks stay visible when colours are forced", async ({
   // in the page itself, so the half second is not lost to a round trip. The step then ends as failed.
   const running = await page.waitForFunction(
     () => {
-      const row = [...document.querySelectorAll('[data-step-state="running"]')].find((r) => /Running: Reading/.test(r.textContent ?? ''));
+      const row = [...document.querySelectorAll('[data-step-state="running"]:not([data-phase])')].find((r) => /Running: Reading/.test(r.textContent ?? ''));
       const stop = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Stop');
       const mark = row?.querySelector('[aria-hidden="true"]');
       if (!mark || !stop) return null;
@@ -132,4 +132,58 @@ test("the assistant's step marks stay visible when colours are forced", async ({
   await expect(marks.first()).toBeVisible();
   shows(await done.evaluate((el) => (window as unknown as { __look: Look }).__look(el)), '\u2713');
   shows(await failed.evaluate((el) => (window as unknown as { __look: Look }).__look(el)), '\u2715');
+});
+
+test('the user question keeps a visible plate and only the active dock tab keeps its underline under forced colours', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/assistant');
+  await expect(READY['/assistant'](page)).toBeVisible();
+  await askAndWait(page, ASK.short);
+
+  const userPlate = await page.getByRole('article', { name: 'You asked' }).evaluate((el) => {
+    const s = getComputedStyle(el);
+    return {
+      borderStyle: s.borderTopStyle,
+      borderWidth: parseFloat(s.borderTopWidth),
+      borderColor: s.borderTopColor,
+      background: s.backgroundColor,
+    };
+  });
+  expect(userPlate.borderStyle).toBe('solid');
+  expect(userPlate.borderWidth).toBeGreaterThanOrEqual(1);
+  expect(userPlate.borderColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(userPlate.borderColor).not.toBe('transparent');
+  expect(userPlate.borderColor).not.toBe(userPlate.background);
+
+  if (testInfo.project.name === 'desktop') {
+    const tabLook = (name: string) =>
+      page.getByRole('tab', { name }).evaluate((el) => {
+        const s = getComputedStyle(el);
+        return {
+          selected: el.getAttribute('aria-selected'),
+          borderBottomStyle: s.borderBottomStyle,
+          borderBottomWidth: parseFloat(s.borderBottomWidth),
+          borderBottomColor: s.borderBottomColor,
+        };
+      });
+
+    const chats = await tabLook('Chats');
+    const watchlist = await tabLook('Watchlist');
+    expect(chats.selected).toBe('true');
+    expect(chats.borderBottomStyle).toBe('solid');
+    expect(chats.borderBottomWidth).toBeGreaterThanOrEqual(2);
+    expect(chats.borderBottomColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(watchlist.selected).toBe('false');
+    expect(watchlist.borderBottomWidth).toBe(0);
+
+    await page.getByRole('tab', { name: 'Watchlist' }).click();
+    const chatsAfter = await tabLook('Chats');
+    const watchlistAfter = await tabLook('Watchlist');
+    expect(watchlistAfter.selected).toBe('true');
+    expect(watchlistAfter.borderBottomStyle).toBe('solid');
+    expect(watchlistAfter.borderBottomWidth).toBeGreaterThanOrEqual(2);
+    expect(chatsAfter.selected).toBe('false');
+    expect(chatsAfter.borderBottomWidth).toBe(0);
+  }
 });

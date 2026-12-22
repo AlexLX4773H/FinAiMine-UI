@@ -36,19 +36,18 @@
 }
 
 .tab {
+  display: inline-flex;
+  align-items: center;
   height: 40px;
   padding: 0 var(--space-2);
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
   color: var(--silver-dim);
   font-size: var(--t-base);
   line-height: var(--t-base-lh);
   font-weight: 500;
   cursor: pointer;
-  transition:
-    color var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
+  transition: color var(--dur) var(--ease);
 }
 
 .tab:hover {
@@ -56,8 +55,9 @@
 }
 
 .tab[data-state='active'] {
+  padding-top: 2px;
+  border-bottom: 2px solid var(--gold);
   color: var(--platinum);
-  border-bottom-color: var(--gold);
 }
 
 .content {
