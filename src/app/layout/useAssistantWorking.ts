@@ -22,3 +22,8 @@ export function useAssistantHref(): string {
   }
   return `${ASSISTANT.to}/${encodeURIComponent(newest.sessionId)}`;
 }
+
+/** Whether the current route is on the Assistant page (new chat or any chat), regardless of which chat the nav link targets. */
+export function useAssistantActive(): boolean {
+  return useMatch({ path: ASSISTANT.to, end: false }) !== null;
+}

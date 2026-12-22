@@ -1,7 +1,7 @@
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import styles from './BottomBar.module.css';
 import { ASSISTANT, FUNDS, MARKETS, NAV_ICON_SIZE, NAV_ICON_STROKE, NEWS, STOCKS, WATCHLIST } from './navItems';
-import { ASSISTANT_WORKING, useAssistantHref, useAssistantWorkingAway } from './useAssistantWorking';
+import { ASSISTANT_WORKING, useAssistantActive, useAssistantHref, useAssistantWorkingAway } from './useAssistantWorking';
 
 const ITEMS = [MARKETS, STOCKS, FUNDS, NEWS, WATCHLIST];
 const cellClass = ({ isActive }: { isActive: boolean }) => `${styles.item} ${isActive ? styles.active : ''}`;
@@ -10,6 +10,7 @@ const cellClass = ({ isActive }: { isActive: boolean }) => `${styles.item} ${isA
 export function BottomBar() {
   const working = useAssistantWorkingAway();
   const assistantHref = useAssistantHref();
+  const assistantActive = useAssistantActive();
   const { Icon: AssistantIcon } = ASSISTANT;
   return (
     <nav aria-label="Main" className={styles.bar}>
@@ -23,7 +24,12 @@ export function BottomBar() {
           </li>
         ))}
         <li className={styles.cell}>
-          <NavLink to={assistantHref} className={cellClass} aria-label={working ? ASSISTANT_WORKING : undefined}>
+          <Link
+            to={assistantHref}
+            className={cellClass({ isActive: assistantActive })}
+            aria-current={assistantActive ? 'page' : undefined}
+            aria-label={working ? ASSISTANT_WORKING : undefined}
+          >
             <span className={styles.icon}>
               <AssistantIcon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden />
               {/* Static, in text like the steps' own running mark: it is there or it is not. */}
@@ -34,7 +40,7 @@ export function BottomBar() {
               )}
             </span>
             <span>{ASSISTANT.label}</span>
-          </NavLink>
+          </Link>
         </li>
       </ul>
     </nav>

@@ -18,7 +18,9 @@ import { createServerStore } from '../../lib/prefs/store';
 import { createTestClient, renderApp, setWidth } from '../../test/harness';
 import { PaletteProvider } from '../palette/PaletteContext';
 import { AppShell } from './AppShell';
+import bottomBarStyles from './BottomBar.module.css';
 import { useDockSlot } from './DockContext';
+import sidebarStyles from './Sidebar.module.css';
 
 // The top bar asks for the user and the data date; neither answers here, so nothing in the shell changes mid-test.
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn(), stocks: vi.fn(), funds: vi.fn() }));
@@ -488,6 +490,73 @@ describe('AppShell', () => {
       expect(screen.getByRole('link', { name: /Assistant/ })).toHaveAttribute('href', '/assistant/chat-new'),
     );
   });
+
+  it.each([
+    { surface: 'sidebar', width: 1500, activeClass: sidebarStyles.active },
+    { surface: 'rail', width: 1300, activeClass: sidebarStyles.active },
+    { surface: 'phone bottom bar', width: 390, activeClass: bottomBarStyles.active },
+  ])(
+    'keeps aria-current="page" and active styling on the $surface Assistant link at /assistant and /assistant/other while a run is active',
+    async ({ width, activeClass }) => {
+      const user = userEvent.setup();
+      const chatSource = spySource({ send: endless });
+      function NavProbe() {
+        const { send } = useChatRunApi();
+        const navigate = useNavigate();
+        return (
+          <>
+            <button type="button" onClick={() => void send('sample-chat-1', 'Hello', null)}>
+              Start a run
+            </button>
+            <button type="button" onClick={() => void navigate('/assistant')}>
+              Go new chat
+            </button>
+            <button type="button" onClick={() => void navigate('/assistant/other')}>
+              Go other chat
+            </button>
+            <button type="button" onClick={() => void navigate('/away')}>
+              Go away
+            </button>
+          </>
+        );
+      }
+      setWidth(width);
+      controller = createPrefsController(emptyStore);
+      await renderApp(
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="away" element={<NavProbe />} />
+            <Route path="assistant" element={<NavProbe />} />
+            <Route path="assistant/:sessionId" element={<NavProbe />} />
+          </Route>
+        </Routes>,
+        { path: '/away', controller, chatSource },
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Start a run' }));
+      const awayLink = await screen.findByRole('link', { name: /^Assistant/ });
+      expect(awayLink).toHaveAttribute('href', '/assistant/sample-chat-1');
+      expect(awayLink).not.toHaveAttribute('aria-current');
+      expect(awayLink).not.toHaveClass(activeClass);
+
+      await user.click(screen.getByRole('button', { name: 'Go new chat' }));
+      const newChatLink = screen.getByRole('link', { name: /^Assistant/ });
+      expect(newChatLink).toHaveAttribute('href', '/assistant/sample-chat-1');
+      expect(newChatLink).toHaveAttribute('aria-current', 'page');
+      expect(newChatLink).toHaveClass(activeClass);
+
+      await user.click(screen.getByRole('button', { name: 'Go other chat' }));
+      const otherChatLink = screen.getByRole('link', { name: /^Assistant/ });
+      expect(otherChatLink).toHaveAttribute('href', '/assistant/sample-chat-1');
+      expect(otherChatLink).toHaveAttribute('aria-current', 'page');
+      expect(otherChatLink).toHaveClass(activeClass);
+
+      await user.click(screen.getByRole('button', { name: 'Go away' }));
+      const backAwayLink = screen.getByRole('link', { name: /^Assistant/ });
+      expect(backAwayLink).not.toHaveAttribute('aria-current');
+      expect(backAwayLink).not.toHaveClass(activeClass);
+    },
+  );
 
   it('the rail tooltip says Assistant, and Assistant \u00b7 working while a run is away', async () => {
     const user = userEvent.setup();
