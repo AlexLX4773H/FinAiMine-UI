@@ -4,6 +4,7 @@ import {
   inLine,
   LOADING_MODEL,
   READING_YOUR_QUESTION,
+  sourceTableLabel,
   WAITED_IN_LINE,
   WAITING_FOR_MODEL,
   WORKING_OUT_NEXT_STEP,
@@ -80,7 +81,8 @@ function toolInfo(step: ChatStep): { detail: string | null; title: string | null
   const tables = step.source
     .split(',')
     .map((part) => part.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map(sourceTableLabel);
   if (tables.length === 0) return { detail: null, title: null };
   const summary = tables.length > 1 ? `${tables.length} tables` : tables[0];
   const detail = step.as_of ? `${summary} · ${shortDate(step.as_of)}` : summary;

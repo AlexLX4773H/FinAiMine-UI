@@ -165,6 +165,61 @@ describe('the conversation page', () => {
     expect(screen.getByRole('button', { name: 'Used no tools · 4 s' })).toBeInTheDocument();
   });
 
+  it('maps user_state to Your watchlist in Sources chips and step detail', async () => {
+    const source = spySource({
+      send: scripted([
+        { event: 'accepted', data: { user_message: message({ id: 'u1' }), assistant_message_id: 'a1' } },
+        {
+          event: 'step',
+          data: {
+            id: 'w1',
+            tool: 'get_my_watchlist',
+            label: 'Reading your watchlist',
+            state: 'done',
+            source: 'user_state',
+            as_of: null,
+          },
+        },
+        { event: 'token', data: { text: 'Your watchlist holds RELIANCE.' } },
+        {
+          event: 'done',
+          data: {
+            message: message({
+              id: 'a1',
+              role: 'assistant',
+              text: 'Your watchlist holds RELIANCE.',
+              steps: [
+                {
+                  id: 'w1',
+                  tool: 'get_my_watchlist',
+                  label: 'Reading your watchlist',
+                  state: 'done',
+                  source: 'user_state',
+                  as_of: null,
+                },
+              ],
+              sources: [{ table: 'user_state', as_of: null }],
+              elapsed_ms: 2000,
+            }),
+          },
+        },
+      ]),
+    });
+    const { container } = await mountPage('/assistant', source);
+
+    await click(STARTING_PROMPTS[1].prompt);
+    await waitFor(() => expect(container.querySelector('[data-run-phase="done"]')).not.toBeNull());
+
+    const sources = screen.getByRole('list', { name: 'Sources' });
+    expect(within(sources).getByText('Your watchlist')).toBeInTheDocument();
+    expect(within(sources).queryByText('user_state')).toBeNull();
+
+    await click(screen.getByRole('button', { name: 'Used 1 tool · 2 s' }));
+    const stepRow = container.querySelector('li[data-step-id="w1"]') as HTMLElement;
+    expect(stepRow).toHaveTextContent('Your watchlist');
+    expect(stepRow).not.toHaveTextContent('user_state');
+  });
+
   it('stop keeps the partial text and marks it Stopped', async () => {
     const { container } = await mountPage();
     useSampleClock();

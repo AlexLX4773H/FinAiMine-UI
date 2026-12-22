@@ -43,6 +43,12 @@ export const STOPPED = 'Stopped';
 export const ADVICE = 'Not financial advice.';
 export const NO_DATA_USED = 'No FinAiMine data used';
 export const SOURCES_LABEL = 'Sources';
+
+const SOURCE_LABELS = new Map<string, string>([['user_state', 'Your watchlist']]);
+
+export function sourceTableLabel(table: string): string {
+  return SOURCE_LABELS.get(table) ?? table;
+}
 export const REASONING = 'Reasoning';
 export const TRY_AGAIN = 'Try again';
 /** A stored answer that failed, shown when the chat is reopened. */

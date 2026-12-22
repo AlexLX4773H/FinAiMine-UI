@@ -124,6 +124,40 @@ describe('Steps', () => {
     expect(single).not.toHaveAttribute('title');
   });
 
+  it('maps user_state to Your watchlist in step detail and row title', () => {
+    const { container } = render(
+      <Steps
+        steps={[
+          step({
+            id: 'watchlist-only',
+            label: 'Reading your watchlist',
+            source: 'user_state',
+            as_of: null,
+          }),
+          step({
+            id: 'watchlist-and-stock',
+            label: 'Reading watchlist stocks',
+            source: 'user_state,gold_stock_features',
+            as_of: '2026-12-09',
+          }),
+        ]}
+        phases={[]}
+        phase="done"
+        ahead={null}
+        startedAt={null}
+      />,
+    );
+
+    const only = container.querySelector('[data-step-id="watchlist-only"]') as HTMLElement;
+    expect(only).toHaveTextContent('Your watchlist');
+    expect(only).not.toHaveTextContent('user_state');
+    expect(only).not.toHaveAttribute('title');
+
+    const combined = container.querySelector('[data-step-id="watchlist-and-stock"]') as HTMLElement;
+    expect(combined).toHaveTextContent('2 tables · 9 Dec');
+    expect(combined).toHaveAttribute('title', 'Your watchlist, gold_stock_features');
+  });
+
   it('lists phase rows and tool rows in arrival order and marks a row done when the next one arrives', () => {
     const { container } = render(
       <Steps
