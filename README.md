@@ -30,6 +30,8 @@ Sample mode shows a fixed **SAMPLE DATA — not real prices** ribbon on every pa
 
 ## Run in Docker
 
+Open the app at `http://localhost:5173`, not `127.0.0.1`: sign-in needs the UI, API and workspace on one host name.
+
 ```bash
 cp deploy/.env.example deploy/.env   # set your URLs; UI, API and workspace must share one host name
 docker compose -f deploy/docker-compose.yml build
