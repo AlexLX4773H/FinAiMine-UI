@@ -28,6 +28,16 @@ npm run dev -- --mode sample   # reads .env.sample: sample data, dev sign-in
 
 Sample mode shows a fixed **SAMPLE DATA — not real prices** ribbon on every page. Nothing in it is real.
 
+## Run in Docker
+
+```bash
+cp deploy/.env.example deploy/.env   # set your URLs; UI, API and workspace must share one host name
+docker compose -f deploy/docker-compose.yml build
+docker compose -f deploy/docker-compose.yml up -d   # http://localhost:5173
+```
+
+The container joins the external `finaimine-net` network (created by the FinAiMine-Data stack; run `docker network create finaimine-net` if running standalone). Because `VITE_*` settings are baked into the bundle at build time, rebuild the image after changing `deploy/.env`.
+
 ## Configuration
 
 All settings are Vite environment variables, read once at start-up by `src/env.ts`. A value that is set but not one of the allowed choices stops the app with a message, rather than being ignored.
