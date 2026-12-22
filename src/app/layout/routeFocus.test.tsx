@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
-import { Link, Route, Routes } from 'react-router-dom';
+import { Link, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import { renderApp, setWidth } from '../../test/harness';
@@ -46,17 +46,32 @@ function Home() {
   );
 }
 
+function PersistentFrame() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <input aria-label="Persistent field" />
+      <button type="button" onClick={() => void navigate('/other', { replace: true, state: { keepFocus: true } })}>
+        Keep focus navigate
+      </button>
+      <Outlet />
+    </>
+  );
+}
+
 async function mount(path = '/') {
   setWidth(1500);
   controller = createPrefsController({ get: async () => ({ value: null, version: 0 }), put: async (_k, _v, v) => v + 1 });
   await renderApp(
     <Routes>
       <Route element={<AppShell />}>
-        <Route index element={<Home />} />
-        <Route path="other" element={<><h1>Other page</h1><Link to="/other?y=2">Same page, new query</Link></>} />
-        <Route path="slow" element={<Slow />} />
-        <Route path="swap" element={<Swapping />} />
-        <Route path="bare" element={<p>No heading here</p>} />
+        <Route element={<PersistentFrame />}>
+          <Route index element={<Home />} />
+          <Route path="other" element={<><h1>Other page</h1><Link to="/other?y=2">Same page, new query</Link><Link to="/">Back home</Link></>} />
+          <Route path="slow" element={<Slow />} />
+          <Route path="swap" element={<Swapping />} />
+          <Route path="bare" element={<p>No heading here</p>} />
+        </Route>
       </Route>
     </Routes>,
     { path, controller },
@@ -157,5 +172,22 @@ describe('focus on a route change', () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
     });
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveFocus();
+  });
+
+  it('keeps focus where it is when location.state.keepFocus is true, and focuses on later route changes', async () => {
+    await mount();
+    const field = screen.getByRole('textbox', { name: 'Persistent field' });
+    field.focus();
+    expect(field).toHaveFocus();
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Keep focus navigate' }).click();
+    });
+    expect(screen.getByRole('heading', { name: 'Other page' })).toBeInTheDocument();
+    expect(field).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Other page' })).not.toHaveFocus();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Back home' }));
+    expect(screen.getByRole('heading', { name: 'Home page' })).toHaveFocus();
   });
 });

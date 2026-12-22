@@ -8,7 +8,9 @@ import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatSource } from '../../data/chat/types';
 import { ChatRunProvider, resetChatRuns, useChatRunApi } from '../../features/assistant/ChatRunProvider';
+import { COMPOSER_LABEL } from '../../features/assistant/copy';
 import { spySource } from '../../features/assistant/assistantTestKit';
+import Assistant from '../../pages/Assistant';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import type { PrefsStore } from '../../lib/prefs/store';
 import { createFakeStateServer } from '../../test/fakeStateServer';
@@ -555,5 +557,32 @@ describe('AppShell', () => {
     });
     expect(screen.getByRole('heading', { name: 'Markets page' })).toBeInTheDocument();
     expect(screen.getByRole('main').parentElement).toHaveAttribute('data-sidebar', 'expanded');
+  });
+
+  it('keeps focus in the composer on the first Send of a new chat, while other route changes still focus the heading', async () => {
+    const user = userEvent.setup();
+    const chatSource = spySource({ send: endless });
+    setWidth(1500);
+    controller = createPrefsController(emptyStore);
+    await renderApp(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="stocks" element={<h1>Stocks page</h1>} />
+          <Route path="assistant" element={<Assistant />} />
+          <Route path="assistant/:sessionId" element={<Assistant />} />
+        </Route>
+      </Routes>,
+      { path: '/assistant', controller, chatSource },
+    );
+
+    const box = screen.getByLabelText(COMPOSER_LABEL);
+    await user.type(box, 'First question{Enter}');
+
+    await screen.findByRole('button', { name: 'Stop' });
+    expect(box).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Assistant' })).not.toHaveFocus();
+
+    await user.click(screen.getByRole('link', { name: 'Stocks' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Stocks page' })).toHaveFocus();
   });
 });

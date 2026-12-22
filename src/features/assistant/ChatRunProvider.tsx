@@ -323,6 +323,8 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
   const [runs, setRuns] = useState<Record<string, RunState>>(snapshotRuns);
   const sourceRef = useRef(source);
   sourceRef.current = source;
+  const currentPathRef = useRef(location.pathname);
+  currentPathRef.current = location.pathname;
 
   useEffect(() => {
     mountedProviders += 1;
@@ -379,7 +381,12 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
           messages: [],
         });
         void queryClient.invalidateQueries({ queryKey: ['chat', 'sessions'] });
-        void navigate(`/assistant/${session.id}`);
+        const fromAssistantIndex = currentPathRef.current.replace(/\/+$/, '') === '/assistant';
+        if (fromAssistantIndex) {
+          void navigate(`/assistant/${session.id}`, { replace: true, state: { keepFocus: true } });
+        } else {
+          void navigate(`/assistant/${session.id}`);
+        }
         id = session.id;
       }
 
