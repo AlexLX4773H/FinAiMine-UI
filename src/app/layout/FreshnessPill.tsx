@@ -77,7 +77,7 @@ function describe(state: Freshness, asOf: string | null, short: boolean): Shown 
 
 /** How old the data is. Always shown: it is how the app stays honest about what it is looking at. */
 export function FreshnessPill({ short }: { short: boolean }) {
-  const overview = useOverview();
+  const overview = useOverview(env.dataMode === 'api');
   const today = useToday();
   const asOf = overview.data?.as_of ?? null;
 
