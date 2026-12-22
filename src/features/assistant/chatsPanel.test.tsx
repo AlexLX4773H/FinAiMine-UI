@@ -424,6 +424,7 @@ describe('ChatsPanel', () => {
     again.focus();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: TODAY.title }).closest('[aria-hidden="true"]')).toBeNull();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     expect(again).toHaveFocus();

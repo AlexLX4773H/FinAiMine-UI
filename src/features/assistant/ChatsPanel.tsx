@@ -191,7 +191,7 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
           <span className={styles.title}>{session.title}</span>
         </Link>
       )}
-      <DropdownMenu.Root onOpenChange={(open) => !open && setConfirming(false)}>
+      <DropdownMenu.Root modal={false} onOpenChange={(open) => !open && setConfirming(false)}>
         <DropdownMenu.Trigger className={styles.menuButton} aria-label={chatActionsLabel(session.title)}>
           <Ellipsis size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden />
         </DropdownMenu.Trigger>
