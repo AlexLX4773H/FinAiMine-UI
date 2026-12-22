@@ -95,6 +95,16 @@ describe('the Details dock', () => {
     expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Model · next session', 'Fundamentals', 'Sentiment · 7 days']);
   });
 
+  it('the stock dock links to ask about it', async () => {
+    await renderDetails(detail());
+    expect(screen.getByRole('link', { name: 'Ask about RELIANCE' })).toHaveAttribute('href', '/assistant?about=RELIANCE');
+  });
+
+  it('writes a symbol with a mark in it safely into the ask link', async () => {
+    await renderDetails(detail({ symbol: 'M&M' }));
+    expect(screen.getByRole('link', { name: 'Ask about M&M' })).toHaveAttribute('href', '/assistant?about=M%26M');
+  });
+
   it('hides the estimate and shows the fixed copy when the model does not beat the baseline', async () => {
     await renderDetails(detail({ model: { ...MODEL, beats_baseline: false } }));
     const model = within(section(/model/i));

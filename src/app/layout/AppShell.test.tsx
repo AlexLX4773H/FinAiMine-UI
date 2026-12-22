@@ -1,10 +1,16 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatSource } from '../../data/chat/types';
+import { ChatRunProvider, resetChatRuns, useChatRunApi } from '../../features/assistant/ChatRunProvider';
+import { COMPOSER_LABEL } from '../../features/assistant/copy';
+import { spySource } from '../../features/assistant/assistantTestKit';
+import Assistant from '../../pages/Assistant';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import type { PrefsStore } from '../../lib/prefs/store';
 import { createFakeStateServer } from '../../test/fakeStateServer';
@@ -12,7 +18,9 @@ import { createServerStore } from '../../lib/prefs/store';
 import { createTestClient, renderApp, setWidth } from '../../test/harness';
 import { PaletteProvider } from '../palette/PaletteContext';
 import { AppShell } from './AppShell';
+import bottomBarStyles from './BottomBar.module.css';
 import { useDockSlot } from './DockContext';
+import sidebarStyles from './Sidebar.module.css';
 
 // The top bar asks for the user and the data date; neither answers here, so nothing in the shell changes mid-test.
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn(), stocks: vi.fn(), funds: vi.fn() }));
@@ -30,20 +38,72 @@ function DetailsPage() {
   return <h1>Stock page</h1>;
 }
 
-async function mountShell(width: number, path = '/', seed?: (c: PrefsController) => void) {
+function ChatsPage() {
+  useDockSlot({ chats: <p>Chats body</p>, defaultTab: 'chats' });
+  return <h1>Assistant page</h1>;
+}
+
+/** Starts a turn in a chat, and can move between the pages, so a run can be away from the chat it belongs to. */
+function RunControls({ sessionId }: { sessionId: string }) {
+  const { send } = useChatRunApi();
+  const navigate = useNavigate();
+  return (
+    <>
+      <button type="button" onClick={() => void send(sessionId, 'Hello', null)}>
+        Start a run
+      </button>
+      <button type="button" onClick={() => void navigate(`/assistant/${sessionId}`)}>
+        Open the chat
+      </button>
+      <button type="button" onClick={() => void navigate('/away')}>
+        Go away
+      </button>
+    </>
+  );
+}
+
+/** A turn that never ends by itself: it stays "working" until it is aborted. */
+const endless: ChatSource['send'] = async function* (_id, _text, _context, signal) {
+  yield { event: 'status', data: { phase: 'thinking' } };
+  await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+};
+
+let client: QueryClient | null = null;
+
+async function mountShell(width: number, path = '/', seed?: (c: PrefsController) => void, chatSource?: ChatSource) {
   setWidth(width);
   controller = createPrefsController(emptyStore);
   seed?.(controller);
-  await renderApp(
+  const view = await renderApp(
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<h1>Markets page</h1>} />
         <Route path="stocks/:symbol" element={<DetailsPage />} />
+        <Route path="assistant" element={<ChatsPage />} />
+        <Route
+          path="assistant/:sessionId"
+          element={
+            <>
+              <ChatsPage />
+              <RunControls sessionId="sample-chat-1" />
+            </>
+          }
+        />
+        <Route
+          path="away"
+          element={
+            <>
+              <h1>Away page</h1>
+              <RunControls sessionId="sample-chat-1" />
+            </>
+          }
+        />
         <Route path="watchlist" element={<h1>Watchlist page</h1>} />
       </Route>
     </Routes>,
-    { path, controller },
+    { path, controller, chatSource },
   );
+  client = view.client;
   return controller;
 }
 
@@ -57,8 +117,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => {
+    resetChatRuns();
+  });
   controller?.dispose();
   controller = null;
+  client = null;
 });
 
 describe('AppShell', () => {
@@ -72,7 +136,7 @@ describe('AppShell', () => {
     expect(document.querySelectorAll('[data-sonner-toaster]')).toHaveLength(1);
   });
 
-  it('shows the wordmark, the sidebar sections and a disabled Assistant item', async () => {
+  it('shows the wordmark and the sidebar sections', async () => {
     await mountShell(1500);
     expect(screen.getByRole('link', { name: 'FINAIMINE' })).toHaveAttribute('href', '/');
     expect(screen.getByText('EXPLORE')).toBeInTheDocument();
@@ -81,10 +145,6 @@ describe('AppShell', () => {
       expect(screen.getByRole('link', { name })).toBeInTheDocument();
     }
     expect(screen.getByRole('link', { name: 'Markets' })).toHaveAttribute('aria-current', 'page');
-    const assistant = screen.getByRole('button', { name: /Assistant/ });
-    expect(assistant).toHaveAttribute('aria-disabled', 'true');
-    expect(assistant).toHaveTextContent('SOON');
-    expect(screen.queryByRole('link', { name: /Assistant/ })).toBeNull();
     expect(screen.getByRole('main')).toHaveTextContent('Markets page');
   });
 
@@ -235,6 +295,15 @@ describe('AppShell', () => {
       expect(screen.getByText('Detail body')).toBeInTheDocument();
     });
 
+    it('a page that registers Chats opens the dock on it, with a strip icon of its own', async () => {
+      const user = userEvent.setup();
+      await mountShell(1000, '/assistant');
+      await user.click(screen.getByRole('button', { name: 'Open Chats' }));
+      expect(screen.getByRole('tab', { name: 'Chats', selected: true })).toBeInTheDocument();
+      expect(screen.getByText('Chats body')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Watchlist', selected: false })).toBeInTheDocument();
+    });
+
     it('the strip icons open the drawer on their own tab', async () => {
       const user = userEvent.setup();
       await mountShell(1000, '/stocks/RELIANCE');
@@ -290,6 +359,37 @@ describe('AppShell', () => {
     expect(prefs(c).dock.mobile).toBe('auto');
   });
 
+  it('the phone bottom bar has an Assistant cell after Watchlist, current on a chat too', async () => {
+    await mountShell(390, '/assistant/sample-chat-1');
+    const cells = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
+    expect(cells.map((cell) => cell.textContent)).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Watchlist', 'Assistant']);
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByTestId('assistant-working-mark')).toBeNull();
+  });
+
+  it('the phone Assistant cell says working while a run is away, and not on the chat that is running', async () => {
+    const user = userEvent.setup();
+    const chatSource = spySource({ send: endless });
+    await chatSource.createSession(null);
+    await mountShell(390, '/away', undefined, chatSource);
+    expect(screen.getByRole('link', { name: 'Assistant' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Start a run' }));
+    const cell = await screen.findByRole('link', { name: 'Assistant \u00b7 working' });
+    expect(cell).toHaveAttribute('href', '/assistant/sample-chat-1');
+    // A static mark that can be seen, built from text like the steps' own.
+    expect(within(cell).getByTestId('assistant-working-mark')).toHaveTextContent('\u25CF');
+
+    await user.click(screen.getByRole('button', { name: 'Open the chat' }));
+    const onChatCell = await screen.findByRole('link', { name: 'Assistant' });
+    expect(onChatCell).toHaveAttribute('href', '/assistant/sample-chat-1');
+    expect(screen.queryByTestId('assistant-working-mark')).toBeNull();
+
+    act(() => resetChatRuns());
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
+  });
+
   it('on mobile Ctrl B and Ctrl . are not default-prevented', async () => {
     await mountShell(390);
     for (const key of ['b', '.']) {
@@ -299,11 +399,202 @@ describe('AppShell', () => {
     }
   });
 
-  it('the rail tooltip for Assistant names the item and says why it is off', async () => {
+  it('the sidebar links to the assistant, with no SOON chip and no WORKING chip while nothing runs', async () => {
+    await mountShell(1500);
+    const assistant = screen.getByRole('link', { name: 'Assistant' });
+    expect(assistant).toHaveAttribute('href', '/assistant');
+    expect(assistant).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByRole('button', { name: /Assistant/ })).toBeNull();
+    expect(screen.queryByText('SOON')).toBeNull();
+    expect(screen.queryByText('WORKING')).toBeNull();
+  });
+
+  it('the Assistant item is current on a chat, not only on the list', async () => {
+    await mountShell(1500, '/assistant/sample-chat-1');
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('the sidebar shows WORKING while a run is away, and not on the chat that is running', async () => {
     const user = userEvent.setup();
-    await mountShell(1300);
-    await user.hover(screen.getByRole('button', { name: /Assistant/ }));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Assistant \u00b7 Coming in a later release');
+    const chatSource = spySource({ send: endless });
+    await chatSource.createSession(null);
+    await mountShell(1500, '/away', undefined, chatSource);
+    expect(screen.queryByText('WORKING')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Start a run' }));
+    expect(await screen.findByText('WORKING')).toBeInTheDocument();
+    const workingLink = screen.getByRole('link', { name: /Assistant/ });
+    expect(workingLink).toHaveTextContent('WORKING');
+    expect(workingLink).toHaveAttribute('href', '/assistant/sample-chat-1');
+
+    // On the chat that is running, the page shows it, so the sidebar is quiet.
+    await user.click(screen.getByRole('button', { name: 'Open the chat' }));
+    expect(await screen.findByRole('heading', { name: 'Assistant page' })).toBeInTheDocument();
+    expect(screen.queryByText('WORKING')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant/sample-chat-1');
+
+    // Leaving it brings the chip back; stopping the run takes it away and restores /assistant.
+    await user.click(screen.getByRole('button', { name: 'Go away' }));
+    expect(await screen.findByText('WORKING')).toBeInTheDocument();
+    act(() => resetChatRuns());
+    expect(screen.queryByText('WORKING')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
+  });
+
+  it('the rail Assistant link also points at the active run', async () => {
+    const user = userEvent.setup();
+    const chatSource = spySource({ send: endless });
+    await chatSource.createSession(null);
+    await mountShell(1300, '/away', undefined, chatSource);
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
+
+    await user.click(screen.getByRole('button', { name: 'Start a run' }));
+    expect(await screen.findByRole('link', { name: /Assistant/ })).toHaveAttribute('href', '/assistant/sample-chat-1');
+    act(() => resetChatRuns());
+    expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
+  });
+
+  it('points the Assistant link at the newest active run when more than one runs', async () => {
+    const user = userEvent.setup();
+    const chatSource = spySource({ send: endless });
+    function TwoRunControls() {
+      const { send } = useChatRunApi();
+      return (
+        <>
+          <button type="button" onClick={() => void send('chat-old', 'First', null)}>
+            Start old run
+          </button>
+          <button type="button" onClick={() => void send('chat-new', 'Second', null)}>
+            Start new run
+          </button>
+        </>
+      );
+    }
+    setWidth(1500);
+    controller = createPrefsController(emptyStore);
+    await renderApp(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="away" element={<TwoRunControls />} />
+        </Route>
+      </Routes>,
+      { path: '/away', controller, chatSource },
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Start old run' }));
+    expect(await screen.findByRole('link', { name: /Assistant/ })).toHaveAttribute('href', '/assistant/chat-old');
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await user.click(screen.getByRole('button', { name: 'Start new run' }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('link', { name: /Assistant/ })).toHaveAttribute('href', '/assistant/chat-new'),
+    );
+  });
+
+  it.each([
+    { surface: 'sidebar', width: 1500, activeClass: sidebarStyles.active },
+    { surface: 'rail', width: 1300, activeClass: sidebarStyles.active },
+    { surface: 'phone bottom bar', width: 390, activeClass: bottomBarStyles.active },
+  ])(
+    'keeps aria-current="page" and active styling on the $surface Assistant link at /assistant and /assistant/other while a run is active',
+    async ({ width, activeClass }) => {
+      const user = userEvent.setup();
+      const chatSource = spySource({ send: endless });
+      function NavProbe() {
+        const { send } = useChatRunApi();
+        const navigate = useNavigate();
+        return (
+          <>
+            <button type="button" onClick={() => void send('sample-chat-1', 'Hello', null)}>
+              Start a run
+            </button>
+            <button type="button" onClick={() => void navigate('/assistant')}>
+              Go new chat
+            </button>
+            <button type="button" onClick={() => void navigate('/assistant/other')}>
+              Go other chat
+            </button>
+            <button type="button" onClick={() => void navigate('/away')}>
+              Go away
+            </button>
+          </>
+        );
+      }
+      setWidth(width);
+      controller = createPrefsController(emptyStore);
+      await renderApp(
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="away" element={<NavProbe />} />
+            <Route path="assistant" element={<NavProbe />} />
+            <Route path="assistant/:sessionId" element={<NavProbe />} />
+          </Route>
+        </Routes>,
+        { path: '/away', controller, chatSource },
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Start a run' }));
+      const awayLink = await screen.findByRole('link', { name: /^Assistant/ });
+      expect(awayLink).toHaveAttribute('href', '/assistant/sample-chat-1');
+      expect(awayLink).not.toHaveAttribute('aria-current');
+      expect(awayLink).not.toHaveClass(activeClass);
+
+      await user.click(screen.getByRole('button', { name: 'Go new chat' }));
+      const newChatLink = screen.getByRole('link', { name: /^Assistant/ });
+      expect(newChatLink).toHaveAttribute('href', '/assistant/sample-chat-1');
+      expect(newChatLink).toHaveAttribute('aria-current', 'page');
+      expect(newChatLink).toHaveClass(activeClass);
+
+      await user.click(screen.getByRole('button', { name: 'Go other chat' }));
+      const otherChatLink = screen.getByRole('link', { name: /^Assistant/ });
+      expect(otherChatLink).toHaveAttribute('href', '/assistant/sample-chat-1');
+      expect(otherChatLink).toHaveAttribute('aria-current', 'page');
+      expect(otherChatLink).toHaveClass(activeClass);
+
+      await user.click(screen.getByRole('button', { name: 'Go away' }));
+      const backAwayLink = screen.getByRole('link', { name: /^Assistant/ });
+      expect(backAwayLink).not.toHaveAttribute('aria-current');
+      expect(backAwayLink).not.toHaveClass(activeClass);
+    },
+  );
+
+  it('the rail tooltip says Assistant, and Assistant \u00b7 working while a run is away', async () => {
+    const user = userEvent.setup();
+    const chatSource = spySource({ send: endless });
+    await chatSource.createSession(null);
+    await mountShell(1300, '/away', undefined, chatSource);
+    const link = screen.getByRole('link', { name: 'Assistant' });
+    await user.hover(link);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/^Assistant$/);
+    await user.unhover(link);
+
+    await user.click(screen.getByRole('button', { name: 'Start a run' }));
+    await user.hover(await screen.findByRole('link', { name: /Assistant/ }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Assistant \u00b7 working');
+  });
+
+  it('page title follows the chat title, and a rename', async () => {
+    const chatSource = spySource();
+    await chatSource.createSession(null);
+    await chatSource.renameSession('sample-chat-1', 'Delivery spikes');
+    await mountShell(1500, '/assistant/sample-chat-1', undefined, chatSource);
+    await screen.findByRole('heading', { name: 'Assistant page' });
+    await vi.waitFor(() => expect(document.title).toBe('Delivery spikes \u00B7 Assistant \u00B7 FinAiMine'));
+
+    // The run writes a new title into the chat's cache the same way when the first question names it.
+    act(() => {
+      client?.setQueryData(['chat', 'session', 'sample-chat-1'], {
+        session: { id: 'sample-chat-1', title: 'Renamed chat', context: null, created_at: 'x', updated_at: 'x', message_count: 0 },
+        messages: [],
+      });
+    });
+    await vi.waitFor(() => expect(document.title).toBe('Renamed chat \u00B7 Assistant \u00B7 FinAiMine'));
+  });
+
+  it('page title says Assistant for a chat that does not exist', async () => {
+    await mountShell(1500, '/assistant/gone');
+    await screen.findByRole('heading', { name: 'Assistant page' });
+    expect(document.title).toBe('Assistant \u00B7 FinAiMine');
   });
 
   it('does not animate the columns until the saved layout has loaded', async () => {
@@ -312,13 +603,15 @@ describe('AppShell', () => {
       <QueryClientProvider client={createTestClient()}>
         <Tooltip.Provider>
           <MemoryRouter>
-            <PaletteProvider>
-              <Routes>
-                <Route element={<AppShell />}>
-                  <Route index element={<h1>Markets page</h1>} />
-                </Route>
-              </Routes>
-            </PaletteProvider>
+            <ChatRunProvider>
+              <PaletteProvider>
+                <Routes>
+                  <Route element={<AppShell />}>
+                    <Route index element={<h1>Markets page</h1>} />
+                  </Route>
+                </Routes>
+              </PaletteProvider>
+            </ChatRunProvider>
           </MemoryRouter>
         </Tooltip.Provider>
       </QueryClientProvider>,
@@ -392,5 +685,32 @@ describe('AppShell', () => {
     });
     expect(screen.getByRole('heading', { name: 'Markets page' })).toBeInTheDocument();
     expect(screen.getByRole('main').parentElement).toHaveAttribute('data-sidebar', 'expanded');
+  });
+
+  it('keeps focus in the composer on the first Send of a new chat, while other route changes still focus the heading', async () => {
+    const user = userEvent.setup();
+    const chatSource = spySource({ send: endless });
+    setWidth(1500);
+    controller = createPrefsController(emptyStore);
+    await renderApp(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="stocks" element={<h1>Stocks page</h1>} />
+          <Route path="assistant" element={<Assistant />} />
+          <Route path="assistant/:sessionId" element={<Assistant />} />
+        </Route>
+      </Routes>,
+      { path: '/assistant', controller, chatSource },
+    );
+
+    const box = screen.getByLabelText(COMPOSER_LABEL);
+    await user.type(box, 'First question{Enter}');
+
+    await screen.findByRole('button', { name: 'Stop' });
+    expect(box).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Assistant' })).not.toHaveFocus();
+
+    await user.click(screen.getByRole('link', { name: 'Stocks' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Stocks page' })).toHaveFocus();
   });
 });

@@ -10,7 +10,11 @@ import { TopBar } from './TopBar';
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
-const env = vi.hoisted(() => ({ workspaceUrl: 'http://localhost:8090', dataMode: 'api' as 'api' | 'sample' }));
+const env = vi.hoisted(() => ({
+  apiUrl: 'http://localhost:8000',
+  workspaceUrl: 'http://localhost:8090',
+  dataMode: 'api' as 'api' | 'sample',
+}));
 vi.mock('../../env', () => ({ env }));
 
 const emptyStore: PrefsStore = {
@@ -196,6 +200,7 @@ describe('TopBar user menu', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByRole('menu')).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Open Data workspace' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'FINAIMINE' }).closest('[aria-hidden="true"]')).toBeNull();
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();

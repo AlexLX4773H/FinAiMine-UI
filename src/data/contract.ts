@@ -389,3 +389,68 @@ export interface StateWriteOk {
   key: string;
   version: number;
 }
+
+// Chat sessions and the streamed turn (/api/chat/...)
+export type ChatContext = { kind: 'stock'; symbol: string } | { kind: 'watchlist' } | { kind: 'funds' };
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  context: ChatContext | null;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface ChatStep {
+  id: string;
+  tool: string;
+  label: string;
+  state: 'running' | 'done' | 'failed';
+  source: string | null;
+  as_of: string | null;
+}
+
+export interface SourceRef {
+  table: string;
+  as_of: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  status: 'complete' | 'stopped' | 'failed';
+  steps: ChatStep[];
+  sources: SourceRef[];
+  context: ChatContext | null;
+  created_at: string;
+  elapsed_ms: number | null;
+}
+
+export interface ChatSessionsResponse {
+  sessions: ChatSession[];
+  next_cursor: string | null;
+}
+
+export interface ChatSessionDetail {
+  session: ChatSession;
+  messages: ChatMessage[];
+}
+
+export interface ChatStatus {
+  provider: string;
+  model: string;
+  available: boolean;
+  loaded: boolean;
+}
+
+export type ChatEvent =
+  | { event: 'accepted'; data: { user_message: ChatMessage; assistant_message_id: string } }
+  | { event: 'status'; data: { phase: 'queued'; ahead: number } | { phase: 'loading_model' | 'thinking' | 'writing' } }
+  | { event: 'step'; data: ChatStep }
+  | { event: 'reasoning'; data: { text: string } }
+  | { event: 'token'; data: { text: string } }
+  | { event: 'title'; data: { title: string } }
+  | { event: 'done'; data: { message: ChatMessage } }
+  | { event: 'error'; data: { code: 'model_unavailable' | 'timeout' | 'internal'; message: string; partial: ChatMessage | null } };

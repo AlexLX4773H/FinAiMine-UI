@@ -52,3 +52,16 @@ export class TooLargeError extends Error {
     this.name = 'TooLargeError';
   }
 }
+
+/** The chat cannot accept a new turn right now (HTTP 409 already answering, or HTTP 429 queue full). */
+export class BusyError extends Error {
+  readonly detail: string;
+  readonly status: number | null;
+
+  constructor(detail: string, status: number | null = null) {
+    super(detail);
+    this.name = 'BusyError';
+    this.detail = detail;
+    this.status = status;
+  }
+}

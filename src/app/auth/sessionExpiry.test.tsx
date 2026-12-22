@@ -2,14 +2,22 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { StrictMode } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChatSourceProvider } from '../../data/chat/ChatSourceContext';
+import { createSampleChatSource } from '../../data/chat/sample';
 import { AuthError } from '../../data/errors';
 import { createQueryClient, useOverview } from '../../data/queries';
 import { reportSessionExpired } from '../../data/session';
 import { env } from '../../env';
+import { ChatRunProvider, resetChatRuns } from '../../features/assistant/ChatRunProvider';
+import { COMPOSER_LABEL } from '../../features/assistant/copy';
+import { PENDING_DRAFT_KEY } from '../../features/assistant/pendingDraft';
+import { spySource } from '../../features/assistant/assistantTestKit';
 import { PrefsProvider } from '../../lib/prefs/PrefsProvider';
 import { usePref } from '../../lib/prefs/usePref';
+import Assistant from '../../pages/Assistant';
 import { createFakeStateServer } from '../../test/fakeStateServer';
 import { AuthGate } from './AuthGate';
 
@@ -60,12 +68,18 @@ async function mount(child: 'page' | 'saver', server = createFakeStateServer()) 
 }
 
 beforeEach(() => {
+  resetChatRuns();
   source.me.mockReset();
   source.overview.mockReset();
   window.sessionStorage.clear();
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  act(() => {
+    resetChatRuns();
+  });
+  vi.unstubAllGlobals();
+});
 
 describe('a session that ends while the app is open', () => {
   it('a data query answered 401 leads to sign-in, with next set to where the user was', async () => {
@@ -115,5 +129,84 @@ describe('a session that ends while the app is open', () => {
       reportSessionExpired(client);
     });
     expect(source.me).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores typed assistant question and context on 401, carries the path in next, and restores after sign-in without duplicating under StrictMode', async () => {
+    const user = userEvent.setup();
+    const assign = vi.fn();
+    vi.stubGlobal('location', { href: 'http://localhost:5173/assistant?about=RELIANCE', assign });
+    source.me.mockResolvedValueOnce(ME).mockRejectedValueOnce(new AuthError()).mockResolvedValue(ME);
+
+    const inner = createSampleChatSource();
+    const chatSource = spySource({
+      createSession: async () => {
+        throw new AuthError();
+      },
+      listSessions: () => inner.listSessions(),
+    });
+    const server = createFakeStateServer();
+    const client = createQueryClient();
+
+    const mountAssistant = (strict = false) => {
+      const tree = (
+        <QueryClientProvider client={client}>
+          <PrefsProvider
+            mode="server"
+            apiUrl="http://api.test"
+            fetchFn={server.fetchFn}
+            storage={window.sessionStorage}
+            onAuthError={() => reportSessionExpired(client)}
+          >
+            <Tooltip.Provider>
+              <MemoryRouter initialEntries={['/assistant?about=RELIANCE']}>
+                <ChatSourceProvider source={chatSource}>
+                  <ChatRunProvider>
+                    <AuthGate>
+                      <Routes>
+                        <Route path="/assistant" element={<Assistant />} />
+                        <Route path="/assistant/:sessionId" element={<Assistant />} />
+                      </Routes>
+                    </AuthGate>
+                  </ChatRunProvider>
+                </ChatSourceProvider>
+              </MemoryRouter>
+            </Tooltip.Provider>
+          </PrefsProvider>
+        </QueryClientProvider>
+      );
+      return render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+    };
+
+    const first = mountAssistant();
+    const box = await screen.findByLabelText(COMPOSER_LABEL);
+    await user.click(screen.getByRole('button', { name: 'About: funds' }));
+    await user.type(box, 'Is RELIANCE above its 200-day average?{Enter}');
+
+    await screen.findByRole('heading', SIGN_IN);
+    expect(JSON.parse(window.sessionStorage.getItem(PENDING_DRAFT_KEY) ?? 'null')).toEqual({
+      sessionId: null,
+      text: 'Is RELIANCE above its 200-day average?',
+      context: { kind: 'funds' },
+    });
+
+    await user.click(screen.getByRole('link', { name: 'Sign in' }));
+    expect(assign).toHaveBeenCalledWith(
+      `${env.workspaceUrl}/login?next=${encodeURIComponent('http://localhost:5173/assistant?about=RELIANCE')}`,
+    );
+    first.unmount();
+
+    // Fresh signed-in mount (simulating the browser return from workspace login), under StrictMode.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['me'] });
+    });
+    mountAssistant(true);
+
+    const restoredBox = (await screen.findByLabelText(COMPOSER_LABEL)) as HTMLTextAreaElement;
+    expect(restoredBox.value).toBe('Is RELIANCE above its 200-day average?');
+    expect(screen.getByRole('button', { name: 'About: funds' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'About: RELIANCE' })).toHaveAttribute('aria-pressed', 'false');
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
+    expect(chatSource.createSession).toHaveBeenCalledTimes(1);
+    expect(chatSource.send).not.toHaveBeenCalled();
   });
 });

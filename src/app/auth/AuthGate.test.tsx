@@ -93,6 +93,40 @@ describe('AuthGate', () => {
     expect(screen.queryByText(/not a function/)).toBeNull();
   });
 
+  it('names the API host UI address as a link when opened on a different hostname', async () => {
+    vi.stubGlobal('location', {
+      protocol: 'http:',
+      hostname: '127.0.0.1',
+      port: '5173',
+      pathname: '/assistant',
+      href: 'http://127.0.0.1:5173/assistant',
+    });
+    source.me.mockRejectedValue(new UnavailableError('Failed to fetch'));
+    await mount();
+
+    const expected = 'http://localhost:5173/assistant';
+    const message = screen.getByText((_, node) => node?.tagName === 'P' && node.textContent === `Open FinAiMine at ${expected}. Sign-in only works on that address.`);
+    expect(message).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: expected })).toHaveAttribute('href', expected);
+    expect(screen.queryByText(/Can't reach FinAiMine right now/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('omits the port colon when location.port is empty on a different hostname', async () => {
+    vi.stubGlobal('location', {
+      protocol: 'https:',
+      hostname: '127.0.0.1',
+      port: '',
+      pathname: '/',
+      href: 'https://127.0.0.1/',
+    });
+    source.me.mockRejectedValue(new UnavailableError('Failed to fetch'));
+    await mount();
+
+    const expected = 'https://localhost/';
+    expect(screen.getByRole('link', { name: expected })).toHaveAttribute('href', expected);
+  });
+
   it('Try again fetches the user again and then shows the app', async () => {
     const user = userEvent.setup();
     source.me.mockRejectedValueOnce(new UnavailableError()).mockResolvedValue(ME);

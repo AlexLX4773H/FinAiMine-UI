@@ -4,6 +4,15 @@ import { useLocation } from 'react-router-dom';
 /** How long a page may take to draw its heading before the page itself is left holding focus. */
 const HEADING_WAIT_MS = 3000;
 
+function wantsKeepFocus(state: unknown): boolean {
+  return (
+    typeof state === 'object' &&
+    state !== null &&
+    'keepFocus' in state &&
+    Boolean((state as { keepFocus?: unknown }).keepFocus)
+  );
+}
+
 /**
  * A client-side route change replaces the page without a page load, so a keyboard or screen reader user would be left on a
  * link that is no longer there. On a change of path (not the first load, and not a change of the query alone) focus goes to
@@ -13,12 +22,15 @@ const HEADING_WAIT_MS = 3000;
  * this put it: once the user has moved on, it is left alone. The title is `useDocumentTitle`'s.
  */
 export function useFocusOnRouteChange(main: RefObject<HTMLElement>): void {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const previous = useRef(pathname);
+  const keepFocus = wantsKeepFocus(location.state);
 
   useEffect(() => {
     if (previous.current === pathname) return undefined;
     previous.current = pathname;
+    if (keepFocus) return undefined;
     const page = main.current;
     if (!page) return undefined;
 
@@ -49,5 +61,5 @@ export function useFocusOnRouteChange(main: RefObject<HTMLElement>): void {
       watcher.disconnect();
       clearTimeout(giveUp);
     };
-  }, [pathname, main]);
+  }, [pathname, keepFocus, main]);
 }

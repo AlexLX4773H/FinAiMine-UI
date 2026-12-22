@@ -221,6 +221,80 @@ These hold the signed-in user's saved UI state.
 
 The server stores `value` as JSON and never interprets it. The shapes are owned by the UI (`src/lib/prefs/schema.ts`).
 
-### `POST /api/chat`, `POST /api/stocks/{symbol}/chat`
+### Chat sessions and the streamed turn (`/api/chat/...`)
 
-These are unchanged for now (Assistant plan). They need sign-in like everything else.
+All routes need sign-in (401/503 as today). Writes (`POST`, `PATCH`, `DELETE`) also need `Content-Type: application/json` and an allowed `Origin` (`require_json_write`); `DELETE` sends `{}`. A session that is missing **or belongs to someone else** is **404** `{"detail": "No such chat."}`, so another user's chat ids can't be probed.
+
+```ts
+type ChatContext = { kind: "stock"; symbol: string } | { kind: "watchlist" } | { kind: "funds" };
+
+type ChatSession = {
+  id: string;                       // opaque (uuid4 hex)
+  title: string;                    // from the first question; "New chat" until then
+  context: ChatContext | null;      // the context chip the chat started with
+  created_at: string; updated_at: string;   // ISO 8601 with +05:30
+  message_count: number;
+};
+
+type ChatStep = {
+  id: string;                       // the tool call id
+  tool: string;                     // e.g. "get_stock"
+  label: string;                    // plain words, e.g. "Reading RELIANCE"
+  state: "running" | "done" | "failed";
+  source: string | null;            // comma-separated table keys, as in the contract
+  as_of: string | null;             // YYYY-MM-DD
+};
+
+type SourceRef = { table: string; as_of: string | null };
+
+type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;                     // markdown for the assistant; plain for the user
+  status: "complete" | "stopped" | "failed";   // always "complete" for user messages
+  steps: ChatStep[];                // [] for user messages
+  sources: SourceRef[];             // de-duplicated, in the order first used
+  context: ChatContext | null;      // the context chip sent with a user message
+  created_at: string;
+  elapsed_ms: number | null;        // assistant only: send to last event
+};
+```
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/chat/status` | | `{ provider: "ollama", model: string, available: boolean, loaded: boolean }`. `available` = Ollama answered and has the model; `loaded` = the model is in memory now (`/api/ps`). Asks Ollama with a 2 s timeout; never 500s. |
+| `GET /api/chat/sessions?cursor=&limit=` | | `{ sessions: ChatSession[], next_cursor: string \| null }`, newest `updated_at` first, `limit` 1–100 (default 30). |
+| `POST /api/chat/sessions` | `{ context?: ChatContext \| null }` | **201** `ChatSession` |
+| `GET /api/chat/sessions/{id}` | | `{ session: ChatSession, messages: ChatMessage[] }`, oldest first |
+| `PATCH /api/chat/sessions/{id}` | `{ title: string }` (1–80 chars after trimming) | `ChatSession` |
+| `DELETE /api/chat/sessions/{id}` | `{}` | **204** |
+| `POST /api/chat/sessions/{id}/messages` | `{ text: string, context?: ChatContext \| null }` (`text` 1–4000 chars after trimming) | **200** `text/event-stream` (below). Before the stream starts: **404** unknown session, **409** `{"detail": "This chat is already answering."}`, **422** bad body, **429** `{"detail": "The assistant is busy. Try again in a minute."}` when the queue is full. |
+
+The old `POST /api/chat`, `POST /api/stocks/{symbol}/chat` and `WebSocket /ws/chat` are removed.
+
+#### Stream events
+
+Each event is `event: <name>` plus `data: <json>`. Keep-alive comments are sent while nothing else is (FastAPI's built-in keep-alive). **The last event is always exactly one `done` or one `error`.**
+
+| Event | Data | When |
+|---|---|---|
+| `accepted` | `{ user_message: ChatMessage, assistant_message_id: string }` | first, once the user message is stored |
+| `status` | `{ phase: "queued", ahead: number }` \| `{ phase: "loading_model" }` \| `{ phase: "thinking" }` \| `{ phase: "writing" }` | on each phase change. `ahead` (≥ 1) is how many questions start before this one: the turns waiting in front of it, plus 1 for the run in progress (exact for the default of one run at a time); sent again whenever it drops. `loading_model` when Ollama reports the model isn't loaded; `thinking` while waiting for the model's next move; `writing` at the first answer token |
+| `step` | `ChatStep` | when a tool starts (`running`) and when it ends (`done`/`failed`), same `id` |
+| `reasoning` | `{ text: string }` | only when `OLLAMA_THINK=true`: the model's reasoning, in pieces |
+| `token` | `{ text: string }` | a piece of the answer |
+| `title` | `{ title: string }` | after the first question of a chat sets its title |
+| `done` | `{ message: ChatMessage }` | the stored assistant message (status `complete` or `stopped`) |
+| `error` | `{ code: "model_unavailable" \| "timeout" \| "internal", message: string, partial: ChatMessage \| null }` | the run failed; `message` is the copy to show, `partial` the stored failed assistant message (with any text written so far), or `null` when nothing was stored |
+
+**Stop:** the browser aborts the request. The server notices the disconnect, cancels the run (freeing the model), and stores the partial answer with status `stopped`. What aborts: **Stop**, deleting the chat while it answers, and closing or reloading the tab (the window's `pagehide`; never a React remount). What does **not** abort: moving to another page of the app or another chat. The run lives above the routes, so a user can open a stock chart while a slow answer is written, and come back to it still streaming (agreed with Grok; this reverses the first draft).
+
+#### Rules
+
+- **One run per chat** (409 otherwise) and **one model run at a time** across the service (`CHAT_MAX_CONCURRENT_RUNS=1`); up to `CHAT_MAX_QUEUE=8` turns wait, each told its place (`status: queued`); beyond that, 429.
+- **Run limits:** at most 4 tool rounds per answer. Two timeouts, both ending in `error: timeout` with the partial text kept: **idle** `CHAT_IDLE_TIMEOUT_S=180` (no token, reasoning or tool result from the model for that long; a cold start measured about 90 s to its first output) and **overall** `CHAT_RUN_TIMEOUT_S=600` from leaving the queue. A slow run that keeps making progress is never cut off by the idle timeout.
+- **History sent to the model:** the chat's last 10 messages, each cut to 2,000 characters. Old tool results are not replayed; instead each past assistant message ends with one line naming its steps (`Steps: Reading RELIANCE prices, year to date; Reading the market overview`), so a follow-up such as "And TCS?" knows what was looked up.
+- **No reasoning leak:** with `OLLAMA_THINK=false`, any `<think>…</think>` text the model still emits is dropped from tokens and from the stored answer.
+- **Title:** the first question, whitespace collapsed, cut at a word boundary to 60 characters plus `…`. No extra model call.
+- **Sources** are collected by the server from the tools that ran (each tool result carries `source` and `as_of`), never parsed from the model's text.
+- **Context prefetch** (my call, for speed): when a turn's context is a stock, the server runs `get_stock` for it before the model starts, shows it as a step, and gives the result to the model. This saves one slow model round on the most common question.

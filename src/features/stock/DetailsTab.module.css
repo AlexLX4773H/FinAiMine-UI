@@ -99,6 +99,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The link at the top sits against the section rows, so it carries its own 24px target (WCAG 2.5.8). */
+.ask {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-bottom: var(--space-2);
+}
+
 .link {
   align-self: flex-start;
   color: var(--platinum);

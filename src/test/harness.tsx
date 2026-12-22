@@ -1,10 +1,14 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
 import { PaletteContext, PaletteProvider, type PaletteApi } from '../app/palette/PaletteContext';
+import { ChatSourceProvider } from '../data/chat/ChatSourceContext';
+import { createSampleChatSource } from '../data/chat/sample';
+import type { ChatSource } from '../data/chat/types';
+import { ChatRunProvider } from '../features/assistant/ChatRunProvider';
 import type { PrefsController } from '../lib/prefs/controller';
 import { PrefsContext } from '../lib/prefs/usePref';
 
@@ -27,6 +31,8 @@ export interface HarnessOptions {
   controller?: PrefsController | null;
   /** Replaces the palette so a test can see `open` being called. */
   palette?: PaletteApi;
+  /** Chat backend. Defaults to a fresh sample source. */
+  chatSource?: ChatSource;
 }
 
 /** A query client that never retries, so a failing query reaches its error state at once. */
@@ -35,9 +41,18 @@ export function createTestClient(): QueryClient {
 }
 
 /** Everything the shell's parts need around them: data, saved prefs, tooltips, the palette and a router. */
-export function Harness({ children, path = '/', client, controller = null, palette }: HarnessOptions & { children: ReactNode }) {
+export function Harness({
+  children,
+  path = '/',
+  client,
+  controller = null,
+  palette,
+  chatSource,
+}: HarnessOptions & { children: ReactNode }) {
   const queries = client ?? createTestClient();
-  // Inside the router, as in the app: the palette will navigate.
+  const sampleChat = useMemo(() => createSampleChatSource(), []);
+  const source = chatSource ?? sampleChat;
+  // Inside the router, as in the app: the palette and chat runs will navigate.
   const withPalette = palette ? (
     <PaletteContext.Provider value={palette}>{children}</PaletteContext.Provider>
   ) : (
@@ -47,7 +62,11 @@ export function Harness({ children, path = '/', client, controller = null, palet
     <QueryClientProvider client={queries}>
       <PrefsContext.Provider value={controller}>
         <Tooltip.Provider delayDuration={0}>
-          <MemoryRouter initialEntries={[path]}>{withPalette}</MemoryRouter>
+          <MemoryRouter initialEntries={[path]}>
+            <ChatSourceProvider source={source}>
+              <ChatRunProvider>{withPalette}</ChatRunProvider>
+            </ChatSourceProvider>
+          </MemoryRouter>
         </Tooltip.Provider>
       </PrefsContext.Provider>
     </QueryClientProvider>

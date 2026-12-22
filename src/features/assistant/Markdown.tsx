@@ -1,0 +1,53 @@
+import { memo } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import styles from './Markdown.module.css';
+
+const REMARK_PLUGINS = [remarkGfm];
+const SAFE_URL = /^https?:\/\//i;
+
+/** Only absolute http and https addresses survive; anything else (javascript:, data:, mailto:, relative) becomes empty. */
+function urlTransform(url: string): string {
+  return SAFE_URL.test(url) ? url : '';
+}
+
+const components: Components = {
+  a({ href, children }) {
+    // A link that was not safe has no address left: keep its words, drop the link.
+    if (!href) return <span>{children}</span>;
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  },
+  // The assistant does not load pictures from other sites: its alt text stands in.
+  img({ alt }) {
+    return alt ? <span>{alt}</span> : null;
+  },
+  table({ children }) {
+    return (
+      <div className={styles.scroll}>
+        <table>{children}</table>
+      </div>
+    );
+  },
+  // The page owns the h1; an answer's headings sit under it.
+  h1: ({ children }) => <h2>{children}</h2>,
+  h2: ({ children }) => <h2>{children}</h2>,
+  h3: ({ children }) => <h2>{children}</h2>,
+  h4: ({ children }) => <h3>{children}</h3>,
+  h5: ({ children }) => <h3>{children}</h3>,
+  h6: ({ children }) => <h3>{children}</h3>,
+};
+
+/** An assistant answer as markdown: GFM tables, no raw HTML, only http(s) links, opened in a new tab. */
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  return (
+    <div className={styles.root}>
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} skipHtml urlTransform={urlTransform} components={components}>
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+});

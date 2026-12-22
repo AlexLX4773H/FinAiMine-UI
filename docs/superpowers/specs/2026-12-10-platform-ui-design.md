@@ -18,7 +18,7 @@ The world is **pinned** by the owner: *"The theme should be similar - Black Gold
 
 **Goals**
 
-1. A multi-page app with real, shareable URLs. The pages are Markets, Stocks, a stock page, Funds, a fund page, News, and Assistant (designed here, built later).
+1. A multi-page app with real, shareable URLs. The pages are Markets, Stocks, a stock page, Funds, a fund page, News, and Assistant (designed here, built in the [Assistant UI plan](2026-12-21-assistant-design.md)).
 2. A stock chart with TradingView-level tools: built-in indicators, drawing tools, the user's own formulas and compare overlays. Layouts and drawings are saved per user.
 3. The shell the owner chose: a sidebar like the Data workspace's, with icons, that collapses to an icon rail, and a watchlist dock on the right that also collapses.
 4. Sign-in with the Data workspace accounts.
@@ -221,7 +221,7 @@ They are assigned in that order and cycle. Gold, silver, `--up` and `--down` are
 │ ☰ News         │                                                        │ RELIANCE  2,941.10  ▲│
 │ ASK            │                                                        │ TCS       3,812.55  ▼│
 │ ✦ Assistant    │                                                        │ HDFCBANK  1,702.20  ▲│
-│   SOON         │                                                        │ PPFAS Flexi  86.43  ▲│
+│                │                                                        │ PPFAS Flexi  86.43  ▲│
 │                │                                                        │                      │
 │ «  Collapse    │                                                        │ + Add                │
 └────────────────┴────────────────────────────────────────────────────────┴──────────────────────┘
@@ -243,7 +243,7 @@ They are assigned in that order and cycle. Gold, silver, `--up` and `--down` are
 - **Expanded:** 220px, the workspace's `.sidebar` and `.nav-link` styling (a 3px gold left border on the active item), plus an 18px icon before each label.
 - **Sections:**
   - `EXPLORE`: Markets, Stocks, Funds, News.
-  - `ASK`: Assistant, with a `SOON` chip until it's built. The item is disabled with a tooltip *"Coming in a later release"*.
+  - `ASK`: Assistant, a link to `/assistant`. While an answer is being written in a chat that is not on screen it carries a `WORKING` chip (the rail's tooltip says *Assistant · working* instead).
 - **Collapsed rail:** 56px, icons only, with a tooltip on hover and focus. The active item keeps the gold left border.
 - **Toggle:** the `«` / `»` button at the bottom, or `Ctrl B`.
 
@@ -273,7 +273,7 @@ They are assigned in that order and cycle. Gold, silver, `--up` and `--down` are
 | ≥ 1440 | expanded | open |
 | 1200–1439 | rail | open |
 | 960–1199 | rail | collapsed; opening it **overlays** content as a drawer (with focus trap and `Esc` to close) |
-| < 960 | hidden; a **bottom tab bar** replaces it: Markets, Stocks, Funds, News, Watchlist | the Watchlist tab is a full page; *Details* becomes sections below the chart |
+| < 960 | hidden; a **bottom tab bar** replaces it: Markets, Stocks, Funds, News, Watchlist, Assistant (marked, and named *Assistant · working*, while an answer is written in a chat that is not on screen) | the Watchlist tab is a full page; *Details* becomes sections below the chart |
 
 A manual toggle overrides the default for that width band and persists per user. "Auto" returns when the user resets layout in the user menu.
 
@@ -464,7 +464,7 @@ News                                                  Times in IST · updated 9 
 - **Empty filtered result:** *"No articles match these filters in the last 7 days."* with *Widen to 30 days* and *Clear filters*.
 - **Data needed:** `GET /api/news` (§10).
 
-### 8.7 Assistant — `/assistant` (designed now, built in a later plan)
+### 8.7 Assistant — `/assistant` (built; the full design is [`2026-12-21-assistant-design.md`](2026-12-21-assistant-design.md) §9)
 
 - **Layout:** a single conversation column (max width 760px, centred) with an input fixed at the bottom. No chat bubbles: user turns are right-aligned plain text on `--surface-2`, and assistant turns are full-width text with markdown tables allowed.
 - **Context chips** above the input (*About: RELIANCE*, *About: my watchlist*, *About: funds*) set what the assistant may look at.
@@ -474,8 +474,7 @@ News                                                  Times in IST · updated 9 
   - *Learning to invest*: "What does delivery % tell me?"
   - *What to watch out for*: "What are the risks of buying after a big delivery spike?"
 - **Every answer** ends with **Sources** chips (table + as-of date, e.g. `gold_stock_features · 9 Dec`) and *Not financial advice.*
-- **Entry points** (later): *Ask about this stock* in the stock page dock, and an *Ask* action in the command palette.
-- **Until built:** the nav item is disabled with a `SOON` chip. The route renders a short page that says what is coming and offers no fake chat.
+- **Entry points:** the sidebar item, *Ask about RELIANCE* in the stock page's Details (`/assistant?about=RELIANCE`), and in the command palette the *Assistant* page and, while typing, *Ask the assistant: "…"*, which opens a new chat and sends it.
 
 ### 8.8 Explain on demand (mixed audience)
 
@@ -763,7 +762,7 @@ The UI can be built and demonstrated end to end in sample mode before any of the
 6. **Saved state** lives in the browser per user first, then moves to the server when FinAiMine-AI adds `/api/me/state/{key}`.
 7. **Formulas** use our own parser (no `eval`, no third-party expression library).
 8. **Explanations** on by default, and can be switched off.
-9. **Assistant nav item** visible but disabled with `SOON` until it's built.
+9. **Assistant nav item** was disabled with `SOON` until it was built; it is now a link, with a `WORKING` chip while an answer is written elsewhere.
 10. **Library choices** in §14 (React Router, TanStack Query, Radix, cmdk, sonner, Vitest, Playwright).
 
 ## 19. Left to the builder

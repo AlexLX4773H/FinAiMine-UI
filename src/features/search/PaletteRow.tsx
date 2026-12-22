@@ -3,8 +3,8 @@ import { Star } from 'lucide-react';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
 import { inr, level, navFmt } from '../../lib/format';
-import { NAV_ICON_SIZE, NAV_ICON_STROKE } from '../../app/layout/navItems';
-import type { Entry, Instrument } from './paletteEntries';
+import { ASSISTANT, NAV_ICON_SIZE, NAV_ICON_STROKE } from '../../app/layout/navItems';
+import { askLabel, type Entry, type Instrument } from './paletteEntries';
 import styles from './CommandPalette.module.css';
 
 interface PaletteRowProps {
@@ -70,16 +70,27 @@ function InstrumentRow({ item, watched }: { item: Instrument; watched: boolean }
 }
 
 export function PaletteRow({ entry, watched, onSelect }: PaletteRowProps) {
+  const disabled = entry.type === 'ask' && Boolean(entry.disabled);
   return (
-    <Command.Item value={entry.value} className={styles.item} onSelect={() => onSelect(entry)}>
-      {entry.type === 'page' ? (
+    <Command.Item value={entry.value} disabled={disabled} className={styles.item} onSelect={() => onSelect(entry)}>
+      {entry.type === 'page' && (
         <span className={styles.page}>
           <entry.Icon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden />
           {entry.label}
         </span>
-      ) : (
-        <InstrumentRow item={entry} watched={watched} />
       )}
+      {entry.type === 'ask' && (
+        <span className={styles.page}>
+          <ASSISTANT.Icon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden />
+          <span className={styles.who}>
+            <span className={styles.askText} title={entry.text}>
+              {askLabel(entry.text)}
+            </span>
+            {entry.description && <span className={styles.secondary}>{entry.description}</span>}
+          </span>
+        </span>
+      )}
+      {entry.type !== 'page' && entry.type !== 'ask' && <InstrumentRow item={entry} watched={watched} />}
     </Command.Item>
   );
 }

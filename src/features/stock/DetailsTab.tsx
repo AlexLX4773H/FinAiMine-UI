@@ -287,6 +287,9 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
   );
   return (
     <div className={styles.tab}>
+      <Link className={`${styles.link} ${styles.ask}`} to={`/assistant?about=${encodeURIComponent(detail.symbol)}`}>
+        Ask about {detail.symbol} <span aria-hidden="true">{'\u2192'}</span>
+      </Link>
       {section('vs_nifty', 'VS NIFTY 50', <VsNiftyCard symbol={detail.symbol} bars={bars} nifty={nifty} range={range} />)}
       {section('session', 'Session', <SessionRows q={detail.quote} />)}
       {section('technicals', 'Technicals', <TechnicalRows t={detail.technicals} q={detail.quote} />)}

@@ -1,0 +1,186 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-bottom: var(--space-3);
+}
+
+.section {
+  min-width: 0;
+}
+
+.day {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: center;
+  column-gap: var(--space-1);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+  transition: background-color var(--dur) var(--ease);
+}
+
+.row:hover {
+  background: var(--surface-2);
+}
+
+/* The open chat: the same selected look as a segmented item, a raised fill, a 1px gold outline and bright gold text. */
+.row[data-selected] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+
+.row[data-selected] .title {
+  color: var(--gold-bright);
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.title {
+  overflow: hidden;
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuButton,
+.iconButton {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: none;
+  color: var(--silver-dim);
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+
+.menuButton:hover,
+.iconButton:hover:not(:disabled) {
+  color: var(--platinum);
+  background: var(--border);
+}
+
+.iconButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* The dock clips its children, so focus rings sit inside the controls rather than outside. */
+a.link:focus-visible,
+.menuButton:focus-visible,
+.iconButton:focus-visible,
+.field:focus-visible,
+.more:focus-visible {
+  outline-offset: -2px;
+}
+
+.renameForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) 0;
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  background: var(--surface-2);
+  color: var(--platinum);
+  font: inherit;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.problem {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.more {
+  align-self: flex-start;
+  height: 28px;
+  margin: var(--space-3);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-btn);
+  background: none;
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.more:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--silver);
+}
+
+.more:disabled {
+  color: var(--silver-dim);
+  cursor: not-allowed;
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-4) var(--space-3);
+  color: var(--silver-dim);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.confirmLabel {
+  max-width: min(280px, calc(100vw - var(--space-4)));
+  overflow-wrap: anywhere;
+}

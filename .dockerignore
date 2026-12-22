@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-e2e
+.git
+.env*
+**/.env*
+!.env.example
+!.env.sample
+!deploy/.env.example
+test-results
+playwright-report
+.superpowers

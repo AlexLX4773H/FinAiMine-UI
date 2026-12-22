@@ -1,0 +1,88 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  background: var(--surface);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 200px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-input);
+  background: none;
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  resize: none;
+  overflow-y: auto;
+}
+
+.input::placeholder {
+  color: var(--silver-dim);
+}
+
+.button {
+  flex: none;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-btn);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+/* Send: the one gold fill on the page. */
+.send {
+  border: 1px solid transparent;
+  background: var(--gold);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.send:hover:not(:disabled) {
+  background: var(--gold-bright);
+}
+
+.send:disabled {
+  background: var(--surface-2);
+  color: var(--silver-dim);
+  cursor: not-allowed;
+}
+
+/* Stop: a tool button, because gold is Send's alone. */
+.stop {
+  border: 1px solid var(--border-control);
+  background: none;
+  color: var(--platinum);
+}
+
+.stop:hover {
+  background: var(--surface-2);
+  border-color: var(--silver);
+}
+
+.counter {
+  margin: 0;
+  align-self: flex-end;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
+}

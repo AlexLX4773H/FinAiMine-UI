@@ -1,4 +1,4 @@
-import { QueryCache, QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { NewsQuery } from './contract';
 import { AuthError, NotFoundError } from './errors';
 import { reportSessionExpired } from './session';
@@ -18,8 +18,8 @@ export const queryDefaults = {
 };
 
 /**
- * Any query refused with 401 means the session has ended, wherever it was asked. (The user's own query is the gate's to
- * read, and the app has no mutations.)
+ * Any query or mutation refused with 401 means the session has ended, wherever it was asked. (The user's own query is
+ * the gate's to read.)
  */
 export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
@@ -27,6 +27,11 @@ export function createQueryClient(): QueryClient {
     queryCache: new QueryCache({
       onError: (error, query) => {
         if (error instanceof AuthError && query.queryKey[0] !== 'me') reportSessionExpired(client);
+      },
+    }),
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        if (error instanceof AuthError) reportSessionExpired(client);
       },
     }),
   });

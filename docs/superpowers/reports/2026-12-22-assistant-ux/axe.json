@@ -1,0 +1,34 @@
+{
+  "desktop-empty": [],
+  "desktop-finished-chat": [],
+  "desktop-chats-menu-open": [
+    {
+      "id": "aria-hidden-focus",
+      "impact": "serious",
+      "help": "ARIA hidden element must not be focusable or contain focusable elements",
+      "nodes": [
+        "._skip_1bdcn_135",
+        "._head_1bdcn_31",
+        "nav",
+        "._body_6cr2y_29",
+        "._dock_6cr2y_73"
+      ]
+    }
+  ],
+  "desktop-delete-confirm": [
+    {
+      "id": "aria-hidden-focus",
+      "impact": "serious",
+      "help": "ARIA hidden element must not be focusable or contain focusable elements",
+      "nodes": [
+        "._skip_1bdcn_135",
+        "._head_1bdcn_31",
+        "nav",
+        "._body_6cr2y_29",
+        "._dock_6cr2y_73"
+      ]
+    }
+  ],
+  "phone-empty": [],
+  "phone-chats-drawer": []
+}
