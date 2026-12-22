@@ -207,6 +207,15 @@ function handleAuthOrBusy(error: unknown, client: QueryClient | null): boolean {
   return false;
 }
 
+function invalidateSessionQueries(sessionId: string, run: StoredRun): void {
+  if (run.abortReason === 'pagehide' || run.abortReason === 'delete') return;
+  writeIfOwned(() => {
+    if (!queryClientRef) return;
+    void queryClientRef.invalidateQueries({ queryKey: ['chat', 'session', sessionId] });
+    void queryClientRef.invalidateQueries({ queryKey: ['chat', 'sessions'] });
+  });
+}
+
 async function consumeTurn(
   source: ChatSource,
   sessionId: string,
@@ -215,10 +224,12 @@ async function consumeTurn(
   run: StoredRun,
 ): Promise<boolean> {
   const client = queryClientRef;
+  let sawEvent = false;
   try {
     for await (const event of source.send(sessionId, text, context, run.controller.signal)) {
       const current = runStore.get(sessionId);
       if (!current || current.controller !== run.controller) return true;
+      sawEvent = true;
 
       const nextState = runReducer(current.state, { type: 'event', event, at: Date.now() });
       current.state = nextState;
@@ -257,12 +268,14 @@ async function consumeTurn(
       finished.state = { ...finished.state, phase: 'stopped' };
       runStore.set(sessionId, finished);
       notify();
+      invalidateSessionQueries(sessionId, finished);
       return true;
     }
 
     finished.state = runReducer(finished.state, { type: 'ended_without_final' });
     runStore.set(sessionId, finished);
     notify();
+    invalidateSessionQueries(sessionId, finished);
     return true;
   } catch (error) {
     const current = runStore.get(sessionId);
@@ -280,6 +293,7 @@ async function consumeTurn(
       current.state = { ...current.state, phase: 'stopped' };
       runStore.set(sessionId, current);
       notify();
+      invalidateSessionQueries(sessionId, current);
       return true;
     }
 
@@ -291,6 +305,7 @@ async function consumeTurn(
     };
     runStore.set(sessionId, current);
     notify();
+    if (sawEvent) invalidateSessionQueries(sessionId, current);
     return true;
   }
 }
@@ -323,10 +338,15 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       runStore.clear();
       notify();
     };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) pageUnloading = false;
+    };
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
 
     return () => {
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
       listeners.delete(sync);
       mountedProviders -= 1;
       // Do not abort: StrictMode remounts, and route changes leave this provider mounted.

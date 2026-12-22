@@ -116,13 +116,14 @@ describe('createSampleChatSource', () => {
     expect(detailAfterSecond.session.title).toBe('How did RELIANCE do against the Nifty this year?');
   });
 
-  it('abort ends the turn as stopped with the text so far', async () => {
+  it('abort ends the stream silently without done or title, and stores the stopped partial and title', async () => {
     const source = createSampleChatSource();
     const session = await source.createSession(null);
     const ac = new AbortController();
 
     const events: ChatEvent[] = [];
     const tokensSeen: string[] = [];
+    let eventsAtAbort = -1;
 
     const running = (async () => {
       for await (const ev of source.send(session.id, FOUR_PROMPTS[0], null, ac.signal)) {
@@ -130,6 +131,7 @@ describe('createSampleChatSource', () => {
         if (ev.event === 'token') {
           tokensSeen.push(ev.data.text);
           if (tokensSeen.length === 3) {
+            eventsAtAbort = events.length;
             ac.abort();
           }
         }
@@ -139,12 +141,49 @@ describe('createSampleChatSource', () => {
     await vi.runAllTimersAsync();
     await running;
 
-    const doneEvents = events.filter((e): e is Extract<ChatEvent, { event: 'done' }> => e.event === 'done');
-    expect(doneEvents).toHaveLength(1);
-    expect(events[events.length - 1]).toBe(doneEvents[0]);
-    expect(doneEvents[0].data.message.status).toBe('stopped');
-    expect(doneEvents[0].data.message.text).toBe(tokensSeen.join(''));
     expect(tokensSeen).toHaveLength(3);
+    expect(events).toHaveLength(eventsAtAbort);
+    expect(events.some((e) => e.event === 'done')).toBe(false);
+    expect(events.some((e) => e.event === 'title')).toBe(false);
+
+    const detail = await source.getSession(session.id);
+    expect(detail.session.title).toBe(FOUR_PROMPTS[0]);
+    expect(detail.session.message_count).toBe(2);
+    expect(detail.messages).toHaveLength(2);
+    expect(detail.messages[1]?.status).toBe('stopped');
+    expect(detail.messages[1]?.text).toBe(tokensSeen.join(''));
+  });
+
+  it('abort mid-step emits nothing further and keeps the failed step in the stored partial', async () => {
+    const source = createSampleChatSource();
+    const session = await source.createSession(null);
+    const ac = new AbortController();
+
+    const events: ChatEvent[] = [];
+    let eventsAtAbort = -1;
+
+    const running = (async () => {
+      for await (const ev of source.send(session.id, FOUR_PROMPTS[0], null, ac.signal)) {
+        events.push(ev);
+        if (ev.event === 'step' && ev.data.state === 'running') {
+          eventsAtAbort = events.length;
+          ac.abort();
+        }
+      }
+    })();
+
+    await vi.runAllTimersAsync();
+    await running;
+
+    expect(events).toHaveLength(eventsAtAbort);
+    expect(events.some((e) => e.event === 'done')).toBe(false);
+    expect(events.some((e) => e.event === 'title')).toBe(false);
+
+    const detail = await source.getSession(session.id);
+    expect(detail.session.title).toBe(FOUR_PROMPTS[0]);
+    expect(detail.messages).toHaveLength(2);
+    expect(detail.messages[1]?.status).toBe('stopped');
+    expect(detail.messages[1]?.steps[0]?.state).toBe('failed');
   });
 
   it('the four starting prompts have their own answers', async () => {

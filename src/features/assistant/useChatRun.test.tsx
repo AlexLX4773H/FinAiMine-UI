@@ -1,17 +1,21 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, useState, type ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppToaster } from '../../app/layout/AppToaster';
 import { ChatSourceProvider } from '../../data/chat/ChatSourceContext';
+import { createHttpChatSource } from '../../data/chat/http';
 import { createSampleChatSource } from '../../data/chat/sample';
 import type { ChatSource } from '../../data/chat/types';
-import type { ChatEvent, ChatSession, ChatSessionDetail } from '../../data/contract';
+import type { ChatEvent, ChatMessage, ChatSession, ChatSessionDetail } from '../../data/contract';
 import { AuthError, BusyError } from '../../data/errors';
+import Assistant from '../../pages/Assistant';
+import { urlOf } from '../../test/urlOf';
 import { ChatRunProvider, resetChatRuns } from './ChatRunProvider';
-import { BUSY_FALLBACK, SEND_FAILED } from './copy';
+import { ChatsPanel } from './ChatsPanel';
+import { BUSY_FALLBACK, COMPOSER_LABEL, SEND_FAILED, STOPPED } from './copy';
 import { useChatRun } from './useChatRun';
 import { useDeleteSession } from './queries';
 
@@ -322,6 +326,35 @@ describe('useChatRun', () => {
     expect(cached?.messages).toEqual([]);
   });
 
+  it('pageshow clears pageUnloading after a bfcache restore', async () => {
+    const inner = createSampleChatSource();
+    const session = await inner.createSession(null);
+    const { client } = await renderChat({ source: inner, path: `/assistant/${session.id}` });
+    client.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], {
+      session,
+      messages: [],
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+    });
+
+    // A non-persisted pageshow does not clear pageUnloading.
+    await click('Send');
+    await flushTurn();
+    expect(client.getQueryData<ChatSessionDetail>(['chat', 'session', session.id])?.messages).toEqual([]);
+
+    // A persisted bfcache restore re-enables cache sync for subsequent turns.
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+
+    await click('Send');
+    await flushTurn();
+    expect(client.getQueryData<ChatSessionDetail>(['chat', 'session', session.id])?.messages).toHaveLength(2);
+  });
+
   it('a StrictMode remount does not abort an in-flight run', async () => {
     window.history.replaceState(null, '', '/assistant?sampleChat=slow');
     const signals: AbortSignal[] = [];
@@ -382,10 +415,11 @@ describe('useChatRun', () => {
     expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
   });
 
-  it('deleting a running chat aborts it', async () => {
+  it('deleting a running chat aborts it without invalidating the deleted session', async () => {
     const signals: AbortSignal[] = [];
     const inner = createSampleChatSource();
     const session = await inner.createSession(null);
+    const getSession = vi.spyOn(inner, 'getSession');
     const source = wrapSource(inner, signals);
     await renderChat({
       source,
@@ -401,12 +435,16 @@ describe('useChatRun', () => {
     await click('Send');
     await advance(400);
     expect(signals[0]?.aborted).toBe(false);
+    const getSessionCallsBeforeDelete = getSession.mock.calls.length;
 
     await click('Delete');
     await act(async () => {
       await Promise.resolve();
     });
     expect(signals[0]?.aborted).toBe(true);
+
+    await advance(1_000);
+    expect(getSession.mock.calls.length).toBe(getSessionCallsBeforeDelete);
   });
 
   it('stop ends the turn as stopped', async () => {
@@ -566,5 +604,347 @@ describe('useChatRun', () => {
       expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['me'] });
       expect(screen.getByTestId('path')).toHaveTextContent('/assistant');
     });
+  });
+});
+
+const encoder = new TextEncoder();
+
+function sseFrame(event: string, data: unknown): Uint8Array {
+  return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+function makeMessage(over: Partial<ChatMessage>): ChatMessage {
+  return {
+    id: 'msg-1',
+    role: 'user',
+    text: 'Hello',
+    status: 'complete',
+    steps: [],
+    sources: [],
+    context: null,
+    created_at: '2026-12-09T18:00:00+05:30',
+    elapsed_ms: null,
+    ...over,
+  };
+}
+
+describe('ChatRunProvider over HTTP source', () => {
+  beforeEach(() => {
+    resetChatRuns();
+    vi.useRealTimers();
+    toast.dismiss();
+  });
+
+  afterEach(() => {
+    act(() => {
+      resetChatRuns();
+      toast.dismiss();
+    });
+    vi.restoreAllMocks();
+  });
+
+  it('stop mid-stream refreshes the chat list and keeps the stored stopped turn visible on the next send', async () => {
+    const serverSession: ChatSession = {
+      id: 'http-chat-1',
+      title: 'New chat',
+      context: null,
+      created_at: '2026-12-09T18:00:00+05:30',
+      updated_at: '2026-12-09T18:00:00+05:30',
+      message_count: 0,
+    };
+    const storedMessages: ChatMessage[] = [];
+    let sessionCreated = false;
+    let turn = 0;
+
+    const u1 = makeMessage({ id: 'u1', role: 'user', text: 'First question' });
+    const a1Stopped = makeMessage({
+      id: 'a1',
+      role: 'assistant',
+      text: 'Partial HTTP answer',
+      status: 'stopped',
+      elapsed_ms: 420,
+    });
+    const u2 = makeMessage({ id: 'u2', role: 'user', text: 'Second question' });
+    const a2Done = makeMessage({
+      id: 'a2',
+      role: 'assistant',
+      text: 'Complete second answer',
+      status: 'complete',
+      elapsed_ms: 300,
+    });
+
+    const fetchFn = vi.fn<typeof fetch>(async (input, init) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/chat/status')) {
+        return new Response(
+          JSON.stringify({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: true }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+        sessionCreated = true;
+        return new Response(JSON.stringify(serverSession), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/chat/sessions')) {
+        return new Response(
+          JSON.stringify({ sessions: sessionCreated ? [{ ...serverSession }] : [], next_cursor: null }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith(`/api/chat/sessions/${serverSession.id}`) && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({ session: { ...serverSession }, messages: [...storedMessages] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith(`/api/chat/sessions/${serverSession.id}/messages`) && init?.method === 'POST') {
+        turn += 1;
+        if (turn === 1) {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(sseFrame('accepted', { user_message: u1, assistant_message_id: 'a1' }));
+              controller.enqueue(sseFrame('status', { phase: 'writing' }));
+              controller.enqueue(sseFrame('token', { text: 'Partial HTTP answer' }));
+              init.signal?.addEventListener(
+                'abort',
+                () => {
+                  serverSession.title = 'First question';
+                  serverSession.message_count = 2;
+                  storedMessages.splice(0, storedMessages.length, u1, a1Stopped);
+                },
+                { once: true },
+              );
+            },
+          });
+          return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+        }
+
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(sseFrame('accepted', { user_message: u2, assistant_message_id: 'a2' }));
+            controller.enqueue(sseFrame('token', { text: 'Complete second answer' }));
+            controller.enqueue(sseFrame('done', { message: a2Done }));
+            controller.close();
+          },
+        });
+        storedMessages.push(u2, a2Done);
+        serverSession.message_count = storedMessages.length;
+        return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      throw new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`);
+    });
+
+    const httpSource = createHttpChatSource('http://api.test', fetchFn);
+    const client = createTestClient();
+
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/assistant']}>
+          <ChatSourceProvider source={httpSource}>
+            <ChatRunProvider>
+              <ChatsPanel />
+              <Routes>
+                <Route path="/assistant" element={<Assistant />} />
+                <Route path="/assistant/:sessionId" element={<Assistant />} />
+              </Routes>
+            </ChatRunProvider>
+          </ChatSourceProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const box = await screen.findByLabelText(COMPOSER_LABEL);
+    fireEvent.change(box, { target: { value: 'First question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await screen.findByText('Partial HTTP answer');
+    expect(screen.getByRole('link', { name: 'New chat' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(container.querySelector('[data-run-phase="stopped"]')).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'First question' })).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText(COMPOSER_LABEL), { target: { value: 'Second question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await screen.findByText('Complete second answer');
+    const stoppedTurn = container.querySelector('[data-run-phase="stopped"]') as HTMLElement;
+    expect(stoppedTurn).not.toBeNull();
+    expect(within(stoppedTurn).getByText(STOPPED)).toBeInTheDocument();
+    expect(stoppedTurn).toHaveTextContent('Partial HTTP answer');
+    expect(screen.getAllByText('First question').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Second question')).toBeInTheDocument();
+  });
+
+  it.each(['ended_without_final', 'thrown_after_accepted'] as const)(
+    '%s over HTTP refreshes the session and keeps the stored failed turn on the next send',
+    async (mode) => {
+      const serverSession: ChatSession = {
+        id: 'http-cut-1',
+        title: 'New chat',
+        context: null,
+        created_at: '2026-12-09T18:00:00+05:30',
+        updated_at: '2026-12-09T18:00:00+05:30',
+        message_count: 0,
+      };
+      const storedMessages: ChatMessage[] = [];
+      let turn = 0;
+
+      const u1 = makeMessage({ id: 'u1', role: 'user', text: 'Cut question' });
+      const a1Failed = makeMessage({
+        id: 'a1',
+        role: 'assistant',
+        text: 'Before cut',
+        status: 'failed',
+        elapsed_ms: 210,
+      });
+      const u2 = makeMessage({ id: 'u2', role: 'user', text: 'Retry question' });
+      const a2Done = makeMessage({
+        id: 'a2',
+        role: 'assistant',
+        text: 'Recovered answer',
+        status: 'complete',
+        elapsed_ms: 250,
+      });
+
+      const fetchFn = vi.fn<typeof fetch>(async (input, init) => {
+        const url = urlOf(input);
+        if (url.endsWith('/api/chat/status')) {
+          return new Response(
+            JSON.stringify({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: true }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.endsWith('/api/chat/sessions')) {
+          return new Response(JSON.stringify({ sessions: [{ ...serverSession }], next_cursor: null }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.endsWith(`/api/chat/sessions/${serverSession.id}`) && (!init?.method || init.method === 'GET')) {
+          return new Response(
+            JSON.stringify({ session: { ...serverSession }, messages: [...storedMessages] }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.endsWith(`/api/chat/sessions/${serverSession.id}/messages`) && init?.method === 'POST') {
+          turn += 1;
+          if (turn === 1) {
+            serverSession.title = 'Cut question';
+            serverSession.message_count = 2;
+            storedMessages.splice(0, storedMessages.length, u1, a1Failed);
+            let step = 0;
+            const body = new ReadableStream<Uint8Array>({
+              pull(controller) {
+                if (step === 0) {
+                  step += 1;
+                  controller.enqueue(sseFrame('accepted', { user_message: u1, assistant_message_id: 'a1' }));
+                  controller.enqueue(sseFrame('token', { text: 'Before cut' }));
+                  if (mode === 'ended_without_final') controller.close();
+                  return;
+                }
+                controller.error(new Error('stream broke'));
+              },
+            });
+            return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+          }
+
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(sseFrame('accepted', { user_message: u2, assistant_message_id: 'a2' }));
+              controller.enqueue(sseFrame('token', { text: 'Recovered answer' }));
+              controller.enqueue(sseFrame('done', { message: a2Done }));
+              controller.close();
+            },
+          });
+          storedMessages.push(u2, a2Done);
+          serverSession.message_count = storedMessages.length;
+          return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+        }
+        throw new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`);
+      });
+
+      const httpSource = createHttpChatSource('http://api.test', fetchFn);
+      const client = createTestClient();
+
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[`/assistant/${serverSession.id}`]}>
+            <ChatSourceProvider source={httpSource}>
+              <ChatRunProvider>
+                <ChatsPanel />
+                <Routes>
+                  <Route path="/assistant/:sessionId" element={<Assistant />} />
+                </Routes>
+              </ChatRunProvider>
+            </ChatSourceProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      await screen.findByRole('link', { name: 'New chat' });
+      fireEvent.change(screen.getByLabelText(COMPOSER_LABEL), { target: { value: 'Cut question' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+      await waitFor(() => expect(screen.getByRole('link', { name: 'Cut question' })).toBeInTheDocument());
+      await waitFor(() => expect(client.getQueryData<ChatSessionDetail>(['chat', 'session', serverSession.id])?.messages).toHaveLength(2));
+
+      fireEvent.change(screen.getByLabelText(COMPOSER_LABEL), { target: { value: 'Retry question' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+      await screen.findByText('Recovered answer');
+      expect(screen.getByText('Before cut')).toBeInTheDocument();
+      expect(screen.getByText("This answer didn't finish.")).toBeInTheDocument();
+    },
+  );
+
+  it('a thrown error before accepted does not invalidate the session or list', async () => {
+    const serverSession: ChatSession = {
+      id: 'http-500-1',
+      title: 'Existing chat',
+      context: null,
+      created_at: '2026-12-09T18:00:00+05:30',
+      updated_at: '2026-12-09T18:00:00+05:30',
+      message_count: 0,
+    };
+    const fetchFn = vi.fn<typeof fetch>(async (input, init) => {
+      const url = urlOf(input);
+      if (url.endsWith(`/api/chat/sessions/${serverSession.id}/messages`) && init?.method === 'POST') {
+        return new Response(JSON.stringify({ detail: 'Server error' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`);
+    });
+
+    const httpSource = createHttpChatSource('http://api.test', fetchFn);
+    const client = createTestClient();
+    client.setQueryData<ChatSessionDetail>(['chat', 'session', serverSession.id], {
+      session: serverSession,
+      messages: [],
+    });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/assistant/${serverSession.id}`]}>
+          <ChatSourceProvider source={httpSource}>
+            <ChatRunProvider>
+              <Routes>
+                <Route path="/assistant/:sessionId" element={<ChatProbe sessionId={serverSession.id} />} />
+              </Routes>
+            </ChatRunProvider>
+          </ChatSourceProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(screen.getByTestId('phase')).toHaveTextContent('failed'));
+    expect(invalidate).not.toHaveBeenCalled();
   });
 });

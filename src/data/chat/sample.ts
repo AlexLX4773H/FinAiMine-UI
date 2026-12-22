@@ -458,6 +458,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
       let stopped = signal.aborted;
 
       try {
+        if (signal.aborted) return;
         yield { event: 'accepted', data: { user_message: cloneMessage(userMessage), assistant_message_id: assistantMessageId } };
         if (signal.aborted) stopped = true;
 
@@ -472,6 +473,10 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
         if (!stopped) {
           for (let i = 0; i < reply.steps.length; i++) {
+            if (signal.aborted) {
+              stopped = true;
+              break;
+            }
             const plan = reply.steps[i];
             const step: ChatStep = {
               id: `step-${i + 1}`,
@@ -486,7 +491,6 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
             if (!(await waitMs(STEP_MS, signal)) || signal.aborted) {
               step.state = 'failed';
-              yield { event: 'step', data: { ...step } };
               stopped = true;
               break;
             }
@@ -519,7 +523,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
         if (isFirstTurn) {
           entry.session.title = makeTitle(trimmed);
-          yield { event: 'title', data: { title: entry.session.title } };
+          if (!stopped) yield { event: 'title', data: { title: entry.session.title } };
         }
 
         const finishedAt = Date.now();
@@ -540,7 +544,9 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
         entry.session.updated_at = assistantMessage.created_at;
         entry.seq = seqCounter++;
 
-        yield { event: 'done', data: { message: cloneMessage(assistantMessage) } };
+        if (!stopped) {
+          yield { event: 'done', data: { message: cloneMessage(assistantMessage) } };
+        }
       } finally {
         activeRuns.delete(id);
       }
