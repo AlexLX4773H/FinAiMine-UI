@@ -407,7 +407,7 @@ describe('the conversation page', () => {
     expect(sendButton()).toBeDisabled();
   });
 
-  it('does not invalidate chat status when a turn ends with another error code', async () => {
+  it('invalidates chat status when a turn ends with another error code', async () => {
     const status = vi.fn<ChatSource['status']>().mockResolvedValue({
       provider: 'ollama',
       model: 'qwen3.8:latest',
@@ -422,7 +422,30 @@ describe('the conversation page', () => {
 
     await click(QUESTION);
     await waitFor(() => expect(container.querySelector('[data-run-phase="failed"]')).not.toBeNull());
-    expect(status).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+  });
+
+  it('invalidates chat status when a turn finishes so the asleep note disappears once loaded', async () => {
+    const status = vi
+      .fn<ChatSource['status']>()
+      .mockResolvedValueOnce({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: false })
+      .mockResolvedValueOnce({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: true });
+    const completing = scripted([
+      { event: 'accepted', data: { user_message: message({ id: 'u3', text: QUESTION }), assistant_message_id: 'a3' } },
+      { event: 'token', data: { text: 'Loaded answer.' } },
+      {
+        event: 'done',
+        data: { message: message({ id: 'a3', role: 'assistant', text: 'Loaded answer.', elapsed_ms: 1500 }) },
+      },
+    ]);
+    const { container } = await mountPage('/assistant', spySource({ status, send: completing }));
+
+    expect(screen.getByText(MODEL_ASLEEP)).toBeInTheDocument();
+    await click(QUESTION);
+
+    await waitFor(() => expect(container.querySelector('[data-run-phase="done"]')).not.toBeNull());
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(MODEL_ASLEEP)).toBeNull();
   });
 
   it('about param sets the stock chip and it is sent with the message', async () => {
