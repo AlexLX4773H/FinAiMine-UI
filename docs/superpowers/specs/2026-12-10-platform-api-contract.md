@@ -83,7 +83,7 @@ type DayCounts = { date: string; bullish: number; bearish: number; neutral: numb
   as_of, source,
   nifty: { close: number | null; change: number | null; change_pct: number | null; date: string | null;
            bars_1y: { date: string; close: number | null }[] };
-  breadth: { up: number; down: number; unchanged: number; delivery_spikes: number };   // over enabled stocks, last session
+  breadth: { up: number; down: number; unchanged: number; missing: number; delivery_spikes: number };   // over enabled stocks, last session
   movers: { gainers: StockRow[]; losers: StockRow[]; delivery_spikes: StockRow[]; most_news: StockRow[] };  // ≤ 10 each
   map: { symbol: string; name: string; market_cap: number | null; ret_1d_pct: number | null }[];
   sentiment: { last_session: { bullish: number; bearish: number; neutral: number };
@@ -95,7 +95,7 @@ type DayCounts = { date: string; bullish: number; bearish: number; neutral: numb
 type TopEstimate = { symbol: string; name: string; predicted_return_pct: number; implied_close: number };
 ```
 
-- "Unchanged" means `ret_1d_pct === 0` exactly, or `null` (counted as unchanged).
+- "Unchanged" means `ret_1d_pct === 0` exactly. Count `null` returns in `missing` and exclude them from the chart denominator.
 - `gainers` are sorted by `ret_1d_pct` descending, and `losers` ascending.
 - `delivery_spikes` are rows with `delivery_spike`, sorted by ratio descending.
 - `most_news` is sorted by last-session article count.

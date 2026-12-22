@@ -110,6 +110,7 @@ export interface Breadth {
   up: number;
   down: number;
   unchanged: number;
+  missing: number;
   delivery_spikes: number;
 }
 

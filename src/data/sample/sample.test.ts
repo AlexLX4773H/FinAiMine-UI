@@ -206,7 +206,7 @@ describe('createSampleSource', () => {
     expect(o.as_of).toBe(ANCHOR);
     expect(o.nifty.bars_1y.length).toBeGreaterThan(240);
     expect(o.nifty.bars_1y.length).toBeLessThan(270);
-    expect(o.breadth.up + o.breadth.down + o.breadth.unchanged).toBe(50);
+    expect(o.breadth.up + o.breadth.down + o.breadth.unchanged + o.breadth.missing).toBe(50);
     expect(o.breadth.delivery_spikes).toBe(stocks.filter((r) => r.delivery_spike).length);
     expect(o.breadth.delivery_spikes).toBeGreaterThan(0);
     expect(o.map).toHaveLength(50);

@@ -319,7 +319,7 @@ function genericReply(world: World, context: ChatContext | null): ScriptedReply 
         as_of: SAMPLE_AS_OF,
       },
     ],
-    text: `In the sample data for ${fullDate(SAMPLE_AS_OF)}, the Nifty 50 closed at ${level(mkt.nifty.close)} (${pct(mkt.nifty.change_pct)}), with ${mkt.breadth.up} Nifty 50 stocks up, ${mkt.breadth.down} down, ${mkt.breadth.unchanged} unchanged, and ${mkt.breadth.delivery_spikes} delivery spikes.`,
+    text: `In the sample data for ${fullDate(SAMPLE_AS_OF)}, the Nifty 50 closed at ${level(mkt.nifty.close)} (${pct(mkt.nifty.change_pct)}), with ${mkt.breadth.up} Nifty 50 stocks up, ${mkt.breadth.down} down, ${mkt.breadth.unchanged} unchanged${mkt.breadth.missing ? `, ${mkt.breadth.missing} without a one-day return` : ''}, and ${mkt.breadth.delivery_spikes} delivery spikes.`,
   };
 }
 
@@ -374,7 +374,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
   return {
     status: async () => ({
       provider: 'ollama',
-      model: 'qwen3.8:latest',
+      model: 'qwen3.5:latest',
       available: true,
       loaded: true,
     }),
