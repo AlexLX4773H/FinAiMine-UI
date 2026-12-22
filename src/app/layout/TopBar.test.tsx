@@ -93,6 +93,15 @@ describe('TopBar search', () => {
 });
 
 describe('TopBar freshness pill', () => {
+  it('picks up a new market session while the tab stays open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    await mount();
+    source.overview.mockResolvedValue({ as_of: '2026-12-10' });
+    await act(async () => vi.advanceTimersByTimeAsync(300_000).then(() => undefined));
+    expect(source.overview).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText(/Thu 10 Dec/)).toBeInTheDocument();
+  });
+
   it('normal: the NSE close date', async () => {
     await mount();
     expect(screen.getByRole('status')).toHaveTextContent('NSE close \u00b7 Wed 9 Dec');

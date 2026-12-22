@@ -40,7 +40,13 @@ export function createQueryClient(): QueryClient {
 
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => dataSource.me() });
 
-export const useOverview = () => useQuery({ queryKey: ['overview'], queryFn: () => dataSource.overview() });
+// Only the top bar polls. Panels share its cache and hidden tabs pause automatically.
+export const useOverview = (refresh = false) =>
+  useQuery({
+    queryKey: ['overview'],
+    queryFn: () => dataSource.overview(),
+    refetchInterval: refresh ? STALE_TIME_MS : false,
+  });
 
 export const useStocks = () => useQuery({ queryKey: ['stocks'], queryFn: () => dataSource.stocks() });
 
