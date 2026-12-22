@@ -332,7 +332,7 @@ function selectReply(world: World, text: string, context: ChatContext | null): S
     return relianceReply(world);
   }
   if (
-    norm === "compare my funds' 3-year returns." ||
+    norm === "compare the tracked funds' 3-year returns." ||
     (norm.includes('funds') && norm.includes('3-year'))
   ) {
     return fundsReply(world);

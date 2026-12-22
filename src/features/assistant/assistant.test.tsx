@@ -74,6 +74,7 @@ describe('the conversation page', () => {
       expect(screen.getByRole('heading', { level: 2, name: label })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: prompt })).toBeEnabled();
     }
+    expect(screen.getByRole('button', { name: "Compare the tracked funds' 3-year returns." })).toBeEnabled();
 
     await click(QUESTION);
     await finishTurn(container);

@@ -6,7 +6,7 @@ import { createSampleChatSource } from './sample';
 
 const FOUR_PROMPTS = [
   'How did RELIANCE do against the Nifty this year?',
-  "Compare my funds' 3-year returns.",
+  "Compare the tracked funds' 3-year returns.",
   'What does delivery % tell me?',
   'What are the risks of buying after a big delivery spike?',
 ] as const;

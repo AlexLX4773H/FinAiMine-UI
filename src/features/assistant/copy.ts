@@ -83,7 +83,7 @@ export function contextStock(symbol: string): string {
 /** The four starting-prompt groups from the platform design §8.7. Each prompt is a button that sends it. */
 export const STARTING_PROMPTS: ReadonlyArray<{ label: string; prompt: string }> = [
   { label: 'Stocks', prompt: 'How did RELIANCE do against the Nifty this year?' },
-  { label: 'Funds', prompt: "Compare my funds' 3-year returns." },
+  { label: 'Funds', prompt: "Compare the tracked funds' 3-year returns." },
   { label: 'Learning to invest', prompt: 'What does delivery % tell me?' },
   { label: 'What to watch out for', prompt: 'What are the risks of buying after a big delivery spike?' },
 ];

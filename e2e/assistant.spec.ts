@@ -21,6 +21,7 @@ test('ask a starting prompt and see steps, a streamed answer, sources and the ad
   const errors = watchErrors(page);
   await page.goto('/assistant');
   await expect(READY['/assistant'](page)).toBeVisible();
+  await expect(page.getByRole('button', { name: "Compare the tracked funds' 3-year returns." })).toBeVisible();
 
   await page.getByRole('button', { name: ASK.table }).click();
   // From the moment it is sent there is a row saying what is going on.
