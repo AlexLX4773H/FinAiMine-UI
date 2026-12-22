@@ -113,7 +113,8 @@ describe('deploy/nginx.conf', () => {
 
   it('sets immutable long-term caching for /assets/ and no-cache for index.html', () => {
     const assetsBlock = extractNginxBlock(nginxConf, /location\s+\/assets\/\s*\{/);
-    expect(assetsBlock).toMatch(/add_header\s+Cache-Control\s+"public,\s*max-age=31536000,\s*immutable"/);
+    expect(assetsBlock).toMatch(/add_header\s+Cache-Control\s+"public,\s*max-age=31536000,\s*immutable";/);
+    expect(assetsBlock).not.toMatch(/add_header\s+Cache-Control\b[^;]*\balways\b/);
 
     const indexBlock = extractNginxBlock(nginxConf, /location\s+=\s+\/index\.html\s*\{/);
     expect(indexBlock).toMatch(/add_header\s+Cache-Control\s+"no-cache"/);
@@ -125,9 +126,9 @@ describe('deploy/nginx.conf', () => {
       extractNginxBlock(nginxConf, /location\s+\/assets\/\s*\{/),
       extractNginxBlock(nginxConf, /location\s+=\s+\/index\.html\s*\{/),
     ]) {
-      expect(scope).toMatch(/add_header\s+X-Content-Type-Options\s+"nosniff"/);
-      expect(scope).toMatch(/add_header\s+Referrer-Policy\s+"same-origin"/);
-      expect(scope).toMatch(/add_header\s+X-Frame-Options\s+"DENY"/);
+      expect(scope).toMatch(/add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/);
+      expect(scope).toMatch(/add_header\s+Referrer-Policy\s+"same-origin"\s+always;/);
+      expect(scope).toMatch(/add_header\s+X-Frame-Options\s+"DENY"\s+always;/);
     }
 
     expect(nginxConf).toMatch(/\bgzip\s+on;/);
