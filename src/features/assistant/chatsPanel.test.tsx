@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ import {
   CHAT_DELETE_CONFIRM,
   CHAT_RENAME,
   CHAT_TITLE_LABEL,
+  CHAT_TITLE_SAVE,
   CHAT_TITLE_TOO_LONG,
   DAY_EARLIER,
   DAY_TODAY,
@@ -206,6 +207,51 @@ describe('ChatsPanel', () => {
     expect(rename).not.toHaveBeenCalled();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: TODAY.title })).toBeInTheDocument();
+  });
+
+  it('mouse Save and Cancel keep the form open when the browser does not focus buttons on click', async () => {
+    const user = userEvent.setup();
+    const chat = source([TODAY]);
+    const rename = vi.spyOn(chat, 'renameSession');
+    await mount(chat);
+
+    // Save: simulates Safari / Firefox-macOS where mousedown blurs the field with relatedTarget: null unless prevented.
+    await openMenu(user, TODAY.title);
+    await user.click(screen.getByRole('menuitem', { name: CHAT_RENAME }));
+    const field = screen.getByRole('textbox', { name: CHAT_TITLE_LABEL });
+    await user.clear(field);
+    await user.type(field, 'Saved by mouse');
+
+    const save = screen.getByRole('button', { name: CHAT_TITLE_SAVE });
+    const saveDown = createEvent.mouseDown(save);
+    fireEvent(save, saveDown);
+    if (!saveDown.defaultPrevented) fireEvent.blur(field, { relatedTarget: null });
+    if (save.isConnected) fireEvent.click(save);
+
+    expect(saveDown.defaultPrevented).toBe(true);
+    await waitFor(() => expect(rename).toHaveBeenCalledExactlyOnceWith('c-today', 'Saved by mouse'));
+    await screen.findByRole('link', { name: 'Saved by mouse' });
+
+    // Cancel: mousedown keeps blur from swallowing the click, so Cancel returns focus to the chat link.
+    await openMenu(user, 'Saved by mouse');
+    await user.click(screen.getByRole('menuitem', { name: CHAT_RENAME }));
+    const cancelField = screen.getByRole('textbox', { name: CHAT_TITLE_LABEL });
+    const cancel = screen.getByRole('button', { name: CHAT_CANCEL });
+    const cancelDown = createEvent.mouseDown(cancel);
+    fireEvent(cancel, cancelDown);
+    if (!cancelDown.defaultPrevented) fireEvent.blur(cancelField, { relatedTarget: null });
+    if (cancel.isConnected) fireEvent.click(cancel);
+
+    expect(cancelDown.defaultPrevented).toBe(true);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Saved by mouse' })).toHaveFocus());
+
+    // Clicking outside the form (no preventDefault on mousedown) still closes on blur with null relatedTarget.
+    await openMenu(user, 'Saved by mouse');
+    await user.click(screen.getByRole('menuitem', { name: CHAT_RENAME }));
+    const blurField = screen.getByRole('textbox', { name: CHAT_TITLE_LABEL });
+    fireEvent.blur(blurField, { relatedTarget: null });
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('accepts 80 characters and refuses 81', async () => {

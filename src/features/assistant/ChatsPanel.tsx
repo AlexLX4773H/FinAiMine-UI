@@ -162,10 +162,17 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
             className={styles.iconButton}
             aria-label={CHAT_TITLE_SAVE}
             disabled={problem !== null || rename.isPending}
+            onMouseDown={(event) => event.preventDefault()}
           >
             <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden />
           </button>
-          <button type="button" className={styles.iconButton} aria-label={CHAT_CANCEL} onClick={() => stopRename(true)}>
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label={CHAT_CANCEL}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => stopRename(true)}
+          >
             <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden />
           </button>
           {problem === 'long' && (
