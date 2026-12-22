@@ -8,6 +8,7 @@ import { AuthError, BusyError, UnavailableError } from '../../data/errors';
 import { SAMPLE_AS_OF } from '../../data/sample/dates';
 import { shortDate } from '../../lib/format';
 import { resetChatRuns } from './ChatRunProvider';
+import { PENDING_DRAFT_KEY, savePendingDraft } from './pendingDraft';
 import type { Composer } from './Composer';
 import type { ContextChips } from './ContextChips';
 import {
@@ -51,6 +52,7 @@ async function click(target: string | RegExp | HTMLElement) {
 
 beforeEach(() => {
   resetChatRuns();
+  window.sessionStorage.clear();
   window.history.replaceState(null, '', '/');
 });
 
@@ -58,6 +60,7 @@ afterEach(() => {
   act(() => {
     resetChatRuns();
   });
+  window.sessionStorage.clear();
   vi.useRealTimers();
   window.history.replaceState(null, '', '/');
 });
@@ -494,6 +497,38 @@ describe('the conversation page', () => {
 
     await waitFor(() => expect(composer().value).toBe('Still mine'));
     expect(document.activeElement).toBe(composer());
+  });
+
+  it('restores a pending draft for the matching chat or a new chat, then deletes the key without auto-sending', async () => {
+    savePendingDraft({ sessionId: null, text: 'Draft for new chat', context: { kind: 'stock', symbol: 'TCS' } });
+    const source = spySource();
+    const firstMount = await mountPage('/assistant', source);
+
+    expect(composer().value).toBe('Draft for new chat');
+    expect(screen.getByRole('button', { name: 'About: TCS' })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
+    expect(source.createSession).not.toHaveBeenCalled();
+    expect(source.send).not.toHaveBeenCalled();
+    firstMount.unmount();
+
+    // A draft for a specific session is ignored on /assistant and restored when that chat mounts.
+    savePendingDraft({ sessionId: 'chat-7', text: 'Follow up after login', context: { kind: 'watchlist' } });
+    const wrongMount = await mountPage('/assistant', source);
+    expect(composer().value).toBe('');
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).not.toBeNull();
+    wrongMount.unmount();
+
+    const chatSource = spySource({
+      getSession: async (id) => ({
+        session: { id, title: 'Chat 7', context: null, created_at: 'x', updated_at: 'x', message_count: 0 },
+        messages: [],
+      }),
+    });
+    await mountPage('/assistant/chat-7', chatSource);
+    expect(composer().value).toBe('Follow up after login');
+    expect(screen.getByRole('button', { name: 'About: my watchlist' })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
+    expect(chatSource.send).not.toHaveBeenCalled();
   });
 
   it('gives the typed text back when the assistant is busy before the stream starts', async () => {

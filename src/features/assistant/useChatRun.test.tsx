@@ -16,6 +16,7 @@ import { urlOf } from '../../test/urlOf';
 import { ChatRunProvider, resetChatRuns } from './ChatRunProvider';
 import { ChatsPanel } from './ChatsPanel';
 import { BUSY_FALLBACK, COMPOSER_LABEL, SEND_FAILED, STOPPED } from './copy';
+import { PENDING_DRAFT_KEY } from './pendingDraft';
 import { useChatRun } from './useChatRun';
 import { useDeleteSession } from './queries';
 
@@ -233,6 +234,7 @@ describe('useChatRun', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.setSystemTime(new Date('2026-12-09T12:30:00Z'));
     window.history.replaceState(null, '', '/assistant');
+    window.sessionStorage.clear();
     toast.dismiss();
   });
 
@@ -242,6 +244,7 @@ describe('useChatRun', () => {
       toast.dismiss();
     });
     vi.restoreAllMocks();
+    window.sessionStorage.clear();
     window.history.replaceState(null, '', '/');
     vi.useRealTimers();
   });
@@ -492,6 +495,11 @@ describe('useChatRun', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] });
     expect(screen.getByTestId('phase')).toHaveTextContent('idle');
     expect(toastError).not.toHaveBeenCalled();
+    expect(JSON.parse(window.sessionStorage.getItem(PENDING_DRAFT_KEY) ?? 'null')).toEqual({
+      sessionId: session.id,
+      text: QUESTION,
+      context: null,
+    });
   });
 
   it('a 409 shows the busy copy and does not start a run', async () => {
@@ -517,6 +525,7 @@ describe('useChatRun', () => {
     await click('Send');
     await waitForText('This chat is already answering.');
     expect(screen.getByTestId('phase')).toHaveTextContent('idle');
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
   });
 
   it('done writes the messages into the session cache', async () => {
@@ -556,6 +565,11 @@ describe('useChatRun', () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] });
       expect(toastError).not.toHaveBeenCalled();
       expect(screen.getByTestId('path')).toHaveTextContent('/assistant');
+      expect(JSON.parse(window.sessionStorage.getItem(PENDING_DRAFT_KEY) ?? 'null')).toEqual({
+        sessionId: null,
+        text: QUESTION,
+        context: null,
+      });
     });
 
     it('a busy answer shows the server detail, and send() does not reject', async () => {

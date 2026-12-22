@@ -23,6 +23,7 @@ import type {
 import { AuthError, BusyError } from '../../data/errors';
 import { reportSessionExpired } from '../../data/session';
 import { ANSWER_READY, ANSWER_READY_OPEN, BUSY_FALLBACK, SEND_FAILED } from './copy';
+import { savePendingDraft, type PendingChatDraft } from './pendingDraft';
 import { initialRun, runReducer, type RunState } from './runReducer';
 
 type AbortReason = 'stop' | 'delete' | 'pagehide';
@@ -195,8 +196,9 @@ export function resetChatRuns(): void {
  * The outcomes shared by creating a chat and sending a turn: a 401 reports the expired session,
  * a busy answer shows the server's words. Returns false for anything else, which the caller words itself.
  */
-function handleAuthOrBusy(error: unknown, client: QueryClient | null): boolean {
+function handleAuthOrBusy(error: unknown, client: QueryClient | null, draft: PendingChatDraft): boolean {
   if (error instanceof AuthError) {
+    savePendingDraft(draft);
     if (client) reportSessionExpired(client);
     return true;
   }
@@ -290,7 +292,7 @@ async function consumeTurn(
     if (error instanceof AuthError || error instanceof BusyError) {
       runStore.delete(sessionId);
       notify();
-      handleAuthOrBusy(error, client);
+      handleAuthOrBusy(error, client, { sessionId, text, context });
       return false;
     }
 
@@ -373,7 +375,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
           session = await sourceRef.current.createSession(context);
         } catch (error) {
           // No run exists yet, so there is nothing to mark failed: say it, and let send() resolve.
-          if (!handleAuthOrBusy(error, queryClient)) toast.error(SEND_FAILED);
+          if (!handleAuthOrBusy(error, queryClient, { sessionId: null, text, context })) toast.error(SEND_FAILED);
           return false;
         }
         queryClient.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], {

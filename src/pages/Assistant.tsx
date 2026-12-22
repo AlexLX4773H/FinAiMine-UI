@@ -13,6 +13,7 @@ import { ContextChips } from '../features/assistant/ContextChips';
 import { Conversation, type AskedQuestion } from '../features/assistant/Conversation';
 import { CHAT_NOT_FOUND, NEW_CHAT, PAGE_TITLE } from '../features/assistant/copy';
 import { ModelNotice, type ModelState } from '../features/assistant/ModelNotice';
+import { takePendingDraft } from '../features/assistant/pendingDraft';
 import { PhoneChats } from '../features/assistant/PhoneChats';
 import { useChatSession, useChatStatus } from '../features/assistant/queries';
 import { isActive } from '../features/assistant/runPhase';
@@ -56,11 +57,13 @@ export default function Assistant() {
 
   // The chip the reader chose. Untouched, the chat's own context stands: the `?about=` stock, or the one it started with.
   const [picked, setPicked] = useState<ChatContext | null | undefined>(undefined);
+  const [restoredStock, setRestoredStock] = useState<string | null>(null);
   const pickKey = `${sessionId ?? 'new'}|${aboutSymbol ?? ''}`;
   const [pickedFor, setPickedFor] = useState(pickKey);
   if (pickedFor !== pickKey) {
     setPickedFor(pickKey);
     setPicked(undefined);
+    setRestoredStock(null);
   }
   const sessionContext = session?.context ?? null;
   const context = useMemo<ChatContext | null>(() => {
@@ -68,12 +71,23 @@ export default function Assistant() {
     if (aboutSymbol) return { kind: 'stock', symbol: aboutSymbol };
     return sessionContext;
   }, [picked, aboutSymbol, sessionContext]);
-  const stockSymbol = aboutSymbol ?? (sessionContext?.kind === 'stock' ? sessionContext.symbol : null);
+  const stockSymbol =
+    aboutSymbol ?? (sessionContext?.kind === 'stock' ? sessionContext.symbol : null) ?? restoredStock;
 
   const [asked, setAsked] = useState<Asked | null>(null);
   // Text handed back to the composer when a question could not be sent at all.
   const [restored, setRestored] = useState<RestoredDraft | null>(null);
   const restoreCount = useRef(0);
+
+  // Restore a question and context saved right before a 401 session-expiry redirect, once for the matching chat.
+  useEffect(() => {
+    const draft = takePendingDraft(sessionId);
+    if (!draft) return;
+    setPicked(draft.context);
+    setRestoredStock(draft.context?.kind === 'stock' ? draft.context.symbol : null);
+    restoreCount.current += 1;
+    setRestored({ text: draft.text, nonce: restoreCount.current });
+  }, [sessionId]);
 
   // Handlers keep one identity across the many renders a stream causes, so what sits beside the conversation is not redrawn.
   const latest = useRef({ chat, context, sessionId });

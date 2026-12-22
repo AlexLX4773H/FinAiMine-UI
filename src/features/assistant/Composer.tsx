@@ -46,12 +46,14 @@ export const Composer = memo(
   forwardRef<HTMLTextAreaElement, ComposerProps>(function Composer({ running, blocked, restored, onSend, onStop }, ref) {
     const [draft, setDraft] = useState('');
     const inputRef = useRef<HTMLTextAreaElement>(null);
+    const appliedNonce = useRef<number | null>(null);
     const counterId = useId();
     useImperativeHandle(ref, () => inputRef.current as HTMLTextAreaElement);
 
     // A question that could not be sent is put back, in front of anything typed since, and the box takes focus.
     useEffect(() => {
-      if (!restored) return;
+      if (!restored || appliedNonce.current === restored.nonce) return;
+      appliedNonce.current = restored.nonce;
       setDraft((current) => (current ? `${restored.text}\n${current}` : restored.text));
       inputRef.current?.focus();
     }, [restored]);
