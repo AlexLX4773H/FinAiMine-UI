@@ -31,6 +31,7 @@ export const Steps = memo(function Steps(props: StepsProps) {
           data-step-id={row.id}
           data-step-state={row.state}
           data-phase={row.phase ?? undefined}
+          title={row.title ?? undefined}
         >
           <span className={styles.mark} aria-hidden="true">
             {MARK[row.state]}

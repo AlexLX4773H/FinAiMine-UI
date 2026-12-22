@@ -22,6 +22,8 @@ export interface StepRow {
   label: string;
   /** `source · 18 Dec`, for a finished tool step. */
   detail: string | null;
+  /** Full table list when a finished tool step read more than one table. */
+  title: string | null;
   /** Set on a phase row: the value of `data-phase`. */
   phase: PhaseName | null;
   /** The step is the current one when it is running; its clock starts here (epoch ms), if known. */
@@ -73,9 +75,17 @@ function phaseLabel(phase: PhaseName, current: boolean, ahead: number | null, fi
   }
 }
 
-function toolDetail(step: ChatStep): string | null {
-  if (step.state !== 'done' || !step.source) return null;
-  return step.as_of ? `${step.source} · ${shortDate(step.as_of)}` : step.source;
+function toolInfo(step: ChatStep): { detail: string | null; title: string | null } {
+  if (step.state !== 'done' || !step.source) return { detail: null, title: null };
+  const tables = step.source
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (tables.length === 0) return { detail: null, title: null };
+  const summary = tables.length > 1 ? `${tables.length} tables` : tables[0];
+  const detail = step.as_of ? `${summary} · ${shortDate(step.as_of)}` : summary;
+  const title = tables.length > 1 ? tables.join(', ') : null;
+  return { detail, title };
 }
 
 type Raw =
@@ -115,11 +125,13 @@ export function buildRows(input: StepRowsInput): StepRow[] {
     if (row.kind === 'tool') {
       sawTool = true;
       const state: RowState = row.step.state === 'running' && !active ? 'failed' : row.step.state;
+      const info = toolInfo(row.step);
       return {
         id: row.step.id,
         state,
         label: row.step.label,
-        detail: toolDetail(row.step),
+        detail: info.detail,
+        title: info.title,
         phase: null,
         since: state === 'running' ? (stepStartedAt?.[row.step.id] ?? null) : null,
       };
@@ -135,6 +147,7 @@ export function buildRows(input: StepRowsInput): StepRow[] {
       state,
       label: phaseLabel(row.phase, current && active, ahead, firstThinking),
       detail: null,
+      title: null,
       phase: row.phase,
       since: state === 'running' ? row.at : null,
     };

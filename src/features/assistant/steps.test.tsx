@@ -73,10 +73,55 @@ describe('Steps', () => {
     expect(done).toHaveAttribute('data-step-state', 'done');
     expect(done).toHaveTextContent('✓');
     expect(done).toHaveTextContent('gold_stock_features · 18 Dec');
+    expect(done).not.toHaveAttribute('title');
     const running = container.querySelector('[data-step-id="b"]') as HTMLElement;
     expect(running).toHaveAttribute('data-step-state', 'running');
     expect(running).toHaveTextContent('●');
     expect(running).not.toHaveTextContent('gold_stock_features');
+  });
+
+  it('summarises multi-table tool steps as N tables and puts the full list in the row title', () => {
+    const { container } = render(
+      <Steps
+        steps={[
+          step({
+            id: 'multi',
+            source: 'gold_stock_features,gold_sentiment_agg,gold_predictions,silver_fundamentals',
+            as_of: '2026-12-09',
+          }),
+          step({
+            id: 'pair',
+            source: 'gold_stock_features, silver_fundamentals',
+            as_of: null,
+          }),
+          step({
+            id: 'single-comma',
+            source: 'gold_stock_features, ',
+            as_of: '2026-12-09',
+          }),
+        ]}
+        phases={[]}
+        phase="done"
+        ahead={null}
+        startedAt={null}
+      />,
+    );
+
+    const multi = container.querySelector('[data-step-id="multi"]') as HTMLElement;
+    expect(multi).toHaveTextContent('4 tables · 9 Dec');
+    expect(multi).not.toHaveTextContent('gold_stock_features');
+    expect(multi).toHaveAttribute(
+      'title',
+      'gold_stock_features, gold_sentiment_agg, gold_predictions, silver_fundamentals',
+    );
+
+    const pair = container.querySelector('[data-step-id="pair"]') as HTMLElement;
+    expect(pair).toHaveTextContent('2 tables');
+    expect(pair).toHaveAttribute('title', 'gold_stock_features, silver_fundamentals');
+
+    const single = container.querySelector('[data-step-id="single-comma"]') as HTMLElement;
+    expect(single).toHaveTextContent('gold_stock_features · 9 Dec');
+    expect(single).not.toHaveAttribute('title');
   });
 
   it('lists phase rows and tool rows in arrival order and marks a row done when the next one arrives', () => {
