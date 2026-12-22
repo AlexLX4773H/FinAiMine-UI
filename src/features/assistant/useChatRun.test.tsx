@@ -216,7 +216,7 @@ async function flushTurn() {
     await advance(50);
     const phase = screen.queryByTestId('phase')?.textContent;
     if (phase === 'done' || phase === 'stopped' || phase === 'failed') return;
-    if (screen.queryByText('Answer ready')) return;
+    if (screen.queryByText(/^Answer ready(?::|$)/)) return;
   }
 }
 
@@ -418,6 +418,93 @@ describe('useChatRun', () => {
     expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
   });
 
+  it('the answer-ready toast includes the chat title from the session cache when available', async () => {
+    const awaySession: ChatSession = {
+      id: 'chat-titled',
+      title: 'Delivery notes',
+      context: null,
+      created_at: '2026-12-09T18:00:00+05:30',
+      updated_at: '2026-12-09T18:00:00+05:30',
+      message_count: 2,
+    };
+    const delayedDone = (): ChatSource['send'] =>
+      async function* () {
+        yield { event: 'accepted', data: { user_message: makeMessage({ id: 'u1' }), assistant_message_id: 'a1' } };
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        yield { event: 'done', data: { message: makeMessage({ id: 'a1', role: 'assistant', text: 'Done.' }) } };
+      };
+    const source: ChatSource = {
+      status: async () => ({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: true }),
+      listSessions: async () => ({ sessions: [awaySession], next_cursor: null }),
+      createSession: async () => awaySession,
+      getSession: async () => ({ session: awaySession, messages: [] }),
+      renameSession: async () => awaySession,
+      deleteSession: async () => undefined,
+      send: delayedDone(),
+    };
+    const client = createTestClient();
+    client.setQueryData<ChatSessionDetail>(['chat', 'session', awaySession.id], {
+      session: awaySession,
+      messages: [],
+    });
+    await renderChat({ source, path: `/assistant/${awaySession.id}`, client });
+
+    await click('Send');
+    await click('Go stock');
+    await advance(250);
+
+    expect(screen.getByText('Answer ready: Delivery notes')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+  });
+
+  it('the answer-ready toast falls back to the sessions list cache when the detail cache is absent', async () => {
+    const awaySession: ChatSession = {
+      id: 'chat-list-only',
+      title: 'Funds check',
+      context: null,
+      created_at: '2026-12-09T18:00:00+05:30',
+      updated_at: '2026-12-09T18:00:00+05:30',
+      message_count: 2,
+    };
+    const source: ChatSource = {
+      status: async () => ({ provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: true }),
+      listSessions: async () => ({ sessions: [awaySession], next_cursor: null }),
+      createSession: async () => awaySession,
+      getSession: async () => ({ session: awaySession, messages: [] }),
+      renameSession: async () => awaySession,
+      deleteSession: async () => undefined,
+      send: async function* () {
+        yield { event: 'accepted', data: { user_message: makeMessage({ id: 'u1' }), assistant_message_id: 'a1' } };
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        yield { event: 'done', data: { message: makeMessage({ id: 'a1', role: 'assistant', text: 'Done.' }) } };
+      },
+    };
+    const client = createTestClient();
+    client.setQueryData(['chat', 'sessions'], {
+      pages: [{ sessions: [awaySession], next_cursor: null }],
+      pageParams: [undefined],
+    });
+    await renderChat({ source, path: `/assistant/${awaySession.id}`, client });
+
+    await click('Send');
+    await click('Go stock');
+    await advance(250);
+
+    expect(screen.getByText('Answer ready: Funds check')).toBeInTheDocument();
+  });
+
+  it('the answer-ready toast reads the title written by a title event during the run', async () => {
+    const inner = createSampleChatSource();
+    await renderChat({ source: inner, path: '/assistant' });
+
+    await click('Send');
+    await advance(400);
+    await click('Go stock');
+    await flushTurn();
+
+    expect(screen.getByText(`Answer ready: ${QUESTION}`)).toBeInTheDocument();
+  });
+
   it('deleting a running chat aborts it without invalidating the deleted session', async () => {
     const signals: AbortSignal[] = [];
     const inner = createSampleChatSource();
@@ -602,7 +689,7 @@ describe('useChatRun', () => {
       expect(toastError).toHaveBeenCalledWith(BUSY_FALLBACK);
     });
 
-    it('any other failure says the answer could not start, and send() does not reject', async () => {
+    it("any other failure says the answer couldn't start, and send() does not reject", async () => {
       const toastError = vi.spyOn(toast, 'error');
       const client = createTestClient();
       const invalidate = vi.spyOn(client, 'invalidateQueries');
@@ -614,6 +701,7 @@ describe('useChatRun', () => {
       });
 
       expect(screen.getByTestId('outcome')).toHaveTextContent('resolved');
+      expect(toastError).toHaveBeenCalledWith("The answer couldn't start. Try again.");
       expect(toastError).toHaveBeenCalledWith(SEND_FAILED);
       expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['me'] });
       expect(screen.getByTestId('path')).toHaveTextContent('/assistant');

@@ -22,7 +22,7 @@ import type {
 } from '../../data/contract';
 import { AuthError, BusyError } from '../../data/errors';
 import { reportSessionExpired } from '../../data/session';
-import { ANSWER_READY, ANSWER_READY_OPEN, BUSY_FALLBACK, SEND_FAILED } from './copy';
+import { ANSWER_READY_OPEN, BUSY_FALLBACK, SEND_FAILED, answerReadyToast } from './copy';
 import { savePendingDraft, type PendingChatDraft } from './pendingDraft';
 import { initialRun, runReducer, type RunState } from './runReducer';
 
@@ -156,9 +156,22 @@ function writeFinalMessages(
   void client.invalidateQueries({ queryKey: ['chat', 'sessions'] });
 }
 
+function cachedSessionTitle(client: QueryClient | null, sessionId: string): string | null {
+  if (!client) return null;
+  const detail = client.getQueryData<ChatSessionDetail>(['chat', 'session', sessionId]);
+  if (detail?.session.title) return detail.session.title;
+  const list = client.getQueryData<InfiniteSessions>(['chat', 'sessions']);
+  if (!list) return null;
+  for (const page of list.pages) {
+    const match = page.sessions.find((session) => session.id === sessionId);
+    if (match?.title) return match.title;
+  }
+  return null;
+}
+
 function showAnswerReady(sessionId: string): void {
   if (pathnameRef === `/assistant/${sessionId}`) return;
-  toast(ANSWER_READY, {
+  toast(answerReadyToast(cachedSessionTitle(queryClientRef, sessionId)), {
     action: {
       label: ANSWER_READY_OPEN,
       onClick: () => navigateRef?.(`/assistant/${sessionId}`),

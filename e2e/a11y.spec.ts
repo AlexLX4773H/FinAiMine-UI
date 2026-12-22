@@ -74,7 +74,8 @@ test('a chat row menu, open and confirming delete, has no serious or critical ac
   await expectNoBlockingViolations(page, '/assistant (chat row menu)');
 
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Delete this chat?')).toBeVisible();
+  await expect(page.getByText(`Delete "${ASK.short}"?`)).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Delete chat' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Cancel' })).toBeFocused();
   await expectNoBlockingViolations(page, '/assistant (chat delete confirm)');
 

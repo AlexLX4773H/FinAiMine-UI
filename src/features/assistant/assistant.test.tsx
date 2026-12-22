@@ -193,6 +193,7 @@ describe('the conversation page', () => {
     await mountPage('/assistant', source);
     const user = userEvent.setup();
 
+    expect(screen.getByText("The assistant's model isn't running. You can ask again once it's back.")).toBeInTheDocument();
     expect(screen.getByText(MODEL_OFFLINE)).toBeInTheDocument();
     expect(sendButton()).toBeDisabled();
     for (const { prompt } of STARTING_PROMPTS) {
@@ -213,6 +214,7 @@ describe('the conversation page', () => {
     });
     await mountPage('/assistant', source);
 
+    expect(screen.getByText('The model is asleep, so the next answer takes about a minute longer.')).toBeInTheDocument();
     expect(screen.getByText(MODEL_ASLEEP)).toBeInTheDocument();
     expect(screen.queryByText(MODEL_OFFLINE)).toBeNull();
     // Asleep is a note, not a block.
@@ -240,6 +242,7 @@ describe('the conversation page', () => {
       await Promise.resolve();
     });
     await advance(0);
+    expect(screen.getByText("The assistant's model isn't running. You can ask again once it's back.")).toBeInTheDocument();
     expect(screen.getByText(MODEL_OFFLINE)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: QUESTION })).toBeDisabled();
 
@@ -292,6 +295,7 @@ describe('the conversation page', () => {
 
     await waitFor(() => expect(container.querySelector('[data-run-phase="failed"]')).not.toBeNull());
     await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("The assistant's model isn't running. You can ask again once it's back.")).toBeInTheDocument();
     expect(screen.getByText(MODEL_OFFLINE)).toBeInTheDocument();
     expect(sendButton()).toBeDisabled();
   });
@@ -404,7 +408,11 @@ describe('the conversation page', () => {
 
     const heard = new Set<string>();
     const duringWriting = new Set<string>();
-    await click(QUESTION);
+    fireEvent.click(screen.getByRole('button', { name: QUESTION }));
+    heard.add(liveText());
+    await act(async () => {
+      await Promise.resolve();
+    });
     for (let i = 0; i < 400; i += 1) {
       heard.add(liveText());
       if (container.querySelector('[data-run-phase="writing"]')) duringWriting.add(liveText());
@@ -414,9 +422,10 @@ describe('the conversation page', () => {
     heard.add(liveText());
 
     const all = [...heard].join(' | ');
+    expect(all).toContain('Reading your question');
     expect(all).toContain('Reading RELIANCE');
     expect(all).toContain('Writing the answer');
-    expect(all).toContain('Answer ready');
+    expect(heard.has('Answer ready')).toBe(true);
     for (const word of ['Over the sample', 'Reliance Industries', 'Window', 'RELIANCE finished']) {
       expect(all).not.toContain(word);
     }
@@ -425,6 +434,18 @@ describe('the conversation page', () => {
     // The tokens are on the page, outside the live region.
     expect(within(container).getByText(ANSWER_START)).toBeInTheDocument();
     expect(live.contains(screen.getByText(ANSWER_START))).toBe(false);
+  });
+
+  it('live region announces Sending your question before the stream emits status', async () => {
+    const pendingSend: ChatSource['send'] = () =>
+      (async function* () {
+        await new Promise(() => undefined);
+        yield* [] as never[];
+      })();
+    await mountPage('/assistant', spySource({ send: pendingSend }));
+
+    await click(QUESTION);
+    await waitFor(() => expect(liveText()).toBe('Sending your question'));
   });
 
   it('an error stays inside the turn with Try again, which sends the same question', async () => {

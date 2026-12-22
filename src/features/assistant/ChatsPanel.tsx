@@ -24,7 +24,7 @@ import {
   CHATS_LOAD_MORE,
   CHAT_CANCEL,
   CHAT_DELETE,
-  CHAT_DELETE_CONFIRM,
+  CHAT_DELETE_CONFIRM_ACTION,
   CHAT_DELETE_FAILED,
   CHAT_RENAME,
   CHAT_RENAME_FAILED,
@@ -33,6 +33,7 @@ import {
   CHAT_TITLE_TOO_LONG,
   MAX_TITLE_CHARS,
   chatActionsLabel,
+  chatDeleteConfirm,
 } from './copy';
 import { useChatSessions, useDeleteSession, useRenameSession } from './queries';
 
@@ -210,10 +211,12 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
           >
             {confirming ? (
               <>
-                <DropdownMenu.Label className={menu.label}>{CHAT_DELETE_CONFIRM}</DropdownMenu.Label>
+                <DropdownMenu.Label className={`${menu.label} ${styles.confirmLabel}`}>
+                  {chatDeleteConfirm(session.title)}
+                </DropdownMenu.Label>
                 <DropdownMenu.Item key="confirm" className={menu.item} onSelect={confirmDelete}>
                   <Trash2 size={14} strokeWidth={ICON_STROKE} aria-hidden />
-                  {CHAT_DELETE}
+                  {CHAT_DELETE_CONFIRM_ACTION}
                 </DropdownMenu.Item>
                 <DropdownMenu.Item key="cancel" ref={cancelRef} className={menu.item}>
                   {CHAT_CANCEL}

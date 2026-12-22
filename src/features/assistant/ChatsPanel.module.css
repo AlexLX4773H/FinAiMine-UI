@@ -179,3 +179,8 @@ a.link:focus-visible,
   gap: var(--space-3);
   padding: var(--space-3);
 }
+
+.confirmLabel {
+  max-width: min(280px, calc(100vw - var(--space-4)));
+  overflow-wrap: anywhere;
+}

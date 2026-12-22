@@ -3,6 +3,7 @@ import { shortDate } from '../../lib/format';
 import {
   inLine,
   LOADING_MODEL,
+  READING_YOUR_QUESTION,
   WAITED_IN_LINE,
   WAITING_FOR_MODEL,
   WORKING_OUT_NEXT_STEP,
@@ -32,7 +33,7 @@ export interface StepRowsInput {
   phases: RunState['phases'];
   phase: RunState['phase'];
   ahead: number | null;
-  /** When the question was sent: the first row ("Waiting for the model") starts here. Null for a saved answer. */
+  /** When the question was sent: the first row ("Sending your question") starts here. Null for a saved answer. */
   startedAt: number | null;
   /** When the current phase began; stands in for a `writing` row that no `status` event announced. */
   phaseStartedAt?: number | null;
@@ -53,7 +54,7 @@ function collapse(phases: PhaseEntry[]): PhaseEntry[] {
   return out;
 }
 
-function phaseLabel(phase: PhaseName, current: boolean, ahead: number | null): string {
+function phaseLabel(phase: PhaseName, current: boolean, ahead: number | null, firstThinking: boolean): string {
   switch (phase) {
     case 'sending':
       return WAITING_FOR_MODEL;
@@ -62,7 +63,7 @@ function phaseLabel(phase: PhaseName, current: boolean, ahead: number | null): s
     case 'loading_model':
       return LOADING_MODEL;
     case 'thinking':
-      return WORKING_OUT_NEXT_STEP;
+      return firstThinking ? READING_YOUR_QUESTION : WORKING_OUT_NEXT_STEP;
     case 'writing':
       return WRITING_ANSWER;
     default: {
@@ -87,7 +88,7 @@ export function buildRows(input: StepRowsInput): StepRow[] {
   const entries = collapse(input.phases);
   const raw: Raw[] = [];
 
-  // A queue reads "In line: N ahead" in place of "Waiting for the model".
+  // A queue reads "In line: N ahead" in place of "Sending your question".
   if (startedAt !== null && entries[0]?.phase !== 'queued') {
     raw.push({ kind: 'phase', phase: 'sending', at: startedAt, afterStep: 0 });
   }
@@ -107,9 +108,12 @@ export function buildRows(input: StepRowsInput): StepRow[] {
 
   const active = isActive(phase);
   const lastIndex = raw.length - 1;
+  let sawTool = false;
+  let sawThinking = false;
 
   return raw.map((row, index): StepRow => {
     if (row.kind === 'tool') {
+      sawTool = true;
       const state: RowState = row.step.state === 'running' && !active ? 'failed' : row.step.state;
       return {
         id: row.step.id,
@@ -124,10 +128,12 @@ export function buildRows(input: StepRowsInput): StepRow[] {
     let state: RowState = 'done';
     if (current && active) state = 'running';
     else if (current && phase === 'failed') state = 'failed';
+    const firstThinking = row.phase === 'thinking' && !sawThinking && !sawTool;
+    if (row.phase === 'thinking') sawThinking = true;
     return {
       id: `phase-${row.phase}-${row.at ?? 'x'}`,
       state,
-      label: phaseLabel(row.phase, current && active, ahead),
+      label: phaseLabel(row.phase, current && active, ahead, firstThinking),
       detail: null,
       phase: row.phase,
       since: state === 'running' ? row.at : null,

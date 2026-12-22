@@ -10,11 +10,12 @@ import { ChatsPanel } from './ChatsPanel';
 import { resetChatRuns, useActiveRuns, useChatRunApi } from './ChatRunProvider';
 import { spySource, type SpySource } from './assistantTestKit';
 import {
+  CHATS_CLOSE,
   CHATS_EMPTY,
   CHATS_LOAD_MORE,
   CHAT_DELETE,
   CHAT_CANCEL,
-  CHAT_DELETE_CONFIRM,
+  CHAT_DELETE_CONFIRM_ACTION,
   CHAT_RENAME,
   CHAT_TITLE_LABEL,
   CHAT_TITLE_SAVE,
@@ -22,6 +23,7 @@ import {
   DAY_EARLIER,
   DAY_TODAY,
   DAY_YESTERDAY,
+  chatDeleteConfirm,
 } from './copy';
 
 // 12:00 UTC on the 21st is 17:30 in Mumbai.
@@ -302,7 +304,8 @@ describe('ChatsPanel', () => {
 
     await openMenu(user, TODAY.title);
     await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
-    expect(screen.getByText(CHAT_DELETE_CONFIRM)).toBeInTheDocument();
+    expect(screen.getByText(`Delete "${TODAY.title}"?`)).toBeInTheDocument();
+    expect(screen.getByText(chatDeleteConfirm(TODAY.title))).toBeInTheDocument();
     expect(remove).not.toHaveBeenCalled();
 
     // Cancel changes nothing.
@@ -312,7 +315,7 @@ describe('ChatsPanel', () => {
 
     await openMenu(user, TODAY.title);
     await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
-    await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
 
     expect(remove).toHaveBeenCalledExactlyOnceWith('c-today');
     await waitFor(() => expect(screen.queryByRole('link', { name: TODAY.title })).not.toBeInTheDocument());
@@ -324,7 +327,8 @@ describe('ChatsPanel', () => {
     await mount(source([TODAY, YESTERDAY]), '/assistant/c-today');
     await openMenu(user, YESTERDAY.title);
     await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
-    await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
+    expect(screen.getByText(`Delete "${YESTERDAY.title}"?`)).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE_CONFIRM_ACTION }));
     await waitFor(() => expect(screen.queryByRole('link', { name: YESTERDAY.title })).not.toBeInTheDocument());
     expect(screen.getByTestId('path')).toHaveTextContent('/assistant/c-today');
   });
@@ -361,7 +365,7 @@ describe('ChatsPanel', () => {
 
     await openMenu(user, TODAY.title);
     await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
-    await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
+    await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE_CONFIRM_ACTION }));
 
     await waitFor(() => expect(screen.queryByRole('link', { name: TODAY.title })).not.toBeInTheDocument());
     expect(screen.getByTestId('active-runs')).toHaveTextContent('0');
@@ -434,7 +438,7 @@ describe('ChatsPanel', () => {
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('menuitem', { name: CHAT_DELETE })).toHaveFocus();
     await user.keyboard('{Enter}');
-    expect(screen.getByText(CHAT_DELETE_CONFIRM)).toBeInTheDocument();
+    expect(screen.getByText(chatDeleteConfirm(TODAY.title))).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: CHAT_CANCEL })).toHaveFocus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
@@ -444,9 +448,10 @@ describe('ChatsPanel', () => {
     await user.keyboard('{Enter}');
     await user.keyboard('{ArrowDown}{Enter}');
     await user.keyboard('{ArrowUp}');
-    expect(screen.getByRole('menuitem', { name: CHAT_DELETE })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: CHAT_DELETE_CONFIRM_ACTION })).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(remove).toHaveBeenCalledExactlyOnceWith('c-today');
+    expect(CHATS_CLOSE).toBe('Close chats');
   });
 });
 

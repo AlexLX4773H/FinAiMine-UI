@@ -111,8 +111,9 @@ describe('Steps', () => {
       'done',
       'running',
     ]);
-    expect(list[0]).toHaveTextContent('Waiting for the model');
-    expect(list[1]).toHaveTextContent('Working out the next step');
+    expect(list[0]).toHaveTextContent('Sending your question');
+    expect(list[1]).toHaveTextContent('Reading your question');
+    expect(list[3]).toHaveTextContent('Working out the next step');
     expect(list[5]).toHaveTextContent('Writing the answer');
     expect(list[5]).toHaveAttribute('data-phase', 'writing');
     // Phase rows carry an id too, so a validator can address any row the same way.
@@ -147,15 +148,55 @@ describe('Steps', () => {
     expect(rows(container)[0]).toHaveTextContent('In line: 1 question ahead');
   });
 
-  it('names the cold start', () => {
+  it('keeps Working out the next step when the first thinking row comes after a tool step or a prior thinking row', () => {
+    const afterTool = rows(
+      render(
+        <Steps
+          steps={[step({ id: 'a' })]}
+          phases={[{ phase: 'thinking', at: 2000, afterStep: 1 }]}
+          phase="thinking"
+          ahead={null}
+          startedAt={500}
+        />,
+      ).container,
+    );
+    expect(afterTool[afterTool.length - 1]).toHaveTextContent('Working out the next step');
+
+    const twoThinkingBeforeTool = rows(
+      render(
+        <Steps
+          steps={[]}
+          phases={[
+            { phase: 'thinking', at: 1000, afterStep: 0 },
+            { phase: 'thinking', at: 2000, afterStep: 0 },
+          ]}
+          phase="thinking"
+          ahead={null}
+          startedAt={500}
+        />,
+      ).container,
+    );
+    expect(twoThinkingBeforeTool[1]).toHaveTextContent('Reading your question');
+    expect(twoThinkingBeforeTool[2]).toHaveTextContent('Working out the next step');
+  });
+
+  it('names the cold start and reads the question on the thinking row that follows', () => {
     const { container } = render(
-      <Steps steps={[]} phases={[{ phase: 'loading_model', at: 1000, afterStep: 0 }]} phase="loading_model" ahead={null} startedAt={500} />,
+      <Steps
+        steps={[]}
+        phases={[
+          { phase: 'loading_model', at: 1000, afterStep: 0 },
+          { phase: 'thinking', at: 2000, afterStep: 0 },
+        ]}
+        phase="thinking"
+        ahead={null}
+        startedAt={500}
+      />,
     );
 
     const all = rows(container);
-    expect(all[all.length - 1]).toHaveTextContent(
-      'Loading the model (the first answer after a pause takes about a minute)',
-    );
+    expect(all[1]).toHaveTextContent('Loading the model, about a minute after a pause');
+    expect(all[2]).toHaveTextContent('Reading your question');
   });
 
   it('marks the row a failed run was on as failed', () => {

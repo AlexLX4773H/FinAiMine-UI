@@ -99,7 +99,7 @@ test('leaving a running chat keeps it running', async ({ page }, testInfo) => {
   // The sidebar says the assistant is still at it. (A phone has no sidebar: the toast below is all it has.)
   if (!isMobile(testInfo.project.name)) await expect(MAIN_NAV(page).getByText('WORKING')).toBeVisible();
 
-  const ready = page.getByText('Answer ready');
+  const ready = page.getByText(`Answer ready: ${ASK.generic}`);
   await expect(ready).toBeVisible({ timeout: 60_000 });
   if (!isMobile(testInfo.project.name)) await expect(MAIN_NAV(page).getByText('WORKING')).toHaveCount(0);
 
@@ -168,8 +168,8 @@ test('rename and delete a chat from the dock', async ({ page }, testInfo) => {
 
   await chats.getByRole('button', { name: 'Actions for Delivery notes' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
-  await expect(page.getByText('Delete this chat?')).toBeVisible();
-  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page.getByText('Delete "Delivery notes"?')).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Delete chat' }).click();
   await expect(page).toHaveURL(/\/assistant$/);
   await expect(chats.getByText('No chats yet.')).toBeVisible();
   await expect(page).toHaveTitle('Assistant \u00B7 FinAiMine');

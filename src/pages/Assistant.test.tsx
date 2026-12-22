@@ -186,7 +186,7 @@ describe('Assistant on a phone', () => {
     const user = userEvent.setup();
     await mountPhone();
     await user.click(screen.getByRole('button', { name: 'Chats' }));
-    await user.click(within(screen.getByRole('dialog', { name: 'Chats' })).getByRole('button', { name: 'Close' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Chats' })).getByRole('button', { name: 'Close chats' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Chats' }));
