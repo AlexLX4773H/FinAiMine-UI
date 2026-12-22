@@ -44,6 +44,7 @@ export const ANSWER_FAILED = "This answer didn't finish.";
 
 /** The model's state, from `GET /api/chat/status`. */
 export const MODEL_OFFLINE = "The assistant's model isn't running. Answers can't start until it is.";
+export const MODEL_OFFLINE_SHORT = "The assistant's model isn't running";
 export const MODEL_ASLEEP = 'The model is asleep; the first answer takes about a minute longer.';
 
 /** The page. */

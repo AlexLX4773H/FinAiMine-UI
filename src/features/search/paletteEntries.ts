@@ -34,6 +34,8 @@ export interface AskEntry {
   type: 'ask';
   value: string;
   text: string;
+  disabled?: boolean;
+  description?: string;
 }
 
 export type Entry = Instrument | PageEntry | AskEntry;
@@ -114,10 +116,10 @@ export function pageEntries(query: string, mobile: boolean): PageEntry[] {
 }
 
 /** The typed words as a question, or none when there are none or they are longer than the assistant takes. */
-export function askEntries(query: string): AskEntry[] {
+export function askEntries(query: string, disabled = false, description?: string): AskEntry[] {
   const text = query.trim();
   if (text === '' || text.length > MAX_QUESTION_CHARS) return [];
-  return [{ type: 'ask', value: ASK_VALUE, text }];
+  return [{ type: 'ask', value: ASK_VALUE, text, disabled, description }];
 }
 
 /** `Ask the assistant: "what does delivery mean"`. */

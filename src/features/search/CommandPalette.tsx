@@ -5,6 +5,8 @@ import { useBand } from '../../app/layout/bands';
 import type { FundRow, StockRow } from '../../data/contract';
 import { useFunds, useSearch, useStocks } from '../../data/queries';
 import { useChatRunApi } from '../assistant/ChatRunProvider';
+import { MODEL_OFFLINE_SHORT } from '../assistant/copy';
+import { useChatStatus } from '../assistant/queries';
 import { num } from '../../lib/format';
 import { usePref } from '../../lib/prefs/usePref';
 import { MOD_KEY } from '../../lib/shortcutHint';
@@ -45,6 +47,8 @@ interface CommandPaletteProps {
 const isWatchable = (entry: Entry | undefined): entry is Watchable =>
   entry !== undefined && (entry.type === 'stock' || entry.type === 'fund');
 
+const isDisabled = (entry: Entry): boolean => entry.type === 'ask' && Boolean(entry.disabled);
+
 /** "No stock or fund matches 'xyz'. FinAiMine tracks the Nifty 50 and N funds." The count comes from the data. */
 export function noMatchCopy(query: string, fundCount: number | undefined): string {
   const first = `No stock or fund matches '${query}'.`;
@@ -57,6 +61,8 @@ export function noMatchCopy(query: string, fundCount: number | undefined): strin
 function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>) {
   const navigate = useNavigate();
   const { send } = useChatRunApi();
+  const chatStatus = useChatStatus();
+  const modelOffline = chatStatus.data?.available === false;
   const mobile = useBand() === 'mobile';
   const watchlist = useWatchlist();
   const [prefs] = usePref('prefs');
@@ -118,7 +124,10 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
   const pages = useMemo(() => (mode === 'go' && ready ? pageEntries(text, mobile) : []), [mode, ready, text, mobile]);
 
   // Last, so Enter on a typed name still opens what it names; and, like the pages, only once the results are in.
-  const asks = useMemo(() => (mode === 'go' && ready ? askEntries(text) : []), [mode, ready, text]);
+  const asks = useMemo(
+    () => (mode === 'go' && ready ? askEntries(text, modelOffline, modelOffline ? MODEL_OFFLINE_SHORT : undefined) : []),
+    [mode, ready, text, modelOffline],
+  );
 
   const indexes = mode === 'go' ? results.filter((r) => r.type === 'index') : [];
   const stockResults = results.filter((r) => r.type === 'stock');
@@ -139,8 +148,8 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
   const shown = groups.filter((group) => group.entries.length > 0);
   const byValue = new Map(shown.flatMap((group) => group.entries).map((entry) => [entry.value, entry]));
   // The highlight goes to the first row whenever the rows change, so Enter always means the top row now showing, and
-  // means nothing while there are none (typing, or waiting for results).
-  const order = shown.flatMap((group) => group.entries.map((entry) => entry.value));
+  // means nothing while there are none (typing, or waiting for results). Disabled rows never take the highlight.
+  const order = shown.flatMap((group) => group.entries.filter((entry) => !isDisabled(entry)).map((entry) => entry.value));
   const orderKey = order.join('\n');
   useLayoutEffect(() => {
     setHighlight(orderKey === '' ? '' : orderKey.split('\n')[0]);
@@ -158,6 +167,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
       return;
     }
     if (entry.type === 'ask') {
+      if (entry.disabled) return;
       // The same path as the composer's Send: it makes the chat, moves to it and starts the answer, which goes on after this closes.
       void send(undefined, entry.text, null);
       close();

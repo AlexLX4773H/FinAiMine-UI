@@ -12,6 +12,7 @@ import type { PrefsStore } from '../../lib/prefs/store';
 import { PrefsContext } from '../../lib/prefs/usePref';
 import NotFound from '../../pages/NotFound';
 import type { ChatSource } from '../../data/chat/types';
+import { MODEL_OFFLINE_SHORT } from '../assistant/copy';
 import { resetChatRuns } from '../assistant/ChatRunProvider';
 import { spySource } from '../assistant/assistantTestKit';
 import { renderApp, setWidth } from '../../test/harness';
@@ -343,6 +344,47 @@ describe('searching and going', () => {
     await user.keyboard('zzzz');
     await option('Ask the assistant: "zzzz"');
     expect(await screen.findByText(/No stock or fund matches 'zzzz'/)).toBeInTheDocument();
+  });
+
+  it('disables the ask entry with a description when the model is offline', async () => {
+    const chatSource = spySource({
+      status: async () => ({ provider: 'ollama', model: 'qwen3.8:latest', available: false, loaded: false }),
+    });
+    const { user } = await mount({ chatSource });
+    await openWithKeys(user);
+    await user.keyboard('zzzz');
+
+    const ask = await option(/Ask the assistant: "zzzz"/);
+    expect(ask).toHaveAttribute('aria-disabled', 'true');
+    expect(ask).toHaveAttribute('aria-selected', 'false');
+    expect(within(ask).getByText(MODEL_OFFLINE_SHORT)).toBeInTheDocument();
+
+    await user.click(ask);
+    await user.keyboard('{Enter}');
+    expect(chatSource.createSession).not.toHaveBeenCalled();
+    expect(chatSource.send).not.toHaveBeenCalled();
+    expect(palette()).toBeInTheDocument();
+    expect(pathname()).toBe('/');
+  });
+
+  it('skips the disabled ask entry when moving through results with ArrowDown', async () => {
+    const chatSource = spySource({
+      status: async () => ({ provider: 'ollama', model: 'qwen3.8:latest', available: false, loaded: false }),
+    });
+    const { user } = await mount({ chatSource });
+    await openWithKeys(user);
+    await user.keyboard('rel');
+
+    const stockRow = await option(/RELIANCE/);
+    const ask = await option(/Ask the assistant: "rel"/);
+    expect(stockRow).toHaveAttribute('aria-selected', 'true');
+    expect(ask).toHaveAttribute('aria-disabled', 'true');
+
+    await user.keyboard('{ArrowDown}');
+    expect(ask).toHaveAttribute('aria-selected', 'false');
+    await user.keyboard('{Enter}');
+    expect(chatSource.createSession).not.toHaveBeenCalled();
+    expect(chatSource.send).not.toHaveBeenCalled();
   });
 
   it('offers no ask in the add-to-watchlist mode', async () => {
