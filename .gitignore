@@ -47,5 +47,41 @@ playwright-report/
 *.local
 .cache/
 
-# impeccable finish-review screenshots (regenerated, not source)
-.impeccable/review/
+# Generated test and review output
+reports/
+test-reports/
+blob-report/
+playwright/.cache/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+junit.xml
+junit-*.xml
+.pytest_cache/
+.vitest/
+
+# Local agent settings and design-review files
+.impeccable/
+.superpowers/
+.claude/
+.codex/
+.ruff_cache/
+
+# Private overrides and local state
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.pem
+*.key
+*.p12
+credentials.json
+secrets/
