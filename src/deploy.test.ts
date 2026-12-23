@@ -204,6 +204,7 @@ describe('deploy/nginx.conf.template', () => {
     expect(workspaceHomeBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "workspace";');
 
     const authBlock = extractNginxBlock(nginxTemplate, /location\s+~\s+\^\/\(login\|switch-account\|logout\|account/);
+    expect(nginxTemplate).toContain('account|wiki|workspace-assistant|tracking-requests|static');
     expect(authBlock).toContain('proxy_pass $data_upstream;');
     expect(authBlock).toContain('proxy_set_header Host $http_host;');
     expect(authBlock).toContain('proxy_set_header Cookie $workspace_session_cookie_header;');

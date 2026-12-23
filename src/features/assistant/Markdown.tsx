@@ -5,10 +5,11 @@ import styles from './Markdown.module.css';
 
 const REMARK_PLUGINS = [remarkGfm];
 const SAFE_URL = /^https?:\/\//i;
+const WIKI_ENTRY_URL = /^\/wiki\?entry=[\w.%~+:-]+$/;
 
-/** Only absolute http and https addresses survive; anything else (javascript:, data:, mailto:, relative) becomes empty. */
+/** Allow absolute HTTP(S) addresses and the same-origin wiki's entry links. */
 function urlTransform(url: string): string {
-  return SAFE_URL.test(url) ? url : '';
+  return SAFE_URL.test(url) || WIKI_ENTRY_URL.test(url) ? url : '';
 }
 
 const components: Components = {
@@ -41,7 +42,7 @@ const components: Components = {
   h6: ({ children }) => <h3>{children}</h3>,
 };
 
-/** An assistant answer as markdown: GFM tables, no raw HTML, only http(s) links, opened in a new tab. */
+/** Render GFM with safe links that open in a new tab. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className={styles.root}>

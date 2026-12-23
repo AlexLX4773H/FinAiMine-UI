@@ -40,30 +40,34 @@ describe('Markdown', () => {
     expect(container.textContent).toContain('after');
   });
 
-  it('keeps only http and https links, opened safely', () => {
+  it('opens http, https and wiki entry links safely', () => {
     render(
       <Markdown
         text={[
           '[secure](https://example.com/a)',
           '[plain](http://example.org/b)',
+          '[wiki entry](/wiki?entry=table%3Abronze_prices)',
           '[script](javascript:alert(1))',
           '[data](data:text/html;base64,PHNjcmlwdD4=)',
           '[mail](mailto:someone@example.com)',
           '[relative](/stocks/RELIANCE)',
+          '[other wiki query](/wiki?next=https%3A%2F%2Fevil.example)',
+          '[extra wiki parameter](/wiki?entry=table%3Abronze_prices&next=https%3A%2F%2Fevil.example)',
           '[protocol relative](//evil.example/x)',
           '![tracker](https://tracker.example/p.png)',
         ].join('\n\n')}
       />,
     );
 
-    for (const name of ['secure', 'plain']) {
+    for (const name of ['secure', 'plain', 'wiki entry']) {
       const link = screen.getByRole('link', { name });
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     }
     expect(screen.getByRole('link', { name: 'secure' })).toHaveAttribute('href', 'https://example.com/a');
-    expect(screen.getAllByRole('link')).toHaveLength(2);
-    for (const text of ['script', 'data', 'mail', 'relative', 'protocol relative']) {
+    expect(screen.getByRole('link', { name: 'wiki entry' })).toHaveAttribute('href', '/wiki?entry=table%3Abronze_prices');
+    expect(screen.getAllByRole('link')).toHaveLength(3);
+    for (const text of ['script', 'data', 'mail', 'relative', 'other wiki query', 'extra wiki parameter', 'protocol relative']) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
     expect(screen.queryByRole('img')).toBeNull();

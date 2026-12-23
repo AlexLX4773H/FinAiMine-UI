@@ -40,6 +40,10 @@ $ui = 'http://localhost:5173'
 Invoke-RestMethod "$ui/healthz"
 Invoke-RestMethod "$ui/health/data"
 Invoke-RestMethod "$ui/health/ai"
+# These Data pages use the workspace account, independent of the dashboard login.
+Start-Process "$ui/wiki"
+Start-Process "$ui/workspace-assistant"
+Start-Process "$ui/tracking-requests"
 ```
 
 ## Optional clean rebuild
