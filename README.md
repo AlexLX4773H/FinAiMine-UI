@@ -1,8 +1,10 @@
 # FinAiMine-UI
 
-The FinAiMine platform front end: a dark, dense workspace for reading the Nifty 50 and a set of mutual funds. It is a React single-page app that reads the FinAiMine API; it holds no data of its own, and shows `—` with a reason wherever the API has none.
+FinAiMine-UI is the React dashboard for exploring Indian stocks, mutual funds and news. It reads end-of-day data from the FinAiMine API. The Data workspace handles sign-in and runs the pipeline. A dash (`—`) indicates an unavailable value.
 
-What is in it:
+**Start here:** [Docker deployment](#run-in-docker) · [Local and sample modes](#run-it) · [Assistant](#the-assistant) · [Repository structure](#repository-structure)
+
+## What you can do
 
 - **Markets** (`/`): the Nifty 50 line, breadth, movers, a market-cap map coloured by the day's move, news sentiment and the model's next-session read.
 - **Stocks** (`/stocks`) and **a stock** (`/stocks/:symbol`): a sortable, filterable table; a chart (candles, indicators, compare, your own formulas, drawing tools) with detail panels.
@@ -14,11 +16,7 @@ The design intent is in [`PRODUCT.md`](PRODUCT.md). The design spec, the API con
 
 ## Run it
 
-```bash
-npm install
-cp .env.example .env.local     # then adjust; never commit real values
-npm run dev                    # http://localhost:5173
-```
+Use Node.js 22 and npm from the repo root. Run `npm ci` to install the locked dependencies. For a live development session, copy `.env.example` to `.env.local` once, set the browser URLs and run `npm run dev`. Visit [localhost:5173](http://localhost:5173). Stop the Docker UI first if it already owns that port.
 
 To look around without a backend, run it on generated data:
 
@@ -30,15 +28,42 @@ Sample mode shows a fixed **SAMPLE DATA — not real prices** ribbon on every pa
 
 ## Run in Docker
 
-Open the app at `http://localhost:5173`, not `127.0.0.1`: sign-in needs the UI, API and workspace on one host name.
+### First deployment
 
-```bash
-cp deploy/.env.example deploy/.env   # set your URLs; UI, API and workspace must share one host name
-docker compose -f deploy/docker-compose.yml build
-docker compose -f deploy/docker-compose.yml up -d   # http://localhost:5173
-```
+Use Docker with Compose v2 or newer. The production image builds the app with Node.js and serves static files with unprivileged nginx. No Node.js installation is needed on the host.
 
-The container joins the external `finaimine-net` network (created by the FinAiMine-Data stack; run `docker network create finaimine-net` if running standalone). Because `VITE_*` settings are baked into the bundle at build time, rebuild the image after changing `deploy/.env`.
+1. Start [Data](https://github.com/AlexLX4773H/FinAiMine-Data#docker-quick-start) to create `finaimine-net`, then start [AI](https://github.com/AlexLX4773H/FinAiMine-AI#run-in-docker). Check [API health](http://localhost:8000/api/health) before signing in.
+2. From this repo's root, copy `deploy/.env.example` to `deploy/.env` once. Use `Copy-Item deploy/.env.example deploy/.env` in PowerShell or `cp deploy/.env.example deploy/.env` in Bash.
+3. Set the following values for a local deployment. These URLs must resolve **in the browser**. Keep credentials out of all `VITE_*` settings because the compiled JavaScript is public to users.
+
+   ```dotenv
+   VITE_API_URL=http://localhost:8000
+   VITE_WORKSPACE_URL=http://localhost:8090
+   VITE_DATA_MODE=api
+   VITE_AUTH_MODE=session
+   ```
+
+4. Set Data's `JOBRUNNER_RETURN_ORIGINS` and AI's `UI_ORIGINS` to `http://localhost:5173`. For access from another machine, replace `localhost` in all four browser-facing URLs with the same server hostname. Apply any changes to the other services before signing in.
+5. Build and start the UI from the repo root.
+
+   ```sh
+   docker compose -f deploy/docker-compose.yml config --quiet
+   docker compose -f deploy/docker-compose.yml up -d --build --wait
+   docker compose -f deploy/docker-compose.yml ps
+   ```
+
+### Check the running app
+
+Open [Markets](http://localhost:5173) using `localhost` consistently across all services. Sign in with a workspace account. Check the **NSE close** date and the number of stocks with one-day returns. Open a stock chart, then ask [Assistant](http://localhost:5173/assistant) a question and check its sources.
+
+| Symptom | What to check |
+|---|---|
+| Date looks old | The date is the latest stored NSE session. The active tab refreshes the overview every five minutes. Check the latest pipeline log, API warehouse mount and sample-data ribbon. |
+| Few stocks in the breadth bar | The chart includes only stocks with one-day returns. Check the coverage count and the Data job's QA warnings. |
+| Sign-in loops or returns to Jobs | Check the two allowed origins and use the same hostname on all ports. Mixing `localhost` and `127.0.0.1` breaks shared login. |
+| Send is disabled | Check the API's chat status and confirm the host has `qwen3.5:9b` installed in Ollama. |
+
+For logs use `docker compose -f deploy/docker-compose.yml logs --tail 100 finaimine-ui`. Use the same file with `stop` or `start` for routine operation. After a change to `deploy/.env`, rerun the build and start command above. Vite embeds these values during the build.
 
 ## Configuration
 
@@ -86,7 +111,17 @@ The unit tests mock the chart library, so `klinecharts` is pinned to an exact ve
 
 React 18, TypeScript, Vite, React Router, TanStack Query, Radix UI primitives, cmdk, sonner, and klinecharts behind a small `ChartEngine` adapter. Plain CSS modules over the tokens in `src/styles/tokens.css`; system font only.
 
-## Layout of `src`
+## Repository structure
+
+| Path | Contents |
+|---|---|
+| `Dockerfile`, `deploy/` | Multi-stage build, Compose settings and nginx routing for direct links |
+| `public/`, `index.html` | Static assets and browser entry point |
+| `src/` | React application, API clients and colocated tests |
+| `e2e/`, `playwright.config.ts` | Desktop and mobile browser checks |
+| `docs/` | API contract, design decisions and implementation plans |
+
+### Layout of `src`
 
 - `app/` the shell: top bar, sidebar, dock, routes, providers.
 - `data/` the API contract types, the HTTP source, the sample source and the query hooks; `data/chat/` is the same for the assistant (HTTP and sample sources, and the event-stream reader).
