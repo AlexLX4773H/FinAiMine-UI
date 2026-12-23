@@ -65,3 +65,14 @@ export class BusyError extends Error {
     this.status = status;
   }
 }
+
+/** A user-initiated write was refused with a clear HTTP status (400, 403, 404, 409, 422, 429). */
+export class ActionError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ActionError';
+    this.status = status;
+  }
+}

@@ -7,6 +7,13 @@
   padding: var(--space-4);
 }
 
+.embedded {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: var(--space-4);
+}
+
 .card {
   display: flex;
   flex-direction: column;

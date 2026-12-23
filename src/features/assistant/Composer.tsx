@@ -33,6 +33,8 @@ interface ComposerProps {
   running: boolean;
   /** The model is not running: nothing can be sent. */
   blocked: boolean;
+  /** The AI (or Data auth) service is unreachable: disable the input itself too. */
+  inputDisabled?: boolean;
   restored: RestoredDraft | null;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -43,7 +45,10 @@ interface ComposerProps {
  * is Send, and while a turn runs it is Stop (the same button, so a keyboard user keeps their place).
  */
 export const Composer = memo(
-  forwardRef<HTMLTextAreaElement, ComposerProps>(function Composer({ running, blocked, restored, onSend, onStop }, ref) {
+  forwardRef<HTMLTextAreaElement, ComposerProps>(function Composer(
+    { running, blocked, inputDisabled = false, restored, onSend, onStop },
+    ref,
+  ) {
     const [draft, setDraft] = useState('');
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const appliedNonce = useRef<number | null>(null);
@@ -101,6 +106,7 @@ export const Composer = memo(
             className={styles.input}
             rows={1}
             value={draft}
+            disabled={inputDisabled}
             maxLength={MAX_QUESTION_CHARS}
             placeholder={COMPOSER_PLACEHOLDER}
             aria-describedby={showCounter ? counterId : undefined}

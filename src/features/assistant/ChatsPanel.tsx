@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { useServiceStatus } from '../../app/services/serviceStatus';
 import menu from '../../components/menu.module.css';
 import { PanelError } from '../../components/PanelError';
 import { Skeleton } from '../../components/Skeleton';
@@ -20,6 +21,7 @@ import type { ChatSession } from '../../data/contract';
 import { groupByDay } from './chatDays';
 import styles from './ChatsPanel.module.css';
 import {
+  AI_UNREACHABLE,
   CHATS_EMPTY,
   CHATS_LOAD_MORE,
   CHAT_CANCEL,
@@ -31,6 +33,7 @@ import {
   CHAT_TITLE_LABEL,
   CHAT_TITLE_SAVE,
   CHAT_TITLE_TOO_LONG,
+  DATA_REQUIRED_FOR_CHAT,
   MAX_TITLE_CHARS,
   chatActionsLabel,
   chatDeleteConfirm,
@@ -251,6 +254,7 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
 
 /** The Chats tab of the dock: every chat, grouped by day in Mumbai, with rename and a confirmed delete. */
 export function ChatsPanel() {
+  const { aiUnavailable, dataUnavailable, retry } = useServiceStatus();
   const query = useChatSessions();
   const open = useMatch('/assistant/:sessionId');
   const openId = open?.params.sessionId;
@@ -282,6 +286,16 @@ export function ChatsPanel() {
     if (!query.isFetching) setFocus(null);
   }, [focus, query.isFetching, sections]);
 
+  if (dataUnavailable || aiUnavailable) {
+    return (
+      <div className={styles.panel}>
+        <p className={styles.empty}>{dataUnavailable ? DATA_REQUIRED_FOR_CHAT : AI_UNREACHABLE}</p>
+        <button type="button" className={styles.more} onClick={retry}>
+          Retry
+        </button>
+      </div>
+    );
+  }
   if (query.isPending) {
     return (
       <div className={styles.loading} aria-hidden="true">

@@ -50,9 +50,15 @@
     background-color var(--dur) var(--ease);
 }
 
-.search:hover {
+.search:hover:not(:disabled) {
   color: var(--platinum);
   background: var(--surface-2);
+}
+
+.search:disabled,
+.searchIcon:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .searchText {
@@ -88,7 +94,7 @@
   cursor: pointer;
 }
 
-.searchIcon:hover {
+.searchIcon:hover:not(:disabled) {
   color: var(--platinum);
   background: var(--surface-2);
 }

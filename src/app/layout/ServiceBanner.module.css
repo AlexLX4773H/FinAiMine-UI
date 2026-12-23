@@ -1,0 +1,91 @@
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.banner[data-degraded='true'] {
+  background: var(--surface-2);
+  border-bottom-color: var(--gold-deep);
+  color: var(--platinum);
+}
+
+.statuses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  min-width: 0;
+}
+
+.service {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.icon {
+  flex: none;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.service[data-state='reachable'] .icon {
+  color: var(--up);
+}
+
+.service[data-state='unreachable'] .icon,
+.service[data-state='unreachable'] .value {
+  color: var(--gold-bright);
+}
+
+.service[data-state='checking'] .icon,
+.service[data-state='checking'] .value {
+  color: var(--silver-dim);
+}
+
+.note {
+  color: var(--silver-dim);
+}
+
+.retry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-btn);
+  background: none;
+  color: var(--platinum);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.retry:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--silver);
+}
+
+.retry:disabled {
+  color: var(--silver-dim);
+  border-color: var(--border);
+  cursor: not-allowed;
+}

@@ -33,7 +33,7 @@ interface PrefsProviderProps {
  * Switching user: each user gets a new controller and the old one is disposed. Changes it had not yet sent are
  * dropped, and nothing in flight is applied, so one user's edits are never written into another's state.
  */
-export function PrefsProvider({ children, mode = env.prefs, apiUrl = env.apiUrl, fetchFn, storage, onAuthError }: PrefsProviderProps) {
+export function PrefsProvider({ children, mode = env.prefs, apiUrl = env.dataUrl, fetchFn, storage, onAuthError }: PrefsProviderProps) {
   const username = useMe().data?.username;
   // Usernames whose local state has been through the migration. A late answer for a previous user can't mark this one.
   const [migrated, setMigrated] = useState<Record<string, true>>({});

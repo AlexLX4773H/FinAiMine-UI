@@ -5,6 +5,7 @@ import {
   useQueryClient,
   type UseMutationResult,
 } from '@tanstack/react-query';
+import { useServiceStatus } from '../../app/services/serviceStatus';
 import { useChatSource } from '../../data/chat/ChatSourceContext';
 import type { ChatContext, ChatSession, ChatSessionDetail } from '../../data/contract';
 import { shouldRetry } from '../../data/queries';
@@ -15,22 +16,27 @@ const CHAT_STATUS_OFFLINE_POLL_MS = 10_000;
 
 export const useChatStatus = () => {
   const source = useChatSource();
+  const { aiUnavailable, dataUnavailable } = useServiceStatus();
+  const enabled = !aiUnavailable && !dataUnavailable;
   return useQuery({
     queryKey: ['chat', 'status'],
     queryFn: () => source.status(),
+    enabled,
     staleTime: CHAT_STATUS_STALE_MS,
-    refetchInterval: (query) => (query.state.data?.available === false ? CHAT_STATUS_OFFLINE_POLL_MS : false),
-    refetchOnWindowFocus: true,
+    refetchInterval: (query) => (enabled && query.state.data?.available === false ? CHAT_STATUS_OFFLINE_POLL_MS : false),
+    refetchOnWindowFocus: enabled,
     retry: shouldRetry,
   });
 };
 
 export const useChatSessions = () => {
   const source = useChatSource();
+  const { aiUnavailable, dataUnavailable } = useServiceStatus();
   return useInfiniteQuery({
     queryKey: ['chat', 'sessions'],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => source.listSessions(pageParam),
+    enabled: !aiUnavailable && !dataUnavailable,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     retry: shouldRetry,
   });
@@ -38,10 +44,11 @@ export const useChatSessions = () => {
 
 export const useChatSession = (id: string | undefined) => {
   const source = useChatSource();
+  const { aiUnavailable, dataUnavailable } = useServiceStatus();
   return useQuery({
     queryKey: ['chat', 'session', id],
     queryFn: () => source.getSession(id as string),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && !aiUnavailable && !dataUnavailable,
     retry: shouldRetry,
   });
 };

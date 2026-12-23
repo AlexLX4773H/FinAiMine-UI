@@ -117,6 +117,13 @@
   border-radius: var(--radius-input);
 }
 
+.disabled {
+  color: var(--silver-dim);
+  opacity: 0.5;
+  text-decoration: none;
+  cursor: not-allowed;
+}
+
 /* The dash that stands for a missing figure in a note is the same dim silver as the dash in a cell. */
 .dash {
   color: var(--silver-dim);

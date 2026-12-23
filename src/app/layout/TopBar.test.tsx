@@ -11,8 +11,12 @@ const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
 const env = vi.hoisted(() => ({
+  dataUrl: 'http://localhost:8090',
+  aiUrl: 'http://localhost:8000',
   apiUrl: 'http://localhost:8000',
   workspaceUrl: 'http://localhost:8090',
+  dataHealthUrl: 'http://localhost:8090/api/health',
+  aiHealthUrl: 'http://localhost:8000/api/health',
   dataMode: 'api' as 'api' | 'sample',
 }));
 vi.mock('../../env', () => ({ env }));

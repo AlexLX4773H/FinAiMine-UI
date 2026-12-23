@@ -10,6 +10,7 @@ const ROUTES: ReadonlyArray<{ path: string; title: string | RegExp }> = [
   { path: '/funds', title: 'Funds' },
   { path: '/funds/900101', title: 'Axis Bluechip Fund - Direct Plan - Growth' },
   { path: '/news', title: 'News' },
+  { path: '/tracking', title: 'Tracking' },
   { path: '/assistant', title: 'Assistant' },
   { path: '/watchlist', title: 'Watchlist' },
 ];

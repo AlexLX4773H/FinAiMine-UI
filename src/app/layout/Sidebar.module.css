@@ -88,6 +88,15 @@
   border-left-color: var(--gold);
 }
 
+.disabled,
+.disabled:hover {
+  color: var(--silver-dim);
+  opacity: 0.5;
+  background: none;
+  border-left-color: transparent;
+  cursor: not-allowed;
+}
+
 /* The icon sits at the same x in both widths (the rail centres it, allowing for the 3px edge). */
 .icon {
   flex: none;

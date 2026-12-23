@@ -22,7 +22,7 @@ export function withDevAuth(source: DataSource): DataSource {
 const SAMPLE_BUILD = import.meta.env.VITE_DATA_MODE === 'sample';
 
 function pickSource(): DataSource {
-  const base = SAMPLE_BUILD ? createSampleSource() : createHttpSource(env.apiUrl);
+  const base = SAMPLE_BUILD ? createSampleSource() : createHttpSource(env.dataUrl);
   return env.authMode === 'dev' ? withDevAuth(base) : base;
 }
 

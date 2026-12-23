@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ASK, READY, askAndWait } from './support';
 
-const PATHS = ['/', '/stocks', '/stocks/RELIANCE', '/stocks/XYZ', '/funds', '/funds/900101', '/news', '/assistant', '/watchlist', '/nope'];
+const PATHS = ['/', '/stocks', '/stocks/RELIANCE', '/stocks/XYZ', '/funds', '/funds/900101', '/news', '/tracking', '/assistant', '/watchlist', '/nope'];
 
 // The one place the 24px target size (WCAG 2.5.8) is not met on purpose: a Nifty map tile too small to carry a label (data-label="none"), 19 to 25px on a
 // wide screen. It relies on 2.5.8's "essential" exception: the tile's area is the stock's market cap, so its size is the information. (The "equivalent" exception

@@ -23,6 +23,7 @@ export const READY: Readonly<Record<string, (page: Page) => Locator>> = {
   '/funds': (page) => page.getByRole('row', { name: /Axis Bluechip Fund/ }),
   '/funds/900101': (page) => page.getByRole('group', { name: /NAV chart$/ }),
   '/news': (page) => page.locator('[data-article]').first(),
+  '/tracking': (page) => page.getByRole('heading', { level: 2, name: 'Search symbols' }),
   // The box to ask in, not only the heading: the page is usable once it can be typed into.
   '/assistant': (page) => page.getByRole('textbox', { name: 'Ask the assistant' }),
   '/watchlist': (page) => page.getByRole('heading', { level: 1 }),

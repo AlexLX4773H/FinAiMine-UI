@@ -2,10 +2,11 @@ import { Command } from 'cmdk';
 import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useBand } from '../../app/layout/bands';
+import { useServiceStatus } from '../../app/services/serviceStatus';
 import type { FundRow, StockRow } from '../../data/contract';
 import { useFunds, useSearch, useStocks } from '../../data/queries';
 import { useChatRunApi } from '../assistant/ChatRunProvider';
-import { MODEL_OFFLINE_SHORT } from '../assistant/copy';
+import { AI_UNREACHABLE_SHORT, DATA_REQUIRED_FOR_CHAT, MODEL_OFFLINE_SHORT } from '../assistant/copy';
 import { useChatStatus } from '../assistant/queries';
 import { num } from '../../lib/format';
 import { usePref } from '../../lib/prefs/usePref';
@@ -47,7 +48,7 @@ interface CommandPaletteProps {
 const isWatchable = (entry: Entry | undefined): entry is Watchable =>
   entry !== undefined && (entry.type === 'stock' || entry.type === 'fund');
 
-const isDisabled = (entry: Entry): boolean => entry.type === 'ask' && Boolean(entry.disabled);
+const isDisabled = (entry: Entry): boolean => (entry.type === 'ask' || entry.type === 'page') && Boolean(entry.disabled);
 
 /** "No stock or fund matches 'xyz'. FinAiMine tracks the Nifty 50 and N funds." The count comes from the data. */
 export function noMatchCopy(query: string, fundCount: number | undefined): string {
@@ -61,8 +62,17 @@ export function noMatchCopy(query: string, fundCount: number | undefined): strin
 function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>) {
   const navigate = useNavigate();
   const { send } = useChatRunApi();
+  const { aiUnavailable, dataUnavailable } = useServiceStatus();
   const chatStatus = useChatStatus();
   const modelOffline = chatStatus.data?.available === false;
+  const assistantDisabled = dataUnavailable || aiUnavailable || modelOffline;
+  const assistantDescription = dataUnavailable
+    ? DATA_REQUIRED_FOR_CHAT
+    : aiUnavailable
+      ? AI_UNREACHABLE_SHORT
+      : modelOffline
+        ? MODEL_OFFLINE_SHORT
+        : undefined;
   const mobile = useBand() === 'mobile';
   const watchlist = useWatchlist();
   const [prefs] = usePref('prefs');
@@ -121,12 +131,26 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
   // Pages wait for the results like everything else: a Page shown early would take the highlight, and Enter would open
   // it instead of the best match that lands a moment later.
   const ready = text === '' || (settled && !searching);
-  const pages = useMemo(() => (mode === 'go' && ready ? pageEntries(text, mobile) : []), [mode, ready, text, mobile]);
+  const pages = useMemo(
+    () =>
+      mode === 'go' && ready
+        ? pageEntries(text, mobile, {
+            assistantDisabled: aiUnavailable || dataUnavailable,
+            assistantDescription: dataUnavailable
+              ? DATA_REQUIRED_FOR_CHAT
+              : aiUnavailable
+                ? AI_UNREACHABLE_SHORT
+                : undefined,
+            dataDisabled: dataUnavailable,
+          })
+        : [],
+    [mode, ready, text, mobile, aiUnavailable, dataUnavailable],
+  );
 
   // Last, so Enter on a typed name still opens what it names; and, like the pages, only once the results are in.
   const asks = useMemo(
-    () => (mode === 'go' && ready ? askEntries(text, modelOffline, modelOffline ? MODEL_OFFLINE_SHORT : undefined) : []),
-    [mode, ready, text, modelOffline],
+    () => (mode === 'go' && ready ? askEntries(text, assistantDisabled, assistantDescription) : []),
+    [mode, ready, text, assistantDisabled, assistantDescription],
   );
 
   const indexes = mode === 'go' ? results.filter((r) => r.type === 'index') : [];
@@ -173,6 +197,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
       close();
       return;
     }
+    if (entry.type === 'page' && entry.disabled) return;
     void navigate(entry.to);
     close();
   };

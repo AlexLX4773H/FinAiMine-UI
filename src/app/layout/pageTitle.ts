@@ -9,6 +9,7 @@ const NAMED: Record<string, string> = {
   '/stocks': 'Stocks',
   '/funds': 'Funds',
   '/news': 'News',
+  '/tracking': 'Tracking',
   '/assistant': 'Assistant',
   '/watchlist': 'Watchlist',
 };

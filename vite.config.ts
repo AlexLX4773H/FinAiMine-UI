@@ -3,7 +3,13 @@ import react from '@vitejs/plugin-react';
 import { assertBuildAllowed } from './src/buildGuard';
 
 export default defineConfig(({ command, mode }) => {
-  assertBuildAllowed(command, loadEnv(mode, process.cwd(), 'VITE_'));
+  const loaded = loadEnv(mode, process.cwd(), '');
+  assertBuildAllowed(command, loaded);
+  const dataTarget = (loaded.DATA_URL || 'http://localhost:8090').replace(/\/+$/, '');
+  const aiTarget = (loaded.AI_URL || 'http://localhost:8000').replace(/\/+$/, '');
+  const dataProxy = { target: dataTarget, changeOrigin: false };
+  const aiProxy = { target: aiTarget, changeOrigin: false, ws: true };
+
   return {
     plugins: [react()],
     build: {
@@ -15,6 +21,30 @@ export default defineConfig(({ command, mode }) => {
     server: {
       port: 5173,
       host: true,
+      proxy: {
+        '/health/data': { ...dataProxy, rewrite: () => '/api/health' },
+        '/health/ai': { ...aiProxy, rewrite: () => '/api/health' },
+        '/api/chat': aiProxy,
+        '/ws': aiProxy,
+        '/api': dataProxy,
+        '/login': dataProxy,
+        '/logout': dataProxy,
+        '/account': dataProxy,
+        '/static': dataProxy,
+        '/partials': dataProxy,
+        '/jobs': dataProxy,
+        '/runs': dataProxy,
+        '/schedules': dataProxy,
+        '/pipelines': dataProxy,
+        '/notebooks': dataProxy,
+        '/storage': dataProxy,
+        '/tables': dataProxy,
+        '/sql': dataProxy,
+        '/config': dataProxy,
+        '/settings': dataProxy,
+        '/users': dataProxy,
+        '/workspace': { ...dataProxy, rewrite: (path) => path.replace(/^\/workspace\/?/, '/') },
+      },
     },
   };
 });

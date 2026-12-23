@@ -1,4 +1,4 @@
-import { CandlestickChart, LayoutDashboard, Newspaper, PieChart, Sparkles, Star, type LucideIcon } from 'lucide-react';
+import { CandlestickChart, LayoutDashboard, ListPlus, Newspaper, PieChart, Sparkles, Star, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -12,6 +12,7 @@ export const MARKETS: NavItem = { to: '/', label: 'Markets', Icon: LayoutDashboa
 export const STOCKS: NavItem = { to: '/stocks', label: 'Stocks', Icon: CandlestickChart };
 export const FUNDS: NavItem = { to: '/funds', label: 'Funds', Icon: PieChart };
 export const NEWS: NavItem = { to: '/news', label: 'News', Icon: Newspaper };
+export const TRACKING: NavItem = { to: '/tracking', label: 'Tracking', Icon: ListPlus };
 export const WATCHLIST: NavItem = { to: '/watchlist', label: 'Watchlist', Icon: Star };
 export const ASSISTANT: NavItem = { to: '/assistant', label: 'Assistant', Icon: Sparkles };
 

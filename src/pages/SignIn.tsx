@@ -1,5 +1,6 @@
 import { useEffect, type MouseEvent } from 'react';
 import { SIGN_IN_TITLE } from '../app/layout/pageTitle';
+import { ServiceBanner } from '../app/layout/ServiceBanner';
 import { Wordmark } from '../app/layout/Wordmark';
 import { env } from '../env';
 import styles from './fullPage.module.css';
@@ -20,15 +21,18 @@ export default function SignIn() {
   };
 
   return (
-    <main className={styles.page}>
-      <div className={styles.card}>
-        <Wordmark />
-        <h1 className={styles.title}>Sign in with your FinAiMine account</h1>
-        <a className={styles.button} href={login} onClick={signIn}>
-          Sign in
-        </a>
-        <p className={styles.note}>Accounts are created by your FinAiMine admin.</p>
-      </div>
-    </main>
+    <>
+      <ServiceBanner onlyWhenDegraded />
+      <main className={styles.page}>
+        <div className={styles.card}>
+          <Wordmark />
+          <h1 className={styles.title}>Sign in with your FinAiMine account</h1>
+          <a className={styles.button} href={login} onClick={signIn}>
+            Sign in
+          </a>
+          <p className={styles.note}>Accounts are created by your FinAiMine admin.</p>
+        </div>
+      </main>
+    </>
   );
 }

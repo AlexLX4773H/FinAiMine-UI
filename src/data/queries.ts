@@ -1,15 +1,15 @@
-import { MutationCache, QueryCache, QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import type { NewsQuery } from './contract';
-import { AuthError, NotFoundError } from './errors';
+import { MutationCache, QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { NewsQuery, TrackingRequest } from './contract';
+import { ActionError, AuthError, NotFoundError } from './errors';
 import { reportSessionExpired } from './session';
 import { dataSource } from './source';
 
 const STALE_TIME_MS = 5 * 60 * 1000;
 const MAX_RETRIES = 2;
 
-/** No retry when the answer won't change (signed out, unknown symbol); otherwise at most 2 retries. */
+/** No retry when the answer won't change (signed out, unknown symbol, refused write); otherwise at most 2 retries. */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
-  if (error instanceof AuthError || error instanceof NotFoundError) return false;
+  if (error instanceof AuthError || error instanceof NotFoundError || error instanceof ActionError) return false;
   return failureCount < MAX_RETRIES;
 }
 
@@ -41,11 +41,12 @@ export function createQueryClient(): QueryClient {
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => dataSource.me() });
 
 // Only the top bar polls. Panels share its cache and hidden tabs pause automatically.
-export const useOverview = (refresh = false) =>
+export const useOverview = (refresh = false, enabled = true) =>
   useQuery({
     queryKey: ['overview'],
     queryFn: () => dataSource.overview(),
-    refetchInterval: refresh ? STALE_TIME_MS : false,
+    enabled,
+    refetchInterval: refresh && enabled ? STALE_TIME_MS : false,
   });
 
 export const useStocks = () => useQuery({ queryKey: ['stocks'], queryFn: () => dataSource.stocks() });
@@ -83,3 +84,34 @@ export const useSearch = (q: string) =>
     queryFn: () => dataSource.search(q.trim()),
     enabled: q.trim() !== '',
   });
+
+export const useTrackingSearch = (q: string, enabled = true) =>
+  useQuery({
+    queryKey: ['tracking', 'search', q.trim()],
+    queryFn: () => dataSource.trackingSearch(q.trim()),
+    enabled: enabled && q.trim() !== '',
+  });
+
+export const useTrackingRequests = (enabled = true) =>
+  useQuery({
+    queryKey: ['tracking', 'requests'],
+    queryFn: () => dataSource.trackingRequests(),
+    enabled,
+  });
+
+export function useRequestTracking() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (symbol: string) => dataSource.requestTracking(symbol),
+    onSuccess: (saved) => {
+      client.setQueryData<TrackingRequest[]>(['tracking', 'requests'], (prev) => {
+        if (!prev) return [saved];
+        const key = saved.symbol.toUpperCase();
+        const exists = prev.some((item) => item.symbol.toUpperCase() === key);
+        if (exists) return prev.map((item) => (item.symbol.toUpperCase() === key ? saved : item));
+        return [saved, ...prev];
+      });
+      void client.invalidateQueries({ queryKey: ['tracking', 'requests'] });
+    },
+  });
+}

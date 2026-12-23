@@ -4,6 +4,7 @@ import { useShortcut } from '../../lib/keys';
 import { SEARCH_HINT } from '../../lib/shortcutHint';
 import { FALLBACK_OPENER_ATTRIBUTE } from '../../features/search/CommandPalette';
 import { usePalette } from '../palette/PaletteContext';
+import { useServiceStatus } from '../services/serviceStatus';
 import { useBand } from './bands';
 import { FreshnessPill } from './FreshnessPill';
 import styles from './TopBar.module.css';
@@ -21,11 +22,14 @@ const FALLBACK_OPENER = { [FALLBACK_OPENER_ATTRIBUTE]: '' };
 export function TopBar() {
   const mobile = useBand() === 'mobile';
   const { open } = usePalette();
-  const openSearch = () => open('go');
+  const { dataUnavailable } = useServiceStatus();
+  const openSearch = () => {
+    if (!dataUnavailable) open('go');
+  };
 
-  useShortcut('mod+k', openSearch, { allowInFields: true });
+  useShortcut('mod+k', openSearch, { allowInFields: true, enabled: !dataUnavailable });
   // `/` is matched without Shift, so on a layout where it needs Shift the shortcut does not fire; Ctrl K still does.
-  useShortcut('/', openSearch);
+  useShortcut('/', openSearch, { enabled: !dataUnavailable });
 
   return (
     <header className={styles.topbar}>
@@ -33,11 +37,28 @@ export function TopBar() {
         <Wordmark />
       </Link>
       {mobile ? (
-        <button type="button" className={styles.searchIcon} aria-label="Search" aria-keyshortcuts={SEARCH_KEYS} onClick={openSearch} {...FALLBACK_OPENER}>
+        <button
+          type="button"
+          className={styles.searchIcon}
+          aria-label="Search"
+          aria-keyshortcuts={SEARCH_KEYS}
+          disabled={dataUnavailable}
+          title={dataUnavailable ? 'Search is unavailable while Data is unreachable' : undefined}
+          onClick={openSearch}
+          {...FALLBACK_OPENER}
+        >
           <Search size={18} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
         </button>
       ) : (
-        <button type="button" className={styles.search} aria-keyshortcuts={SEARCH_KEYS} onClick={openSearch} {...FALLBACK_OPENER}>
+        <button
+          type="button"
+          className={styles.search}
+          aria-keyshortcuts={SEARCH_KEYS}
+          disabled={dataUnavailable}
+          title={dataUnavailable ? 'Search is unavailable while Data is unreachable' : undefined}
+          onClick={openSearch}
+          {...FALLBACK_OPENER}
+        >
           <Search size={SEARCH_ICON_SIZE} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
           <span className={styles.searchText}>Search stocks &amp; funds&hellip;</span>
           <kbd className={styles.hint} aria-hidden>

@@ -29,8 +29,12 @@ const source = vi.hoisted(() => ({
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
 const env = vi.hoisted(() => ({
+  dataUrl: 'http://localhost:8090',
+  aiUrl: 'http://localhost:8000',
   apiUrl: 'http://localhost:8000',
   workspaceUrl: 'http://localhost:8090',
+  dataHealthUrl: 'http://localhost:8090/api/health',
+  aiHealthUrl: 'http://localhost:8000/api/health',
   dataMode: 'api' as 'api' | 'sample',
 }));
 vi.mock('../../env', () => ({ env }));
@@ -289,11 +293,11 @@ describe('searching and going', () => {
     expect(pathname()).toBe('/news');
   });
 
-  it('offers every page for an empty query, Assistant included and Watchlist only on mobile', async () => {
+  it('offers every page for an empty query, Tracking and Assistant included and Watchlist only on mobile', async () => {
     const desktop = await mount();
     await openWithKeys(desktop.user);
     const labels = () => screen.getAllByRole('option').map((o) => o.textContent);
-    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Assistant']);
+    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Tracking', 'Assistant']);
     await desktop.user.click(await option('Assistant'));
     expect(pathname()).toBe('/assistant');
     desktop.unmount();
@@ -301,7 +305,7 @@ describe('searching and going', () => {
 
     const mobile = await mount({ width: 390 });
     await openWithKeys(mobile.user);
-    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Assistant', 'Watchlist']);
+    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Tracking', 'Assistant', 'Watchlist']);
   });
 
   it('the palette offers to ask and the ask entry sends', async () => {

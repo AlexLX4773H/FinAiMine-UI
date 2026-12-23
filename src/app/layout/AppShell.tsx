@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Outlet } from 'react-router-dom';
+import { useMe } from '../../data/queries';
 import { env } from '../../env';
 import { useShortcut } from '../../lib/keys';
 import { usePref } from '../../lib/prefs/usePref';
+import Unavailable from '../../pages/Unavailable';
+import { useServiceStatus } from '../services/serviceStatus';
 import styles from './AppShell.module.css';
 import { effectiveDock, effectiveSidebar, useBand } from './bands';
 import { useDocumentTitle } from './pageTitle';
@@ -13,15 +16,19 @@ import { Dock } from './Dock';
 import { DockProvider } from './DockContext';
 import { SampleRibbon } from './SampleRibbon';
 import { SaveNotice } from './SaveNotice';
+import { ServiceBanner } from './ServiceBanner';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
-/** The frame every page lives in: top bar, sidebar (or bottom bar on mobile), the page, and the dock. */
+/** The frame every page lives in: top bar, service status banner, sidebar (or bottom bar on mobile), the page, and the dock. */
 export function AppShell() {
   const band = useBand();
   useDocumentTitle();
   const mainRef = useRef<HTMLElement>(null);
   useFocusOnRouteChange(mainRef);
+  const me = useMe();
+  const services = useServiceStatus();
+  const dataOutage = services.dataUnavailable || me.isError;
   const [prefs, updatePrefs, prefsStatus] = usePref('prefs');
   // On compact windows the dock is a modal drawer; whether it is open is never saved, so a reload never opens it.
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -62,7 +69,12 @@ export function AppShell() {
   };
 
   useShortcut('mod+b', toggleSidebar, { enabled: !mobile });
-  useShortcut('mod+.', toggleDock, { enabled: !mobile });
+  useShortcut('mod+.', toggleDock, { enabled: !mobile && !dataOutage });
+
+  const retryData = () => {
+    services.retry();
+    void me.refetch();
+  };
 
   return (
     <DockProvider>
@@ -73,15 +85,20 @@ export function AppShell() {
         </a>
         <div className={styles.head}>
           <TopBar />
+          <ServiceBanner />
           <SampleRibbon />
           <SaveNotice />
         </div>
-        <div className={styles.body} data-sidebar={sidebar} data-dock={dock} data-animate={animate}>
+        <div className={styles.body} data-sidebar={sidebar} data-dock={dataOutage ? 'page' : dock} data-animate={animate}>
           {sidebar !== 'hidden' && <Sidebar state={sidebar} onToggle={toggleSidebar} />}
           <main className={styles.main} id="main" ref={mainRef} tabIndex={-1}>
-            <Outlet />
+            {dataOutage ? (
+              <Unavailable embedded onRetry={retryData} busy={services.checking || me.isFetching} />
+            ) : (
+              <Outlet />
+            )}
           </main>
-          {dock !== 'page' && <Dock state={dock} onSetOpen={setDockOpen} />}
+          {!dataOutage && dock !== 'page' && <Dock state={dock} onSetOpen={setDockOpen} />}
         </div>
         {mobile && <BottomBar />}
         <AppToaster />

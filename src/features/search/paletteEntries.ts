@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import type { FundRow, SearchResult, StockRow } from '../../data/contract';
-import { ASSISTANT, FUNDS, MARKETS, NEWS, STOCKS, WATCHLIST } from '../../app/layout/navItems';
+import { ASSISTANT, FUNDS, MARKETS, NEWS, STOCKS, TRACKING, WATCHLIST } from '../../app/layout/navItems';
 import { MAX_QUESTION_CHARS } from '../assistant/copy';
 import type { WatchItem } from '../../lib/prefs/schema';
 
@@ -27,6 +27,8 @@ export interface PageEntry {
   label: string;
   to: string;
   Icon: LucideIcon;
+  disabled?: boolean;
+  description?: string;
 }
 
 /** What was typed, as a question for the assistant: choosing it opens a new chat and sends the words. */
@@ -107,12 +109,25 @@ export function instrumentFromRecent(
 }
 
 /** Watchlist is a page only where there is no dock (mobile). */
-export function pageEntries(query: string, mobile: boolean): PageEntry[] {
+export function pageEntries(
+  query: string,
+  mobile: boolean,
+  options: { assistantDisabled?: boolean; assistantDescription?: string; dataDisabled?: boolean } = {},
+): PageEntry[] {
   const q = query.trim().toLowerCase();
-  const items = mobile ? [MARKETS, STOCKS, FUNDS, NEWS, ASSISTANT, WATCHLIST] : [MARKETS, STOCKS, FUNDS, NEWS, ASSISTANT];
+  const items = mobile
+    ? [MARKETS, STOCKS, FUNDS, NEWS, TRACKING, ASSISTANT, WATCHLIST]
+    : [MARKETS, STOCKS, FUNDS, NEWS, TRACKING, ASSISTANT];
   return items
     .filter((item) => q === '' || ` ${item.label.toLowerCase()}`.includes(` ${q}`))
-    .map(({ to, label, Icon }) => ({ type: 'page', value: `page:${to}`, label, to, Icon }));
+    .map(({ to, label, Icon }) => {
+      const isAssistant = to === ASSISTANT.to;
+      const disabled = isAssistant
+        ? Boolean(options.assistantDisabled || options.dataDisabled)
+        : Boolean(options.dataDisabled);
+      const description = isAssistant ? options.assistantDescription : undefined;
+      return { type: 'page', value: `page:${to}`, label, to, Icon, disabled, description };
+    });
 }
 
 /** The typed words as a question, or none when there are none or they are longer than the assistant takes. */

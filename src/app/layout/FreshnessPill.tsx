@@ -4,6 +4,7 @@ import { useOverview } from '../../data/queries';
 import { env } from '../../env';
 import { isIsoDate, isStale, istDate } from '../../lib/freshness';
 import { sessionDate, shortDate, weekdayDate } from '../../lib/format';
+import { useServiceStatus } from '../services/serviceStatus';
 import styles from './FreshnessPill.module.css';
 import { Tip } from './Tip';
 
@@ -77,13 +78,15 @@ function describe(state: Freshness, asOf: string | null, short: boolean): Shown 
 
 /** How old the data is. Always shown: it is how the app stays honest about what it is looking at. */
 export function FreshnessPill({ short }: { short: boolean }) {
-  const overview = useOverview(env.dataMode === 'api');
+  const { dataUnavailable } = useServiceStatus();
+  const overview = useOverview(env.dataMode === 'api', !dataUnavailable);
   const today = useToday();
-  const asOf = overview.data?.as_of ?? null;
+  const asOf = dataUnavailable ? null : (overview.data?.as_of ?? null);
 
   let state: Freshness;
   // Sample data is fixed in time and says so in its ribbon, so it is never reported as late.
-  if (asOf !== null && isIsoDate(asOf)) state = env.dataMode !== 'sample' && isStale(asOf, today) ? 'stale' : 'fresh';
+  if (dataUnavailable) state = 'unknown';
+  else if (asOf !== null && isIsoDate(asOf)) state = env.dataMode !== 'sample' && isStale(asOf, today) ? 'stale' : 'fresh';
   else if (overview.isPending) state = 'loading';
   else state = 'unknown';
 
