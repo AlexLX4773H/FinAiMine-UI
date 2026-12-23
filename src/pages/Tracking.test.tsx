@@ -58,6 +58,65 @@ describe('Tracking page', () => {
     expect(screen.getByText('2 requests')).toBeInTheDocument();
   });
 
+  it('shows persistent Rejected and On hold statuses with review timestamps in both tables', async () => {
+    const user = userEvent.setup();
+    const rejected: TrackingRequest = {
+      symbol: 'TATAPOWER',
+      name: 'Tata Power Company Limited',
+      exchange: 'NSE',
+      type: 'EQUITY',
+      requested_at: '2026-12-20T09:15:00+05:30',
+      configured: false,
+      configured_at: null,
+      review_status: 'rejected',
+      reviewed_at: '2026-12-22T14:30:00+05:30',
+    };
+    const onHold: TrackingRequest = {
+      symbol: 'TRENT',
+      name: 'Trent Limited',
+      exchange: 'NSE',
+      type: 'EQUITY',
+      requested_at: '2026-12-21T11:00:00+05:30',
+      configured: false,
+      configured_at: null,
+      review_status: 'on_hold',
+      reviewed_at: '2026-12-23T09:45:00+05:30',
+    };
+    const configuredWithStaleReview: TrackingRequest = {
+      symbol: 'ZOMATO',
+      name: 'Zomato Limited',
+      exchange: 'NSE',
+      type: 'EQUITY',
+      requested_at: '2026-12-19T10:00:00+05:30',
+      configured: true,
+      configured_at: '2026-12-23T12:00:00+05:30',
+      review_status: 'rejected',
+      reviewed_at: '2026-12-20T12:00:00+05:30',
+    };
+    source.trackingRequests.mockResolvedValue([rejected, onHold, configuredWithStaleReview]);
+    source.trackingSearch.mockResolvedValue(CANDIDATES);
+
+    await renderApp(<Tracking />, { path: '/tracking' });
+    const requestsTable = await screen.findByRole('table');
+    const tataReqRow = within(requestsTable).getByText('TATAPOWER').closest('tr')!;
+    const trentReqRow = within(requestsTable).getByText('TRENT').closest('tr')!;
+    const zomatoReqRow = within(requestsTable).getByText('ZOMATO').closest('tr')!;
+
+    expect(within(tataReqRow).getByText('Rejected')).toBeInTheDocument();
+    expect(within(tataReqRow).getByText('22 Dec, 14:30 IST')).toBeInTheDocument();
+    expect(within(trentReqRow).getByText('On hold')).toBeInTheDocument();
+    expect(within(trentReqRow).getByText('23 Dec, 09:45 IST')).toBeInTheDocument();
+    expect(within(zomatoReqRow).getByText('Configured')).toBeInTheDocument();
+    expect(within(zomatoReqRow).queryByText('Rejected')).toBeNull();
+
+    await user.type(screen.getByLabelText('Search by symbol or company name'), 't');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    const tables = await screen.findAllByRole('table');
+    const searchTable = tables[0];
+    expect(within(within(searchTable).getByText('TATAPOWER').closest('tr')!).getByText('Rejected')).toBeInTheDocument();
+    expect(within(within(searchTable).getByText('TRENT').closest('tr')!).getByText('On hold')).toBeInTheDocument();
+  });
+
   it('searches symbols, marks already-configured ones, and submits a new tracking request', async () => {
     const user = userEvent.setup();
     const created: TrackingRequest = {

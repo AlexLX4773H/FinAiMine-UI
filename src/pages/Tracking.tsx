@@ -25,6 +25,17 @@ function textOrMissing(value: string | null | undefined): string {
   return value && value.trim() !== '' ? value : MISSING;
 }
 
+function trackingStatus(item: TrackingRequest): { label: string; searchLabel: string; className: string } {
+  if (item.configured) return { label: 'Configured', searchLabel: 'Configured', className: styles.configured };
+  if (item.review_status === 'rejected') {
+    return { label: 'Rejected', searchLabel: 'Rejected', className: styles.rejected };
+  }
+  if (item.review_status === 'on_hold') {
+    return { label: 'On hold', searchLabel: 'On hold', className: styles.onHold };
+  }
+  return { label: 'Pending', searchLabel: 'Requested', className: styles.pending };
+}
+
 /** Search instruments and request tracking through Data's authenticated tracking API. */
 export default function Tracking() {
   const { dataUnavailable } = useServiceStatus();
@@ -80,7 +91,11 @@ export default function Tracking() {
         setAnnouncement(
           saved.configured
             ? `${saved.symbol} is already configured for tracking.`
-            : `Requested tracking for ${saved.symbol}.`,
+            : saved.review_status === 'rejected'
+              ? `${saved.symbol} request was rejected.`
+              : saved.review_status === 'on_hold'
+                ? `${saved.symbol} request is on hold.`
+                : `Requested tracking for ${saved.symbol}.`,
         );
       },
       onError: (error) => {
@@ -182,11 +197,10 @@ export default function Tracking() {
                       <td className={styles.dim}>{textOrMissing(item.type)}</td>
                       <td className={styles.actionCol}>
                         {existing ? (
-                          <span
-                            className={`${styles.badge} ${existing.configured ? styles.configured : styles.pending}`}
-                          >
-                            {existing.configured ? 'Configured' : 'Requested'}
-                          </span>
+                          (() => {
+                            const status = trackingStatus(existing);
+                            return <span className={`${styles.badge} ${status.className}`}>{status.searchLabel}</span>;
+                          })()
                         ) : (
                           <button
                             type="button"
@@ -255,21 +269,28 @@ export default function Tracking() {
                 </tr>
               </thead>
               <tbody>
-                {requests.map((item) => (
-                  <tr key={item.symbol}>
-                    <td className={styles.symbol}>{item.symbol}</td>
-                    <td>{textOrMissing(item.name)}</td>
-                    <td className={styles.dim}>{textOrMissing(item.exchange)}</td>
-                    <td className={styles.dim}>{textOrMissing(item.type)}</td>
-                    <td className={styles.tabular}>{formatTimestamp(item.requested_at)}</td>
-                    <td>
-                      <span className={`${styles.badge} ${item.configured ? styles.configured : styles.pending}`}>
-                        {item.configured ? 'Configured' : 'Pending'}
-                      </span>
-                    </td>
-                    <td className={styles.tabular}>{formatTimestamp(item.configured_at)}</td>
-                  </tr>
-                ))}
+                {requests.map((item) => {
+                  const status = trackingStatus(item);
+                  const showReviewedAt = !item.configured && item.review_status && item.reviewed_at;
+                  return (
+                    <tr key={item.symbol}>
+                      <td className={styles.symbol}>{item.symbol}</td>
+                      <td>{textOrMissing(item.name)}</td>
+                      <td className={styles.dim}>{textOrMissing(item.exchange)}</td>
+                      <td className={styles.dim}>{textOrMissing(item.type)}</td>
+                      <td className={styles.tabular}>{formatTimestamp(item.requested_at)}</td>
+                      <td>
+                        <div className={styles.statusCell}>
+                          <span className={`${styles.badge} ${status.className}`}>{status.label}</span>
+                          {showReviewedAt && (
+                            <span className={styles.statusMeta}>{formatTimestamp(item.reviewed_at)}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className={styles.tabular}>{formatTimestamp(item.configured_at)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

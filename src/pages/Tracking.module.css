@@ -255,6 +255,32 @@
   border-color: var(--gold-deep);
 }
 
+.onHold {
+  color: var(--silver);
+  background: var(--surface-2);
+  border-color: var(--border-control);
+}
+
+.rejected {
+  color: var(--down);
+  border-color: color-mix(in srgb, var(--down) 50%, var(--border));
+}
+
+.statusCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.statusMeta {
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

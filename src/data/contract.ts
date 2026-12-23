@@ -380,6 +380,8 @@ export interface TrackingCandidate {
   type: string;
 }
 
+export type TrackingReviewStatus = 'rejected' | 'on_hold';
+
 // GET /api/tracking/requests (array) and POST /api/tracking/requests (single object)
 export interface TrackingRequest {
   symbol: string;
@@ -389,6 +391,8 @@ export interface TrackingRequest {
   requested_at: string;
   configured: boolean;
   configured_at: string | null;
+  review_status?: TrackingReviewStatus | null;
+  reviewed_at?: string | null;
 }
 
 // GET and PUT /api/me/state/{key}
