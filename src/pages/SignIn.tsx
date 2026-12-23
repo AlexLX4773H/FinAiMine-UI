@@ -1,13 +1,14 @@
 import { useEffect, type MouseEvent } from 'react';
+import { uiLoginUrl } from '../app/auth/uiAuth';
 import { SIGN_IN_TITLE } from '../app/layout/pageTitle';
 import { ServiceBanner } from '../app/layout/ServiceBanner';
 import { Wordmark } from '../app/layout/Wordmark';
 import { env } from '../env';
 import styles from './fullPage.module.css';
 
-/** Shown in place of the whole app when `/api/me` says nobody is signed in. The password is only ever typed at the workspace. */
+/** Shown in place of the whole app when `/api/me` says nobody is signed in. The password is only ever typed at `/ui/login`. */
 export default function SignIn() {
-  const login = `${env.workspaceUrl}/login`;
+  const login = uiLoginUrl(env.workspaceUrl);
   useEffect(() => {
     document.title = SIGN_IN_TITLE;
   }, []);

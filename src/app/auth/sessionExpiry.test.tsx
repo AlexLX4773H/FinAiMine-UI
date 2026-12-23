@@ -1,6 +1,6 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -13,7 +13,7 @@ import { reportSessionExpired } from '../../data/session';
 import { env } from '../../env';
 import { ChatRunProvider, resetChatRuns } from '../../features/assistant/ChatRunProvider';
 import { COMPOSER_LABEL } from '../../features/assistant/copy';
-import { PENDING_DRAFT_KEY } from '../../features/assistant/pendingDraft';
+import { PENDING_DRAFT_KEY, PENDING_DRAFT_OWNER_KEY } from '../../features/assistant/pendingDraft';
 import { spySource } from '../../features/assistant/assistantTestKit';
 import { PrefsProvider } from '../../lib/prefs/PrefsProvider';
 import { usePref } from '../../lib/prefs/usePref';
@@ -103,7 +103,7 @@ describe('a session that ends while the app is open', () => {
 
     await user.click(screen.getByRole('link', { name: 'Sign in' }));
     expect(assign).toHaveBeenCalledWith(
-      `${env.workspaceUrl}/login?next=${encodeURIComponent('http://localhost:5173/stocks/TCS?range=1Y')}`,
+      `${env.workspaceUrl}/ui/login?next=${encodeURIComponent('http://localhost:5173/stocks/TCS?range=1Y')}`,
     );
   });
 
@@ -188,10 +188,11 @@ describe('a session that ends while the app is open', () => {
       text: 'Is RELIANCE above its 200-day average?',
       context: { kind: 'funds' },
     });
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_OWNER_KEY)).toBe('alex');
 
     await user.click(screen.getByRole('link', { name: 'Sign in' }));
     expect(assign).toHaveBeenCalledWith(
-      `${env.workspaceUrl}/login?next=${encodeURIComponent('http://localhost:5173/assistant?about=RELIANCE')}`,
+      `${env.workspaceUrl}/ui/login?next=${encodeURIComponent('http://localhost:5173/assistant?about=RELIANCE')}`,
     );
     first.unmount();
 
@@ -201,11 +202,14 @@ describe('a session that ends while the app is open', () => {
     });
     mountAssistant(true);
 
-    const restoredBox = (await screen.findByLabelText(COMPOSER_LABEL)) as HTMLTextAreaElement;
-    expect(restoredBox.value).toBe('Is RELIANCE above its 200-day average?');
+    await waitFor(() => {
+      const restoredBox = screen.getByLabelText(COMPOSER_LABEL) as HTMLTextAreaElement;
+      expect(restoredBox.value).toBe('Is RELIANCE above its 200-day average?');
+    });
     expect(screen.getByRole('button', { name: 'About: funds' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'About: RELIANCE' })).toHaveAttribute('aria-pressed', 'false');
     expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_OWNER_KEY)).toBeNull();
     expect(chatSource.createSession).toHaveBeenCalledTimes(1);
     expect(chatSource.send).not.toHaveBeenCalled();
   });

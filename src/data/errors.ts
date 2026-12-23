@@ -76,3 +76,11 @@ export class ActionError extends Error {
     this.status = status;
   }
 }
+
+/** The active UI account changed in another tab before a write reached the server (HTTP 412). */
+export class AccountChangedError extends Error {
+  constructor(message = 'Account changed in another tab.') {
+    super(message);
+    this.name = 'AccountChangedError';
+  }
+}

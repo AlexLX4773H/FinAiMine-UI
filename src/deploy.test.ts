@@ -143,7 +143,7 @@ describe('deploy/nginx.conf.template', () => {
     expect(aiHealth).toContain('Cache-Control "no-store"');
   });
 
-  it('proxies AI chat and WebSockets preserving Host and Origin for origin checks', () => {
+  it('proxies AI chat and WebSockets preserving Host and Origin for origin checks with UI cookie only', () => {
     for (const pattern of [
       /location\s+\/api\/chat\/\s*\{/,
       /location\s+=\s+\/api\/chat\s*\{/,
@@ -154,6 +154,8 @@ describe('deploy/nginx.conf.template', () => {
       expect(block).toContain('proxy_pass $ai_upstream;');
       expect(block).toContain('proxy_http_version 1.1;');
       expect(block).toContain('proxy_set_header Host $http_host;');
+      expect(block).toContain('proxy_set_header Cookie $ui_session_cookie_header;');
+      expect(block).toContain('proxy_set_header X-FinAiMine-Session-Scope "ui";');
       expect(block).toContain('proxy_set_header Upgrade $http_upgrade;');
       expect(block).toContain('proxy_set_header Connection $connection_upgrade;');
       expect(block).toContain('proxy_buffering off;');
@@ -161,16 +163,51 @@ describe('deploy/nginx.conf.template', () => {
     }
   });
 
-  it('proxies non-chat APIs and Data auth/workspace routes same-origin for LAN session cookies', () => {
-    const apiBlock = extractNginxBlock(nginxTemplate, /location\s+\/api\/\s*\{/);
-    expect(apiBlock).toContain('proxy_pass $data_upstream;');
-    expect(apiBlock).toContain('proxy_set_header Host $http_host;');
-    expect(apiBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
-    expect(apiBlock).toContain('proxy_cookie_domain off;');
+  it('isolates UI and workspace session cookies across platform APIs, /ui/, and Data workspace routes', () => {
+    expect(nginxTemplate).toMatch(/map\s+\$http_cookie\s+\$ui_session_cookie_header/);
+    expect(nginxTemplate).toContain('finaimine_ui_session=');
+    expect(nginxTemplate).toMatch(/map\s+\$http_cookie\s+\$workspace_session_cookie_header/);
+    expect(nginxTemplate).toContain('finaimine_session=');
 
-    const authBlock = extractNginxBlock(nginxTemplate, /location\s+~\s+\^\/\(login\|logout\|account/);
+    const dataHealth = extractNginxBlock(nginxTemplate, /location\s+=\s+\/health\/data\s*\{/);
+    expect(dataHealth).toContain('proxy_set_header Cookie "";');
+    const aiHealth = extractNginxBlock(nginxTemplate, /location\s+=\s+\/health\/ai\s*\{/);
+    expect(aiHealth).toContain('proxy_set_header Cookie "";');
+
+    const uiAuthBlock = extractNginxBlock(nginxTemplate, /location\s+\/ui\/\s*\{/);
+    expect(uiAuthBlock).toContain('proxy_pass $data_upstream;');
+    expect(uiAuthBlock).toContain('proxy_set_header Cookie $ui_session_cookie_header;');
+    expect(uiAuthBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "ui";');
+    expect(uiAuthBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
+    expect(uiAuthBlock).toContain('proxy_cookie_domain off;');
+
+    const platformApiBlock = extractNginxBlock(
+      nginxTemplate,
+      /location\s+~\s+\^\/api\/\(me\|market\|search\|stocks\|index\|news\|funds\|tracking\)/,
+    );
+    expect(platformApiBlock).toContain('proxy_pass $data_upstream;');
+    expect(platformApiBlock).toContain('proxy_set_header Cookie $ui_session_cookie_header;');
+    expect(platformApiBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "ui";');
+    expect(platformApiBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
+    expect(platformApiBlock).toContain('proxy_cookie_domain off;');
+
+    const workspaceApiBlock = extractNginxBlock(nginxTemplate, /location\s+\/api\/\s*\{/);
+    expect(workspaceApiBlock).toContain('proxy_pass $data_upstream;');
+    expect(workspaceApiBlock).toContain('proxy_set_header Host $http_host;');
+    expect(workspaceApiBlock).toContain('proxy_set_header Cookie $workspace_session_cookie_header;');
+    expect(workspaceApiBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "workspace";');
+    expect(workspaceApiBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
+    expect(workspaceApiBlock).toContain('proxy_cookie_domain off;');
+
+    const workspaceHomeBlock = extractNginxBlock(nginxTemplate, /location\s+=\s+\/workspace\/\s*\{/);
+    expect(workspaceHomeBlock).toContain('proxy_set_header Cookie $workspace_session_cookie_header;');
+    expect(workspaceHomeBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "workspace";');
+
+    const authBlock = extractNginxBlock(nginxTemplate, /location\s+~\s+\^\/\(login\|switch-account\|logout\|account/);
     expect(authBlock).toContain('proxy_pass $data_upstream;');
     expect(authBlock).toContain('proxy_set_header Host $http_host;');
+    expect(authBlock).toContain('proxy_set_header Cookie $workspace_session_cookie_header;');
+    expect(authBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "workspace";');
     expect(authBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
     expect(authBlock).toContain('proxy_cookie_domain off;');
   });

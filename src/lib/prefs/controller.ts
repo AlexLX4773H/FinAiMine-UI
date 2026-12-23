@@ -1,4 +1,4 @@
-import { AuthError, ConflictError, TooLargeError } from '../../data/errors';
+import { AccountChangedError, AuthError, ConflictError, TooLargeError } from '../../data/errors';
 import { normaliseFormulas, normalisePrefs } from './normalise';
 import { defaultFor, isDrawingsKey, type StateKey, type StateValue } from './schema';
 import type { PrefsStore } from './store';
@@ -100,6 +100,8 @@ export interface PrefsController {
 export interface PrefsControllerOptions {
   /** A read or save was refused with 401: the session is gone. Called for each refusal. */
   onAuthError?: () => void;
+  /** A save was refused with 412 because the active account changed in another tab. */
+  onAccountChanged?: () => void;
 }
 
 const apply = (value: unknown, fn: AnyUpdater) => fn(value);
@@ -240,6 +242,17 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
       } catch (error) {
         if (disposed) return;
         if (!(error instanceof ConflictError)) {
+          if (error instanceof AccountChangedError) {
+            disposed = true;
+            for (const other of entries.values()) {
+              if (other.timer !== null) clearTimeout(other.timer);
+              other.timer = null;
+              other.flushAfter = false;
+              other.pending = [];
+            }
+            options.onAccountChanged?.();
+            return;
+          }
           if (error instanceof AuthError) options.onAuthError?.();
           // The value stays. A new update, or Try again, sends it with everything pending; too large is not sent again until then.
           setFailure(entry, error instanceof TooLargeError ? 'too-large' : 'unavailable');

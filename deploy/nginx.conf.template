@@ -8,6 +8,18 @@ map $http_x_forwarded_proto $forwarded_proto {
     ''      $scheme;
 }
 
+# Isolate Dashboard UI and Data workspace session cookies at the proxy boundary so
+# each upstream receives only its own cookie and never sees the other app's identity.
+map $http_cookie $ui_session_cookie_header {
+    default "";
+    "~*(?:^|;\s*)(finaimine_ui_session=[^;\s]*)" $1;
+}
+
+map $http_cookie $workspace_session_cookie_header {
+    default "";
+    "~*(?:^|;\s*)(finaimine_session=[^;\s]*)" $1;
+}
+
 server {
     listen 8080;
     listen [::]:8080;
@@ -51,6 +63,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie "";
         proxy_connect_timeout 3s;
         proxy_read_timeout 5s;
         proxy_send_timeout 5s;
@@ -66,6 +79,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie "";
         proxy_connect_timeout 3s;
         proxy_read_timeout 5s;
         proxy_send_timeout 5s;
@@ -86,6 +100,8 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie $ui_session_cookie_header;
+        proxy_set_header X-FinAiMine-Session-Scope "ui";
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_buffering off;
@@ -104,6 +120,8 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie $ui_session_cookie_header;
+        proxy_set_header X-FinAiMine-Session-Scope "ui";
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_buffering off;
@@ -123,6 +141,8 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie $ui_session_cookie_header;
+        proxy_set_header X-FinAiMine-Session-Scope "ui";
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_buffering off;
@@ -140,6 +160,8 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie $ui_session_cookie_header;
+        proxy_set_header X-FinAiMine-Session-Scope "ui";
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_buffering off;
@@ -149,7 +171,47 @@ server {
         proxy_send_timeout 3600s;
     }
 
-    # All non-chat APIs (including /api/me, /api/me/state/*, /api/tracking/*) go to Data.
+    # Scoped Dashboard UI auth routes (/ui/login, /ui/switch, /ui/logout, /ui/csrf, /ui/whoami).
+    location /ui/ {
+        proxy_pass $data_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie $ui_session_cookie_header;
+        proxy_set_header X-FinAiMine-Session-Scope "ui";
+        proxy_redirect ${DATA_URL}/ /;
+        proxy_cookie_domain off;
+        proxy_buffering off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+
+    # Dashboard platform APIs on Data always use the UI session cookie only.
+    location ~ ^/api/(me|market|search|stocks|index|news|funds|tracking)(/|$) {
+        proxy_pass $data_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie $ui_session_cookie_header;
+        proxy_set_header X-FinAiMine-Session-Scope "ui";
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_redirect ${DATA_URL}/ /;
+        proxy_cookie_domain off;
+        proxy_buffering off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+
+    # Remaining Data APIs (workspace /api/status, /api/config*, /api/state*, /api/whoami).
     location /api/ {
         proxy_pass $data_upstream;
         proxy_http_version 1.1;
@@ -158,6 +220,8 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie $workspace_session_cookie_header;
+        proxy_set_header X-FinAiMine-Session-Scope "workspace";
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_redirect ${DATA_URL}/ /;
@@ -182,15 +246,16 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie $workspace_session_cookie_header;
+        proxy_set_header X-FinAiMine-Session-Scope "workspace";
         proxy_redirect ${DATA_URL}/ /;
         proxy_cookie_domain off;
         proxy_connect_timeout 5s;
         proxy_read_timeout 60s;
     }
 
-    # Data auth (login/logout/account) and workspace routes on the same origin so
-    # host-only SameSite=Strict session cookies work on any LAN IP.
-    location ~ ^/(login|logout|account|static|partials|jobs|runs|schedules|pipelines|notebooks|storage|tables|sql|config|settings|users)(/|$) {
+    # Data auth (login/switch-account/logout/account) and workspace routes use the workspace session cookie only.
+    location ~ ^/(login|switch-account|logout|account|static|partials|jobs|runs|schedules|pipelines|notebooks|storage|tables|sql|config|settings|users)(/|$) {
         proxy_pass $data_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
@@ -198,6 +263,8 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie $workspace_session_cookie_header;
+        proxy_set_header X-FinAiMine-Session-Scope "workspace";
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_redirect ${DATA_URL}/ /;

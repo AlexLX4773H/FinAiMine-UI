@@ -5,6 +5,7 @@ import { UnavailableError } from '../../data/errors';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import type { PrefsStore } from '../../lib/prefs/store';
 import { renderApp, setWidth } from '../../test/harness';
+import { urlOf } from '../../test/urlOf';
 import { TopBar } from './TopBar';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
@@ -194,12 +195,12 @@ describe('TopBar user menu', () => {
     return screen.getByRole('menu');
   };
 
-  it('shows name and role, and the five actions', async () => {
+  it('shows name and role, and the six actions including Switch account', async () => {
     const user = userEvent.setup();
     await mount();
     const menu = await open(user);
     expect(within(menu).getByText('alex \u00b7 admin')).toBeInTheDocument();
-    for (const name of ['Open Data workspace', 'Reset layout', 'Account', 'Sign out']) {
+    for (const name of ['Open Data workspace', 'Reset layout', 'Account', 'Switch account', 'Sign out']) {
       expect(within(menu).getByRole('menuitem', { name })).toBeInTheDocument();
     }
     expect(within(menu).getByRole('menuitemcheckbox', { name: 'Show explanations' })).toBeInTheDocument();
@@ -266,15 +267,33 @@ describe('TopBar user menu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  describe('Sign out', () => {
+  describe('Switch account and Sign out', () => {
     const assign = vi.fn();
+    let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
     beforeEach(() => {
       assign.mockReset();
-      vi.stubGlobal('location', { ...window.location, assign });
+      fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = urlOf(input);
+        if (url === `${env.workspaceUrl}/ui/csrf`) {
+          return new Response(JSON.stringify({ csrf_token: 'ui-csrf-1', username: 'alex' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url === `${env.workspaceUrl}/ui/logout` && init?.method === 'POST') {
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('{}', { status: 404 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      vi.stubGlobal('location', { ...window.location, href: 'http://localhost:5173/stocks/TCS', assign });
     });
     afterEach(() => vi.unstubAllGlobals());
 
-    it('waits for pending saves, then opens the workspace account page in this tab', async () => {
+    it('Switch account flushes pending saves and opens /ui/login?switch=1 with next', async () => {
       const user = userEvent.setup();
       const order: string[] = [];
       let finish!: () => void;
@@ -292,57 +311,111 @@ describe('TopBar user menu', () => {
       await mount(1500, { controller: spy });
 
       const menu = await open(user);
-      await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
+      await user.click(within(menu).getByRole('menuitem', { name: 'Switch account' }));
       expect(spy.flushAll).toHaveBeenCalledTimes(1);
       expect(assign).not.toHaveBeenCalled();
 
       await act(async () => finish());
       expect(assign).toHaveBeenCalledTimes(1);
-      expect(assign).toHaveBeenCalledWith(`${env.workspaceUrl}/account`);
+      expect(assign).toHaveBeenCalledWith(
+        `${env.workspaceUrl}/ui/login?switch=1&next=${encodeURIComponent('http://localhost:5173/stocks/TCS')}`,
+      );
       expect(order).toEqual(['flush started', 'flush done', 'navigated']);
       real.dispose();
     });
 
-    it('leaves after 2.5 seconds even if a save never finishes', async () => {
+    it('Sign out waits for pending saves, posts to /ui/logout with UI CSRF and expected user, and does not leave for workspace /account', async () => {
+      const user = userEvent.setup();
+      const order: string[] = [];
+      let finish!: () => void;
+      const gate = new Promise<void>((resolve) => (finish = resolve));
+      const real = createPrefsController(emptyStore);
+      const spy: PrefsController = {
+        ...real,
+        flushAll: vi.fn(async () => {
+          order.push('flush started');
+          await gate;
+          order.push('flush done');
+        }),
+      };
+      await mount(1500, { controller: spy });
+
+      const menu = await open(user);
+      await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
+      expect(spy.flushAll).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls.some(([u]) => urlOf(u).endsWith('/ui/logout'))).toBe(false);
+
+      await act(async () => finish());
+      await vi.waitFor(() => {
+        expect(fetchMock.mock.calls.some(([u]) => urlOf(u).endsWith('/ui/logout'))).toBe(true);
+      });
+      const logoutCall = fetchMock.mock.calls.find(([u]) => urlOf(u).endsWith('/ui/logout'))!;
+      const headers = new Headers(logoutCall[1]?.headers);
+      expect(logoutCall[1]?.method).toBe('POST');
+      expect(logoutCall[1]?.credentials).toBe('include');
+      expect(headers.get('X-CSRF-Token')).toBe('ui-csrf-1');
+      expect(headers.get('X-FinAiMine-Session-Scope')).toBe('ui');
+      expect(headers.get('X-FinAiMine-Expected-User')).toBe('alex');
+      expect(headers.get('X-Requested-With')).toBe('FinAiMine');
+      expect(assign).not.toHaveBeenCalled();
+      real.dispose();
+    });
+
+    it('Sign out leaves after 2.5 seconds even if a save never finishes', async () => {
       const user = userEvent.setup({ delay: null });
       const real = createPrefsController(emptyStore);
       const stuck: PrefsController = { ...real, flushAll: () => new Promise<void>(() => undefined) };
       await mount(1500, { controller: stuck });
       const menu = await open(user);
 
-      // Fake timers stall user-event's own waits, so the click is sent directly.
       vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
       fireEvent.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2499);
       });
-      expect(assign).not.toHaveBeenCalled();
+      expect(fetchMock.mock.calls.some(([u]) => urlOf(u).endsWith('/ui/logout'))).toBe(false);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1);
       });
-      expect(assign).toHaveBeenCalledTimes(1);
-      expect(assign).toHaveBeenCalledWith(`${env.workspaceUrl}/account`);
+      await vi.waitFor(() =>
+        expect(fetchMock.mock.calls.some(([u]) => urlOf(u).endsWith('/ui/logout'))).toBe(true),
+      );
       real.dispose();
     });
 
-    it('leaves when a save fails, with nothing left unhandled', async () => {
+    it('Sign out proceeds when a save fails and keeps current session if /ui/logout fails', async () => {
       const user = userEvent.setup();
+      fetchMock.mockImplementation(async (input) => {
+        if (urlOf(input).endsWith('/ui/csrf')) {
+          return new Response(JSON.stringify({ csrf_token: 'ui-csrf-1', username: 'alex' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('{}', { status: 503 });
+      });
       const real = createPrefsController(emptyStore);
       const failing: PrefsController = { ...real, flushAll: () => Promise.reject(new Error('save failed')) };
-      await mount(1500, { controller: failing });
+      const { client } = await mount(1500, { controller: failing });
       const menu = await open(user);
       await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
-      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(`${env.workspaceUrl}/account`));
-      // An unhandled rejection would fail this run.
+      await vi.waitFor(() =>
+        expect(fetchMock.mock.calls.some(([u]) => urlOf(u).endsWith('/ui/logout'))).toBe(true),
+      );
+      // Session state in query cache stays signed in on a failed logout.
+      expect(client.getQueryState(['me'])?.error).toBeNull();
       real.dispose();
     });
 
-    it('still leaves when there is no saved state to wait for', async () => {
+    it('Sign out still posts when there is no saved state to wait for', async () => {
       const user = userEvent.setup();
       await mount(1500, { controller: undefined });
       const menu = await open(user);
       await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
-      expect(assign).toHaveBeenCalledWith(`${env.workspaceUrl}/account`);
+      await vi.waitFor(() =>
+        expect(fetchMock.mock.calls.some(([u]) => urlOf(u).endsWith('/ui/logout'))).toBe(true),
+      );
+      expect(assign).not.toHaveBeenCalled();
     });
   });
 });

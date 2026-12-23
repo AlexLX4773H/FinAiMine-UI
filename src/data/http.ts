@@ -1,10 +1,18 @@
 import type { DateRange, NewsQuery, TrackingCandidate, TrackingRequest } from './contract';
-import { ActionError, AuthError, BusyError, NotFoundError, UnavailableError } from './errors';
+import { AccountChangedError, ActionError, AuthError, BusyError, NotFoundError, UnavailableError } from './errors';
+import { getActiveUiUser } from './session';
 import type { DataSource } from './types';
 
 /** How the API's own 404 for an unknown symbol or code begins (contract, "404s"). */
 const NOT_TRACKED = "FinAiMine doesn't track";
 const X_REQUESTED_WITH_HEADER = 'FinAiMine';
+export const UI_SESSION_SCOPE_HEADER = 'X-FinAiMine-Session-Scope';
+export const EXPECTED_USER_HEADER = 'X-FinAiMine-Expected-User';
+
+export function expectedUserHeaders(): Record<string, string> {
+  const user = getActiveUiUser();
+  return user ? { [EXPECTED_USER_HEADER]: user } : {};
+}
 
 export type QueryParam = string | number | string[] | undefined;
 
@@ -61,6 +69,7 @@ export interface ErrorMapping {
 export async function assertOk(res: Response, mapping: ErrorMapping = {}): Promise<void> {
   if (res.ok) return;
   if (res.status === 401) throw new AuthError();
+  if (res.status === 412) throw new AccountChangedError();
   if (res.status === 404 && mapping.onNotFound) {
     const detail = await readDetail(res);
     const err = mapping.onNotFound(detail);
@@ -88,7 +97,9 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
   const root = baseUrl.replace(/\/+$/, '');
 
   async function get<T>(path: string): Promise<T> {
-    const res = await sendRequest(fetchFn, `${root}${path}`, { headers: { Accept: 'application/json' } });
+    const res = await sendRequest(fetchFn, `${root}${path}`, {
+      headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
+    });
     await assertOk(res, {
       onNotFound: (detail) => (detail !== null && detail.startsWith(NOT_TRACKED) ? new NotFoundError(detail) : null),
     });
@@ -122,7 +133,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
     search: (q) => get(`/api/search${query([['q', q.trim() === '' ? undefined : q]])}`),
     trackingSearch: async (q) => {
       const res = await sendRequest(fetchFn, `${root}/api/tracking/search${query([['q', q.trim()]])}`, {
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
       });
       await assertOk(res);
       const body = await readJson<unknown>(res);
@@ -131,7 +142,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
     },
     trackingRequests: async () => {
       const res = await sendRequest(fetchFn, `${root}/api/tracking/requests`, {
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
       });
       await assertOk(res);
       const body = await readJson<unknown>(res);
@@ -145,10 +156,13 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
           'Content-Type': 'application/json',
           Accept: 'application/json',
           'X-Requested-With': X_REQUESTED_WITH_HEADER,
+          [UI_SESSION_SCOPE_HEADER]: 'ui',
+          ...expectedUserHeaders(),
         },
         body: JSON.stringify({ symbol }),
       });
       if (res.status === 401) throw new AuthError();
+      if (res.status === 412) throw new AccountChangedError();
       if (res.status === 403) throw new ActionError("You don't have permission to request tracking.", 403);
       if (res.status === 404) throw new ActionError("That symbol wasn't found.", 404);
       if (res.status === 409) throw new ActionError('That symbol has already been requested.', 409);

@@ -1,4 +1,5 @@
-import { AuthError, ConflictError, TooLargeError, UnavailableError } from '../../data/errors';
+import { AccountChangedError, AuthError, ConflictError, TooLargeError, UnavailableError } from '../../data/errors';
+import { EXPECTED_USER_HEADER, UI_SESSION_SCOPE_HEADER } from '../../data/http';
 import { FIXED_KEYS, isDrawingsKey, isStateKey, SCHEMA_VERSION, type StateKey, type StateValue } from './schema';
 
 export interface PutOptions {
@@ -112,9 +113,10 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const KEEPALIVE_LIMIT_BYTES = 64 * 1024;
 const encoder = new TextEncoder();
 
-/** `/api/me/state/{key}`. 401 is `AuthError`, 409 is `ConflictError`, 413 is `TooLargeError`; a network failure or anything else is `UnavailableError`. */
-export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch): PrefsStore {
+/** `/api/me/state/{key}`. 401 is `AuthError`, 409 is `ConflictError`, 412 is `AccountChangedError`, 413 is `TooLargeError`; a network failure or anything else is `UnavailableError`. */
+export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch, expectedUser?: string): PrefsStore {
   const root = apiUrl.replace(/\/+$/, '');
+  const expectedHeaders: Record<string, string> = expectedUser ? { [EXPECTED_USER_HEADER]: expectedUser } : {};
 
   // A request that never answers would leave the key "loading" for good; after this it counts as unreachable.
   async function request(key: StateKey, init: RequestInit): Promise<Response> {
@@ -153,7 +155,9 @@ export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch)
 
   return {
     async get<K extends StateKey>(key: K) {
-      const res = await request(key, { headers: { Accept: 'application/json' } });
+      const res = await request(key, {
+        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
+      });
       if (res.status === 401) throw new AuthError();
       if (!res.ok) throw new UnavailableError(undefined, res.status);
       const body = await readBody(res);
@@ -167,10 +171,16 @@ export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch)
       const res = await request(key, {
         method: 'PUT',
         ...(keepalive ? { keepalive: true } : {}),
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          [UI_SESSION_SCOPE_HEADER]: 'ui',
+          ...expectedHeaders,
+        },
         body,
       });
       if (res.status === 401) throw new AuthError();
+      if (res.status === 412) throw new AccountChangedError();
       if (res.status === 413) throw new TooLargeError();
       if (res.status === 409) {
         const body = await readBody(res);
@@ -191,14 +201,21 @@ export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch)
  * (server down, signed out, another browser saved first) the local copy stays and the next key is tried.
  * This never throws.
  */
-export async function migrateLocalToServer(local: LocalStore, server: PrefsStore, keys: StateKey[]): Promise<void> {
+export async function migrateLocalToServer(
+  local: LocalStore,
+  server: PrefsStore,
+  keys: StateKey[],
+  isCancelled: () => boolean = () => false,
+): Promise<void> {
   for (const key of keys) {
+    if (isCancelled()) return;
     try {
       const mine = await local.get(key);
-      if (mine.value === null) continue;
+      if (isCancelled() || mine.value === null) continue;
       const theirs = await server.get(key);
-      if (theirs.version !== 0) continue;
+      if (isCancelled() || theirs.version !== 0) continue;
       await server.put(key, mine.value, 0);
+      if (isCancelled()) return;
       local.remove(key);
     } catch {
       // Keep the local copy; the next sign-in tries again.

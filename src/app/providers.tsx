@@ -2,7 +2,7 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { createQueryClient } from '../data/queries';
-import { reportSessionExpired } from '../data/session';
+import { reportAccountChanged, reportSessionExpired } from '../data/session';
 import { PrefsProvider } from '../lib/prefs/PrefsProvider';
 import { ServiceStatusProvider } from './services/serviceStatus';
 
@@ -13,7 +13,10 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ServiceStatusProvider>
-        <PrefsProvider onAuthError={() => reportSessionExpired(queryClient)}>
+        <PrefsProvider
+          onAuthError={() => reportSessionExpired(queryClient)}
+          onAccountChanged={() => reportAccountChanged(queryClient)}
+        >
           <Tooltip.Provider delayDuration={TOOLTIP_DELAY_MS}>{children}</Tooltip.Provider>
         </PrefsProvider>
       </ServiceStatusProvider>

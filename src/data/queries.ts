@@ -1,15 +1,22 @@
 import { MutationCache, QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NewsQuery, TrackingRequest } from './contract';
-import { ActionError, AuthError, NotFoundError } from './errors';
-import { reportSessionExpired } from './session';
+import { AccountChangedError, ActionError, AuthError, NotFoundError } from './errors';
+import { reportAccountChanged, reportSessionExpired } from './session';
 import { dataSource } from './source';
 
 const STALE_TIME_MS = 5 * 60 * 1000;
 const MAX_RETRIES = 2;
 
-/** No retry when the answer won't change (signed out, unknown symbol, refused write); otherwise at most 2 retries. */
+/** No retry when the answer won't change (signed out, switched account, unknown symbol, refused write); otherwise at most 2 retries. */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
-  if (error instanceof AuthError || error instanceof NotFoundError || error instanceof ActionError) return false;
+  if (
+    error instanceof AuthError ||
+    error instanceof AccountChangedError ||
+    error instanceof NotFoundError ||
+    error instanceof ActionError
+  ) {
+    return false;
+  }
   return failureCount < MAX_RETRIES;
 }
 
@@ -27,11 +34,13 @@ export function createQueryClient(): QueryClient {
     queryCache: new QueryCache({
       onError: (error, query) => {
         if (error instanceof AuthError && query.queryKey[0] !== 'me') reportSessionExpired(client);
+        else if (error instanceof AccountChangedError) reportAccountChanged(client);
       },
     }),
     mutationCache: new MutationCache({
       onError: (error) => {
         if (error instanceof AuthError) reportSessionExpired(client);
+        else if (error instanceof AccountChangedError) reportAccountChanged(client);
       },
     }),
   });

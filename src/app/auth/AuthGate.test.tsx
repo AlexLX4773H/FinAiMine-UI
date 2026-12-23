@@ -55,7 +55,7 @@ describe('AuthGate', () => {
     expect(screen.queryByText(/password/i)).toBeNull();
   });
 
-  it('sign-in goes to the workspace login with next, read when it is clicked', async () => {
+  it('sign-in goes to the scoped UI login with next, read when it is clicked', async () => {
     const user = userEvent.setup();
     const assign = vi.fn();
     const location = { href: 'http://localhost:5173/stocks', assign };
@@ -63,14 +63,14 @@ describe('AuthGate', () => {
     source.me.mockRejectedValue(new AuthError());
     await mount();
     const link = screen.getByRole('link', { name: 'Sign in' });
-    expect(link).toHaveAttribute('href', `${env.workspaceUrl}/login`);
+    expect(link).toHaveAttribute('href', `${env.workspaceUrl}/ui/login`);
 
     // The address moves on after the page drew.
     location.href = 'http://localhost:5173/funds/119551?range=1Y#top';
     await user.click(link);
     expect(assign).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith(
-      `${env.workspaceUrl}/login?next=${encodeURIComponent('http://localhost:5173/funds/119551?range=1Y#top')}`,
+      `${env.workspaceUrl}/ui/login?next=${encodeURIComponent('http://localhost:5173/funds/119551?range=1Y#top')}`,
     );
   });
 

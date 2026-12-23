@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useBand } from '../app/layout/bands';
 import { useDockSlot } from '../app/layout/DockContext';
 import { useServiceStatus } from '../app/services/serviceStatus';
+import { useMe } from '../data/queries';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import { VisuallyHidden } from '../components/VisuallyHidden';
@@ -43,6 +44,7 @@ interface Asked extends AskedQuestion {
 
 export default function Assistant() {
   const { sessionId } = useParams();
+  const username = useMe().data?.username;
   useDockSlot(DOCK_CHATS);
   // A phone has no dock: its chats are a drawer the page opens.
   const phone = useBand() === 'mobile';
@@ -82,15 +84,15 @@ export default function Assistant() {
   const [restored, setRestored] = useState<RestoredDraft | null>(null);
   const restoreCount = useRef(0);
 
-  // Restore a question and context saved right before a 401 session-expiry redirect, once for the matching chat.
+  // Restore a question and context saved right before a 401 session-expiry redirect, once for the matching chat and user.
   useEffect(() => {
-    const draft = takePendingDraft(sessionId);
+    const draft = takePendingDraft(sessionId, username);
     if (!draft) return;
     setPicked(draft.context);
     setRestoredStock(draft.context?.kind === 'stock' ? draft.context.symbol : null);
     restoreCount.current += 1;
     setRestored({ text: draft.text, nonce: restoreCount.current });
-  }, [sessionId]);
+  }, [sessionId, username]);
 
   // Handlers keep one identity across the many renders a stream causes, so what sits beside the conversation is not redrawn.
   const latest = useRef({ chat, context, sessionId });

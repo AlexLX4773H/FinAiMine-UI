@@ -6,7 +6,7 @@ import type {
   ChatStatus,
 } from '../contract';
 import { NotFoundError, UnavailableError } from '../errors';
-import { assertOk, query, readJson, sendRequest } from '../http';
+import { assertOk, expectedUserHeaders, query, readJson, sendRequest } from '../http';
 import { parseSse } from './sse';
 import type { ChatSource } from './types';
 
@@ -81,7 +81,7 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
     createSession: (context) =>
       requestJson<ChatSession>('/api/chat/sessions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...expectedUserHeaders() },
         body: JSON.stringify({ context }),
       }),
 
@@ -97,7 +97,7 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
         `/api/chat/sessions/${id(sessionId)}`,
         {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...expectedUserHeaders() },
           body: JSON.stringify({ title }),
         },
         true,
@@ -106,7 +106,7 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
     async deleteSession(sessionId) {
       const res = await sendRequest(fetchFn, `${root}/api/chat/sessions/${id(sessionId)}`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...expectedUserHeaders() },
         body: '{}',
       });
       await assertOk(res, sessionMapping);
@@ -119,7 +119,7 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
       try {
         res = await sendRequest(fetchFn, `${root}/api/chat/sessions/${id(sessionId)}/messages`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...expectedUserHeaders() },
           body: JSON.stringify({ text, context }),
           signal,
         });

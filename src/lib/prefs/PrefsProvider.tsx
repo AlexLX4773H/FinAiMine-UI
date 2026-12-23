@@ -20,6 +20,8 @@ interface PrefsProviderProps {
   storage?: Storage;
   /** A read or save was refused because the session is gone. The app shows sign-in. */
   onAuthError?: () => void;
+  /** A save was refused because the active account changed in another tab. */
+  onAccountChanged?: () => void;
 }
 
 /**
@@ -33,7 +35,15 @@ interface PrefsProviderProps {
  * Switching user: each user gets a new controller and the old one is disposed. Changes it had not yet sent are
  * dropped, and nothing in flight is applied, so one user's edits are never written into another's state.
  */
-export function PrefsProvider({ children, mode = env.prefs, apiUrl = env.dataUrl, fetchFn, storage, onAuthError }: PrefsProviderProps) {
+export function PrefsProvider({
+  children,
+  mode = env.prefs,
+  apiUrl = env.dataUrl,
+  fetchFn,
+  storage,
+  onAuthError,
+  onAccountChanged,
+}: PrefsProviderProps) {
   const username = useMe().data?.username;
   // Usernames whose local state has been through the migration. A late answer for a previous user can't mark this one.
   const [migrated, setMigrated] = useState<Record<string, true>>({});
@@ -46,28 +56,46 @@ export function PrefsProvider({ children, mode = env.prefs, apiUrl = env.dataUrl
     }
     if (migrationStarted.current === username) return;
     migrationStarted.current = username;
+    let cancelled = false;
     const local = createLocalStore(username, storage);
-    void migrateLocalToServer(local, createServerStore(apiUrl, fetchFn), listLocalMigrationKeys(username, storage))
+    void migrateLocalToServer(
+      local,
+      createServerStore(apiUrl, fetchFn, username),
+      listLocalMigrationKeys(username, storage),
+      () => cancelled,
+    )
       // It reports nothing on failure: local data stays for the next sign-in, and the hooks show their own errors.
       .catch(() => undefined)
-      .then(() => setMigrated((done) => ({ ...done, [username]: true })));
+      .then(() => {
+        if (!cancelled) setMigrated((done) => ({ ...done, [username]: true }));
+      });
+    return () => {
+      cancelled = true;
+      // Allow re-running migration if this effect re-executes (e.g., StrictMode remount) before completion.
+      if (migrationStarted.current === username) migrationStarted.current = null;
+    };
   }, [mode, username, apiUrl, fetchFn, storage]);
 
   const isMigrated = username !== undefined && migrated[username] === true;
   const store = useMemo<PrefsStore | null>(() => {
     if (!username) return null;
     if (mode === 'local') return createLocalStore(username, storage);
-    return isMigrated ? createServerStore(apiUrl, fetchFn) : null;
+    return isMigrated ? createServerStore(apiUrl, fetchFn, username) : null;
   }, [mode, username, isMigrated, apiUrl, fetchFn, storage]);
 
   // The controller is made in the effect, not memoised: a StrictMode cleanup disposes it for good, and the re-run
   // makes a fresh one. It is only handed out while it belongs to the current store.
   const authError = useRef(onAuthError);
   authError.current = onAuthError;
+  const accountChanged = useRef(onAccountChanged);
+  accountChanged.current = onAccountChanged;
   const [made, setMade] = useState<{ store: PrefsStore; controller: PrefsController } | null>(null);
   useEffect(() => {
     if (!store) return;
-    const controller = createPrefsController(store, undefined, { onAuthError: () => authError.current?.() });
+    const controller = createPrefsController(store, undefined, {
+      onAuthError: () => authError.current?.(),
+      onAccountChanged: () => accountChanged.current?.(),
+    });
     setMade({ store, controller });
     const flush = () => void controller.flushAll();
     const onVisibility = () => {

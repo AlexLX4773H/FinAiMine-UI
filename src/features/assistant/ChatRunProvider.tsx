@@ -20,8 +20,8 @@ import type {
   ChatSessionDetail,
   ChatSessionsResponse,
 } from '../../data/contract';
-import { AuthError, BusyError } from '../../data/errors';
-import { reportSessionExpired } from '../../data/session';
+import { AccountChangedError, AuthError, BusyError } from '../../data/errors';
+import { getActiveUiUser, reportAccountChanged, reportSessionExpired } from '../../data/session';
 import { ANSWER_READY_OPEN, BUSY_FALLBACK, SEND_FAILED, answerReadyToast } from './copy';
 import { savePendingDraft, type PendingChatDraft } from './pendingDraft';
 import { initialRun, runReducer, type RunState } from './runReducer';
@@ -58,6 +58,7 @@ const pendingCacheWrites: Array<() => void> = [];
 
 let mountedProviders = 0;
 let pageUnloading = false;
+let runEpoch = 0;
 let queryClientRef: QueryClient | null = null;
 let pathnameRef = '/';
 let navigateRef: ((to: string) => void) | null = null;
@@ -148,9 +149,13 @@ function writeFinalMessages(
   if (prev) {
     client.setQueryData<ChatSessionDetail>(['chat', 'session', sessionId], apply(prev));
   } else {
+    const epoch = runEpoch;
     void source.getSession(sessionId).then((detail) => {
+      if (epoch !== runEpoch) return;
       writeIfOwned(() => {
-        if (queryClientRef) queryClientRef.setQueryData(['chat', 'session', sessionId], detail);
+        if (epoch === runEpoch && queryClientRef) {
+          queryClientRef.setQueryData(['chat', 'session', sessionId], detail);
+        }
       });
     });
   }
@@ -198,8 +203,9 @@ function abortAllRuns(reason: AbortReason): void {
   for (const id of runStore.keys()) abortChatRun(id, reason);
 }
 
-/** Drop every in-tab run. Tests call this so module-level state cannot leak between cases. */
+/** Drop every in-tab run and bump the epoch so late responses cannot enter a new user's cache. */
 export function resetChatRuns(): void {
+  runEpoch += 1;
   abortAllRuns('pagehide');
   runStore.clear();
   pendingCacheWrites.length = 0;
@@ -209,11 +215,21 @@ export function resetChatRuns(): void {
 
 /**
  * The outcomes shared by creating a chat and sending a turn: a 401 reports the expired session,
- * a busy answer shows the server's words. Returns false for anything else, which the caller words itself.
+ * a 412 reports an account switch in another tab, and a busy answer shows the server's words.
+ * Returns false for anything else, which the caller words itself.
  */
-function handleAuthOrBusy(error: unknown, client: QueryClient | null, draft: PendingChatDraft): boolean {
+function handleAuthOrBusy(
+  error: unknown,
+  client: QueryClient | null,
+  draft: PendingChatDraft,
+  owner?: string | null,
+): boolean {
+  if (error instanceof AccountChangedError) {
+    if (client) reportAccountChanged(client);
+    return true;
+  }
   if (error instanceof AuthError) {
-    savePendingDraft(draft);
+    savePendingDraft(draft, owner ?? getActiveUiUser());
     if (client) reportSessionExpired(client);
     return true;
   }
@@ -239,6 +255,8 @@ async function consumeTurn(
   text: string,
   context: ChatContext | null,
   run: StoredRun,
+  epoch: number,
+  owner: string | null,
 ): Promise<boolean> {
   const client = queryClientRef;
   let sawEvent = false;
@@ -301,10 +319,11 @@ async function consumeTurn(
     if (!current || current.controller !== run.controller) return true;
 
     // Refused before the first event: nothing was asked, so the turn never started.
-    if (error instanceof AuthError || error instanceof BusyError) {
+    if (error instanceof AuthError || error instanceof AccountChangedError || error instanceof BusyError) {
       runStore.delete(sessionId);
       notify();
-      handleAuthOrBusy(error, client, { sessionId, text, context });
+      if (epoch !== runEpoch) return true;
+      handleAuthOrBusy(error, client, { sessionId, text, context }, owner);
       return false;
     }
 
@@ -380,16 +399,20 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
 
   const send = useCallback(
     async (sessionId: string | undefined, text: string, context: ChatContext | null): Promise<boolean> => {
+      const epoch = runEpoch;
+      const owner = getActiveUiUser() ?? queryClient.getQueryData<{ username?: string }>(['me'])?.username ?? null;
       let id = sessionId;
       if (!id) {
         let session: ChatSession;
         try {
           session = await sourceRef.current.createSession(context);
         } catch (error) {
+          if (epoch !== runEpoch) return false;
           // No run exists yet, so there is nothing to mark failed: say it, and let send() resolve.
-          if (!handleAuthOrBusy(error, queryClient, { sessionId: null, text, context })) toast.error(SEND_FAILED);
+          if (!handleAuthOrBusy(error, queryClient, { sessionId: null, text, context }, owner)) toast.error(SEND_FAILED);
           return false;
         }
+        if (epoch !== runEpoch) return false;
         queryClient.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], {
           session,
           messages: [],
@@ -419,7 +442,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       runStore.delete(id);
       runStore.set(id, stored);
       notify();
-      return consumeTurn(sourceRef.current, id, text, context, stored);
+      return consumeTurn(sourceRef.current, id, text, context, stored, epoch, owner);
     },
     [navigate, queryClient],
   );

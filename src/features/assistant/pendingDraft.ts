@@ -7,6 +7,7 @@ import type { ChatContext } from '../../data/contract';
  * Stored as JSON `{ sessionId: string | null, text: string, context: ChatContext | null }`.
  */
 export const PENDING_DRAFT_KEY = 'finaimine:pending-chat-draft';
+export const PENDING_DRAFT_OWNER_KEY = 'finaimine:pending-chat-draft-owner';
 
 export interface PendingChatDraft {
   sessionId: string | null;
@@ -21,21 +22,43 @@ function isValidContext(value: unknown): value is ChatContext {
   return record.kind === 'stock' && typeof record.symbol === 'string' && record.symbol.length > 0;
 }
 
-export function savePendingDraft(draft: PendingChatDraft): void {
+export function clearPendingDraft(): void {
   try {
+    window.sessionStorage.removeItem(PENDING_DRAFT_KEY);
+    window.sessionStorage.removeItem(PENDING_DRAFT_OWNER_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function savePendingDraft(draft: PendingChatDraft, owner?: string | null): void {
+  try {
+    // Never let a late/ownerless write overwrite or strip ownership from an already owned draft.
+    if (!owner && window.sessionStorage.getItem(PENDING_DRAFT_OWNER_KEY)) return;
     window.sessionStorage.setItem(PENDING_DRAFT_KEY, JSON.stringify(draft));
+    if (owner) window.sessionStorage.setItem(PENDING_DRAFT_OWNER_KEY, owner);
+    else window.sessionStorage.removeItem(PENDING_DRAFT_OWNER_KEY);
   } catch {
     // Ignore storage errors so session-expiry handling still proceeds.
   }
 }
 
-export function takePendingDraft(sessionId: string | undefined): PendingChatDraft | null {
+export function takePendingDraft(sessionId: string | undefined, currentUsername?: string | null): PendingChatDraft | null {
   try {
     const raw = window.sessionStorage.getItem(PENDING_DRAFT_KEY);
     if (!raw) return null;
+    const owner = window.sessionStorage.getItem(PENDING_DRAFT_OWNER_KEY);
+    if (owner) {
+      // Wait until the signed-in user is known before consuming or clearing an owned draft.
+      if (!currentUsername) return null;
+      if (owner !== currentUsername) {
+        clearPendingDraft();
+        return null;
+      }
+    }
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) {
-      window.sessionStorage.removeItem(PENDING_DRAFT_KEY);
+      clearPendingDraft();
       return null;
     }
     const record = parsed as Record<string, unknown>;
@@ -48,22 +71,18 @@ export function takePendingDraft(sessionId: string | undefined): PendingChatDraf
       text.length === 0 ||
       (context !== null && !isValidContext(context))
     ) {
-      window.sessionStorage.removeItem(PENDING_DRAFT_KEY);
+      clearPendingDraft();
       return null;
     }
     if ((storedSession ?? undefined) !== sessionId) return null;
-    window.sessionStorage.removeItem(PENDING_DRAFT_KEY);
+    clearPendingDraft();
     return {
       sessionId: storedSession,
       text,
       context,
     };
   } catch {
-    try {
-      window.sessionStorage.removeItem(PENDING_DRAFT_KEY);
-    } catch {
-      // Ignore storage errors.
-    }
+    clearPendingDraft();
     return null;
   }
 }
