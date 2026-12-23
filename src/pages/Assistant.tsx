@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useBand } from '../app/layout/bands';
 import { useDockSlot } from '../app/layout/DockContext';
+import { useServiceStatus } from '../app/services/serviceStatus';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import { VisuallyHidden } from '../components/VisuallyHidden';
@@ -49,6 +50,8 @@ export default function Assistant() {
   const aboutSymbol = parseSymbol(params.get('about'));
   const sessionQuery = useChatSession(sessionId);
   const status = useChatStatus();
+  const { aiUnavailable, dataUnavailable } = useServiceStatus();
+  const serviceUnavailable = aiUnavailable || dataUnavailable;
   const chat = useChatRun(sessionId);
   const run = chat.state;
 
@@ -114,9 +117,16 @@ export default function Assistant() {
   const onStop = useCallback(() => latest.current.chat.stop(), []);
 
   const running = isActive(run.phase);
-  const model: ModelState =
-    status.data?.available === false ? 'offline' : status.data && !status.data.loaded ? 'asleep' : 'ready';
-  const blocked = model === 'offline';
+  const model: ModelState = dataUnavailable
+    ? 'data-unreachable'
+    : aiUnavailable
+      ? 'ai-unreachable'
+      : status.data?.available === false
+        ? 'offline'
+        : status.data && !status.data.loaded
+          ? 'asleep'
+          : 'ready';
+  const blocked = model === 'offline' || serviceUnavailable;
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
@@ -145,7 +155,7 @@ export default function Assistant() {
     [ask],
   );
   const savedMessages = messages ?? NO_MESSAGES;
-  const loading = Boolean(sessionId) && sessionQuery.isPending && run.phase === 'idle';
+  const loading = Boolean(sessionId) && !serviceUnavailable && sessionQuery.isPending && run.phase === 'idle';
   const empty = !loading && savedMessages.length === 0 && run.phase === 'idle' && !pending;
 
   let body;
@@ -158,6 +168,8 @@ export default function Assistant() {
         </Link>
       </div>
     );
+  } else if (serviceUnavailable && savedMessages.length === 0 && run.phase === 'idle') {
+    body = <StartingPrompts disabled onPick={onPick} />;
   } else if (loading) {
     body = (
       <div className={styles.loading} aria-hidden="true">
@@ -186,11 +198,12 @@ export default function Assistant() {
         <div className={styles.dock}>
           <div className={`${styles.column} ${styles.dockInner}`}>
             <ModelNotice state={model} />
-            <ContextChips value={context} onChange={setPicked} stockSymbol={stockSymbol} />
+            <ContextChips value={context} onChange={setPicked} stockSymbol={stockSymbol} disabled={serviceUnavailable} />
             <Composer
               ref={composerRef}
               running={running}
               blocked={blocked}
+              inputDisabled={serviceUnavailable}
               restored={restored}
               onSend={onSend}
               onStop={onStop}

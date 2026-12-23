@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { usePalette } from '../../app/palette/PaletteContext';
+import { useServiceStatus } from '../../app/services/serviceStatus';
 import { Change } from '../../components/Change';
 import { EmptyState } from '../../components/EmptyState';
 import { Missing } from '../../components/Missing';
@@ -94,6 +95,7 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
   const watchlist = useWatchlist();
   const { items } = watchlist;
   const palette = usePalette();
+  const { dataUnavailable } = useServiceStatus();
   const stocks = useStocks();
   const funds = useFunds();
   const overview = useOverview();
@@ -310,6 +312,7 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
           type="button"
           className={styles.add}
           aria-label="Add to watchlist"
+          disabled={dataUnavailable}
           onClick={() => palette.open('add')}
         >
           <Plus size={14} strokeWidth={1.5} aria-hidden />

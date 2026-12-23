@@ -12,6 +12,8 @@ import type {
   StockDetail,
   StockHistory,
   StocksResponse,
+  TrackingCandidate,
+  TrackingRequest,
 } from './contract';
 
 /** What every page reads from. Implemented by the HTTP source and the sample source. */
@@ -27,4 +29,7 @@ export interface DataSource {
   fundNav(code: string, range?: DateRange): Promise<FundNav>;
   news(q: NewsQuery & { cursor?: string }): Promise<NewsResponse>;
   search(q: string): Promise<SearchResponse>;
+  trackingSearch(q: string): Promise<TrackingCandidate[]>;
+  trackingRequests(): Promise<TrackingRequest[]>;
+  requestTracking(symbol: string): Promise<TrackingRequest>;
 }

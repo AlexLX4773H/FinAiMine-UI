@@ -7,6 +7,7 @@ describe('pageTitle', () => {
     expect(pageTitle('/stocks')).toBe('Stocks \u00B7 FinAiMine');
     expect(pageTitle('/funds/')).toBe('Funds \u00B7 FinAiMine');
     expect(pageTitle('/news')).toBe('News \u00B7 FinAiMine');
+    expect(pageTitle('/tracking')).toBe('Tracking \u00B7 FinAiMine');
     expect(pageTitle('/assistant')).toBe('Assistant \u00B7 FinAiMine');
     expect(pageTitle('/watchlist')).toBe('Watchlist \u00B7 FinAiMine');
   });

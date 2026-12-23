@@ -1,7 +1,15 @@
 // The sample DataSource: a deterministic, contract-conforming world for sample mode and the Playwright tests.
 // Every number is synthetic. See universe.ts for what is real (names) and what is not (everything else).
 
-import type { FundNav, FundsResponse, IndexHistory, StockHistory, StocksResponse } from '../contract';
+import type {
+  FundNav,
+  FundsResponse,
+  IndexHistory,
+  StockHistory,
+  StocksResponse,
+  TrackingCandidate,
+  TrackingRequest,
+} from '../contract';
 import { NotFoundError } from '../errors';
 import type { DataSource } from '../types';
 import { SAMPLE_AS_OF } from './dates';
@@ -11,9 +19,28 @@ import { search } from './search';
 import { SAMPLE_SOURCE, SPARK_LEN, type FundData, type StockData, type World } from './types';
 import { buildWorld, inRange } from './world';
 
+const EXTRA_SAMPLE_CANDIDATES: readonly TrackingCandidate[] = [
+  { symbol: 'TATAPOWER', name: 'Tata Power Company Limited', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'TRENT', name: 'Trent Limited', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'ZOMATO', name: 'Zomato Limited', exchange: 'NSE', type: 'EQUITY' },
+  { symbol: 'HAL', name: 'Hindustan Aeronautics Limited', exchange: 'NSE', type: 'EQUITY' },
+];
+
 export function createSampleSource(seed = 20261209): DataSource {
   let world: World | undefined;
+  const requests = new Map<string, TrackingRequest>();
   const get = (): World => (world ??= buildWorld(seed));
+
+  const allCandidates = (): TrackingCandidate[] => {
+    const tracked: TrackingCandidate[] = get().stocks.map((s) => ({
+      symbol: s.row.symbol,
+      name: s.row.name,
+      exchange: 'NSE',
+      type: 'EQUITY',
+    }));
+    const seen = new Set(tracked.map((c) => c.symbol.toUpperCase()));
+    return [...tracked, ...EXTRA_SAMPLE_CANDIDATES.filter((c) => !seen.has(c.symbol.toUpperCase()))];
+  };
 
   const stockOf = (symbol: string): StockData => {
     const found = get().stockBySymbol.get(symbol.toUpperCase());
@@ -57,5 +84,31 @@ export function createSampleSource(seed = 20261209): DataSource {
     },
     news: async (q) => newsResponse(get(), q),
     search: async (q) => search(get(), q),
+    trackingSearch: async (q) => {
+      const needle = q.trim().toLowerCase();
+      if (!needle) return [];
+      return allCandidates().filter(
+        (c) => c.symbol.toLowerCase().includes(needle) || c.name.toLowerCase().includes(needle),
+      );
+    },
+    trackingRequests: async () => [...requests.values()],
+    requestTracking: async (symbol) => {
+      const normalized = symbol.trim().toUpperCase();
+      const existing = requests.get(normalized);
+      if (existing) return existing;
+      const candidate = allCandidates().find((c) => c.symbol.toUpperCase() === normalized);
+      const tracked = get().stockBySymbol.has(normalized);
+      const entry: TrackingRequest = {
+        symbol: candidate?.symbol ?? normalized,
+        name: candidate?.name ?? normalized,
+        exchange: candidate?.exchange ?? 'NSE',
+        type: candidate?.type ?? 'EQUITY',
+        requested_at: `${SAMPLE_AS_OF}T10:00:00+05:30`,
+        configured: tracked,
+        configured_at: tracked ? `${SAMPLE_AS_OF}T10:00:00+05:30` : null,
+      };
+      requests.set(normalized, entry);
+      return entry;
+    },
   };
 }

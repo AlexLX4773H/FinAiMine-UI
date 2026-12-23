@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import dockerignore from '../.dockerignore?raw';
 import dockerfile from '../Dockerfile?raw';
 import composeYml from '../deploy/docker-compose.yml?raw';
-import nginxConf from '../deploy/nginx.conf?raw';
+import entrypointSh from '../deploy/docker-entrypoint.sh?raw';
+import nginxTemplate from '../deploy/nginx.conf.template?raw';
 import { assertBuildAllowed, DEV_AUTH_IN_PRODUCTION_MESSAGE } from './buildGuard';
 import { parseEnv } from './env';
 
@@ -38,12 +39,13 @@ function extractNginxBlock(content: string, headerPattern: RegExp): string {
 }
 
 describe('container build guard', () => {
-  it('defaults the Dockerfile to an api-mode, session-auth production build', () => {
+  it('defaults the Dockerfile to a same-origin api-mode, session-auth production build', () => {
     const args = parseDockerArgs(dockerfile);
     expect(args.VITE_DATA_MODE).toBe('api');
     expect(args.VITE_AUTH_MODE).toBe('session');
-    expect('VITE_API_URL' in args).toBe(true);
-    expect('VITE_WORKSPACE_URL' in args).toBe(true);
+    expect(args.VITE_DATA_URL).toBe('/');
+    expect(args.VITE_AI_URL).toBe('/');
+    expect(args.VITE_WORKSPACE_URL).toBe('/');
     expect('VITE_PREFS' in args).toBe(true);
 
     expect(() => assertBuildAllowed('build', args)).not.toThrow();
@@ -51,6 +53,11 @@ describe('container build guard', () => {
     expect(parsed.dataMode).toBe('api');
     expect(parsed.authMode).toBe('session');
     expect(parsed.prefs).toBe('server');
+    expect(parsed.dataUrl).toBe('');
+    expect(parsed.aiUrl).toBe('');
+    expect(parsed.workspaceUrl).toBe('');
+    expect(parsed.dataHealthUrl).toBe('/health/data');
+    expect(parsed.aiHealthUrl).toBe('/health/ai');
   });
 
   it('refuses VITE_AUTH_MODE=dev against the Dockerfile defaults via the existing build guard', () => {
@@ -65,22 +72,34 @@ describe('container build guard', () => {
 });
 
 describe('Dockerfile and .dockerignore', () => {
-  it('uses node:22-alpine to build and nginxinc/nginx-unprivileged:1.27-alpine to serve on 8080', () => {
+  it('uses node:22-alpine to build and nginxinc/nginx-unprivileged:1.27-alpine with runtime proxy template', () => {
     expect(dockerfile).toMatch(/^FROM\s+node:22-alpine\b/m);
     expect(dockerfile).toMatch(/RUN\s+npm ci\b/);
     expect(dockerfile).toMatch(/RUN\s+npm run build\b/);
     expect(dockerfile).toMatch(/^FROM\s+nginxinc\/nginx-unprivileged:1\.27-alpine\b/m);
-    expect(dockerfile).toMatch(/COPY\s+deploy\/nginx\.conf\s+\/etc\/nginx\/conf\.d\/default\.conf/);
+    expect(dockerfile).toMatch(/ENV\s+DATA_URL=http:\/\/host\.docker\.internal:8090/);
+    expect(dockerfile).toMatch(/AI_URL=http:\/\/host\.docker\.internal:8000/);
+    expect(dockerfile).toMatch(/COPY\s+deploy\/nginx\.conf\.template\s+\/etc\/nginx\/finaimine\.conf\.template/);
+    expect(dockerfile).toMatch(/COPY\s+deploy\/docker-entrypoint\.sh\s+\/docker-entrypoint\.d\/15-finaimine-proxy\.sh/);
     expect(dockerfile).toMatch(/COPY\s+--from=\S+\s+\/app\/dist\s+\/usr\/share\/nginx\/html/);
     expect(dockerfile).toMatch(/^EXPOSE\s+8080\b/m);
-    expect(dockerfile).toMatch(/^HEALTHCHECK\b.*wget -qO- http:\/\/localhost:8080\//m);
+    expect(dockerfile).toMatch(/^HEALTHCHECK\b.*wget -qO- http:\/\/localhost:8080\/healthz/m);
+    expect(dockerfile).toMatch(/^USER\s+101\b/m);
 
-    for (const key of ['VITE_API_URL', 'VITE_WORKSPACE_URL', 'VITE_DATA_MODE', 'VITE_AUTH_MODE', 'VITE_PREFS']) {
+    for (const key of ['VITE_DATA_URL', 'VITE_AI_URL', 'VITE_WORKSPACE_URL', 'VITE_DATA_MODE', 'VITE_AUTH_MODE', 'VITE_PREFS']) {
       const envIndex = dockerfile.search(new RegExp(`\\b${key}=\\$\\{?${key}\\}?`));
       const buildIndex = dockerfile.indexOf('RUN npm run build');
       expect(envIndex, `${key} exported as ENV before build`).toBeGreaterThan(-1);
       expect(envIndex).toBeLessThan(buildIndex);
     }
+  });
+
+  it('entrypoint validates runtime DATA_URL and AI_URL and defaults to host.docker.internal', () => {
+    expect(entrypointSh).toContain('DATA_URL:-http://host.docker.internal:8090');
+    expect(entrypointSh).toContain('AI_URL:-http://host.docker.internal:8000');
+    expect(entrypointSh).toContain('envsubst');
+    expect(entrypointSh).toContain('/etc/resolv.conf');
+    expect(entrypointSh).toContain('/etc/hosts');
   });
 
   it('ignores build output, git, and secret env files while keeping env templates', () => {
@@ -104,35 +123,74 @@ describe('Dockerfile and .dockerignore', () => {
   });
 });
 
-describe('deploy/nginx.conf', () => {
-  it('listens on 8080 (IPv4 and IPv6) and falls back to /index.html for SPA routes', () => {
-    expect(nginxConf).toMatch(/\blisten\s+8080;/);
-    expect(nginxConf).toMatch(/\blisten\s+\[::\]:8080;/);
-    expect(nginxConf).toMatch(/\btry_files\s+\$uri\s+\/index\.html;/);
+describe('deploy/nginx.conf.template', () => {
+  it('listens on 8080 (IPv4 and IPv6), uses dynamic resolver, and falls back to /index.html for SPA routes', () => {
+    expect(nginxTemplate).toMatch(/\blisten\s+8080;/);
+    expect(nginxTemplate).toMatch(/\blisten\s+\[::\]:8080;/);
+    expect(nginxTemplate).toMatch(/\bresolver\s+\$\{NGINX_RESOLVER\}\s+valid=10s\s+ipv6=off;/);
+    expect(nginxTemplate).toMatch(/\bset\s+\$data_upstream\s+"\$\{DATA_UPSTREAM\}";/);
+    expect(nginxTemplate).toMatch(/\bset\s+\$ai_upstream\s+"\$\{AI_UPSTREAM\}";/);
+    expect(nginxTemplate).toMatch(/\btry_files\s+\$uri\s+\/index\.html;/);
   });
 
-  it('sets immutable long-term caching for /assets/ and no-cache for index.html', () => {
-    const assetsBlock = extractNginxBlock(nginxConf, /location\s+\/assets\/\s*\{/);
+  it('proxies independent health probes and container liveness endpoint', () => {
+    expect(extractNginxBlock(nginxTemplate, /location\s+=\s+\/healthz\s*\{/)).toContain('return 200');
+    const dataHealth = extractNginxBlock(nginxTemplate, /location\s+=\s+\/health\/data\s*\{/);
+    expect(dataHealth).toContain('${DATA_UPSTREAM}/api/health');
+    expect(dataHealth).toContain('Cache-Control "no-store"');
+    const aiHealth = extractNginxBlock(nginxTemplate, /location\s+=\s+\/health\/ai\s*\{/);
+    expect(aiHealth).toContain('${AI_UPSTREAM}/api/health');
+    expect(aiHealth).toContain('Cache-Control "no-store"');
+  });
+
+  it('proxies AI chat and WebSockets preserving Host and Origin for origin checks', () => {
+    for (const pattern of [
+      /location\s+\/api\/chat\/\s*\{/,
+      /location\s+=\s+\/api\/chat\s*\{/,
+      /location\s+\/ws\/\s*\{/,
+      /location\s+=\s+\/ws\s*\{/,
+    ]) {
+      const block = extractNginxBlock(nginxTemplate, pattern);
+      expect(block).toContain('proxy_pass $ai_upstream;');
+      expect(block).toContain('proxy_http_version 1.1;');
+      expect(block).toContain('proxy_set_header Host $http_host;');
+      expect(block).toContain('proxy_set_header Upgrade $http_upgrade;');
+      expect(block).toContain('proxy_set_header Connection $connection_upgrade;');
+      expect(block).toContain('proxy_buffering off;');
+      expect(block).not.toMatch(/proxy_set_header\s+Origin\b/);
+    }
+  });
+
+  it('proxies non-chat APIs and Data auth/workspace routes same-origin for LAN session cookies', () => {
+    const apiBlock = extractNginxBlock(nginxTemplate, /location\s+\/api\/\s*\{/);
+    expect(apiBlock).toContain('proxy_pass $data_upstream;');
+    expect(apiBlock).toContain('proxy_set_header Host $http_host;');
+    expect(apiBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
+    expect(apiBlock).toContain('proxy_cookie_domain off;');
+
+    const authBlock = extractNginxBlock(nginxTemplate, /location\s+~\s+\^\/\(login\|logout\|account/);
+    expect(authBlock).toContain('proxy_pass $data_upstream;');
+    expect(authBlock).toContain('proxy_set_header Host $http_host;');
+    expect(authBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
+    expect(authBlock).toContain('proxy_cookie_domain off;');
+  });
+
+  it('sets immutable long-term caching for /assets/, no-cache for index.html, security headers, and gzip', () => {
+    const assetsBlock = extractNginxBlock(nginxTemplate, /location\s+\/assets\/\s*\{/);
     expect(assetsBlock).toMatch(/add_header\s+Cache-Control\s+"public,\s*max-age=31536000,\s*immutable";/);
     expect(assetsBlock).not.toMatch(/add_header\s+Cache-Control\b[^;]*\balways\b/);
 
-    const indexBlock = extractNginxBlock(nginxConf, /location\s+=\s+\/index\.html\s*\{/);
+    const indexBlock = extractNginxBlock(nginxTemplate, /location\s+=\s+\/index\.html\s*\{/);
     expect(indexBlock).toMatch(/add_header\s+Cache-Control\s+"no-cache"/);
-  });
 
-  it('sets security headers everywhere including cache locations and enables gzip for js, css, and svg', () => {
-    for (const scope of [
-      nginxConf,
-      extractNginxBlock(nginxConf, /location\s+\/assets\/\s*\{/),
-      extractNginxBlock(nginxConf, /location\s+=\s+\/index\.html\s*\{/),
-    ]) {
+    for (const scope of [nginxTemplate, assetsBlock, indexBlock]) {
       expect(scope).toMatch(/add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/);
       expect(scope).toMatch(/add_header\s+Referrer-Policy\s+"same-origin"\s+always;/);
       expect(scope).toMatch(/add_header\s+X-Frame-Options\s+"DENY"\s+always;/);
     }
 
-    expect(nginxConf).toMatch(/\bgzip\s+on;/);
-    const gzipTypes = /\bgzip_types\s+([^;]+);/.exec(nginxConf)?.[1] ?? '';
+    expect(nginxTemplate).toMatch(/\bgzip\s+on;/);
+    const gzipTypes = /\bgzip_types\s+([^;]+);/.exec(nginxTemplate)?.[1] ?? '';
     expect(gzipTypes).toContain('text/css');
     expect(gzipTypes).toContain('image/svg+xml');
     expect(gzipTypes).toMatch(/javascript/);
@@ -140,15 +198,21 @@ describe('deploy/nginx.conf', () => {
 });
 
 describe('deploy/docker-compose.yml', () => {
-  it('configures service finaimine-ui on 5173:8080 joining external finaimine-net', () => {
+  it('runs independently with no external network, host-gateway, and runtime DATA_URL/AI_URL', () => {
     expect(composeYml).toMatch(/^name:\s*finaimine-ui\b/m);
     expect(composeYml).toMatch(/^\s+finaimine-ui:\s*$/m);
     expect(composeYml).toMatch(/context:\s*\.\./);
-    expect(composeYml).toMatch(/5173:8080/);
+    expect(composeYml).toContain('${UI_PORT:-5173}:8080');
     expect(composeYml).toMatch(/restart:\s*unless-stopped/);
-    expect(composeYml).toMatch(/finaimine-net/);
-    expect(composeYml).toMatch(/external:\s*true/);
-    for (const key of ['VITE_API_URL', 'VITE_WORKSPACE_URL', 'VITE_DATA_MODE', 'VITE_AUTH_MODE', 'VITE_PREFS']) {
+    expect(composeYml).toContain('DATA_URL: ${DATA_URL:-http://host.docker.internal:8090}');
+    expect(composeYml).toContain('AI_URL: ${AI_URL:-http://host.docker.internal:8000}');
+    expect(composeYml).toContain('host.docker.internal:host-gateway');
+    expect(composeYml).not.toMatch(/external:\s*true/);
+    expect(composeYml).not.toContain('finaimine-net');
+    for (const key of ['VITE_DATA_URL', 'VITE_AI_URL', 'VITE_WORKSPACE_URL']) {
+      expect(composeYml).toContain(`${key}: /`);
+    }
+    for (const key of ['VITE_DATA_URL', 'VITE_AI_URL', 'VITE_WORKSPACE_URL', 'VITE_DATA_MODE', 'VITE_AUTH_MODE', 'VITE_PREFS']) {
       expect(composeYml).toContain(`${key}:`);
     }
   });

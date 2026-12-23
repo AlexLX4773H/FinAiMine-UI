@@ -5,6 +5,7 @@ import { useMemo, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
 import { PaletteContext, PaletteProvider, type PaletteApi } from '../app/palette/PaletteContext';
+import { ServiceStatusContext, type ServiceStatusValue } from '../app/services/serviceStatus';
 import { ChatSourceProvider } from '../data/chat/ChatSourceContext';
 import { createSampleChatSource } from '../data/chat/sample';
 import type { ChatSource } from '../data/chat/types';
@@ -33,7 +34,20 @@ export interface HarnessOptions {
   palette?: PaletteApi;
   /** Chat backend. Defaults to a fresh sample source. */
   chatSource?: ChatSource;
+  /** Optional service-status override (defaults to both Data and AI reachable). */
+  services?: Partial<ServiceStatusValue>;
 }
+
+const DEFAULT_TEST_SERVICES: ServiceStatusValue = {
+  data: 'reachable',
+  ai: 'reachable',
+  dataUnavailable: false,
+  aiUnavailable: false,
+  checking: false,
+  retry: () => undefined,
+  recheckData: () => undefined,
+  recheckAi: () => undefined,
+};
 
 /** A query client that never retries, so a failing query reaches its error state at once. */
 export function createTestClient(): QueryClient {
@@ -48,10 +62,15 @@ export function Harness({
   controller = null,
   palette,
   chatSource,
+  services,
 }: HarnessOptions & { children: ReactNode }) {
   const queries = client ?? createTestClient();
   const sampleChat = useMemo(() => createSampleChatSource(), []);
   const source = chatSource ?? sampleChat;
+  const serviceValue = useMemo<ServiceStatusValue>(
+    () => ({ ...DEFAULT_TEST_SERVICES, ...services }),
+    [services],
+  );
   // Inside the router, as in the app: the palette and chat runs will navigate.
   const withPalette = palette ? (
     <PaletteContext.Provider value={palette}>{children}</PaletteContext.Provider>
@@ -60,15 +79,17 @@ export function Harness({
   );
   return (
     <QueryClientProvider client={queries}>
-      <PrefsContext.Provider value={controller}>
-        <Tooltip.Provider delayDuration={0}>
-          <MemoryRouter initialEntries={[path]}>
-            <ChatSourceProvider source={source}>
-              <ChatRunProvider>{withPalette}</ChatRunProvider>
-            </ChatSourceProvider>
-          </MemoryRouter>
-        </Tooltip.Provider>
-      </PrefsContext.Provider>
+      <ServiceStatusContext.Provider value={serviceValue}>
+        <PrefsContext.Provider value={controller}>
+          <Tooltip.Provider delayDuration={0}>
+            <MemoryRouter initialEntries={[path]}>
+              <ChatSourceProvider source={source}>
+                <ChatRunProvider>{withPalette}</ChatRunProvider>
+              </ChatSourceProvider>
+            </MemoryRouter>
+          </Tooltip.Provider>
+        </PrefsContext.Provider>
+      </ServiceStatusContext.Provider>
     </QueryClientProvider>
   );
 }

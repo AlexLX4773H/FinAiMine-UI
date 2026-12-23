@@ -58,6 +58,14 @@
   border-top-color: var(--gold);
 }
 
+.disabled,
+.disabled:hover {
+  color: var(--silver-dim);
+  opacity: 0.5;
+  border-top-color: transparent;
+  cursor: not-allowed;
+}
+
 /* Rows touch the screen edge, so the ring sits inside. */
 .item:focus-visible {
   outline-offset: -2px;

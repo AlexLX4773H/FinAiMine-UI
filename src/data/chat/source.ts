@@ -14,4 +14,4 @@ const SAMPLE_BUILD = import.meta.env.VITE_DATA_MODE === 'sample';
 
 export const chatSource: ChatSource = SAMPLE_BUILD
   ? createSampleChatSource()
-  : createHttpChatSource(env.apiUrl);
+  : createHttpChatSource(env.aiUrl);

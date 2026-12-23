@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AuthError, NotFoundError, UnavailableError } from './errors';
+import { ActionError, AuthError, NotFoundError, UnavailableError } from './errors';
 import { urlOf } from '../test/urlOf';
 import { createHttpSource } from './http';
 
@@ -133,5 +133,60 @@ describe('createHttpSource', () => {
       await call(createHttpSource(BASE, fetchFn));
       expect(calledUrl(fetchFn)).toBe(`${BASE}${path}`);
     }
+  });
+
+  it('calls tracking search and requests with credentials and exact query/header contract', async () => {
+    const candidate = { symbol: 'TATAPOWER', name: 'Tata Power', exchange: 'NSE', type: 'EQUITY' };
+    const reqObj = {
+      ...candidate,
+      requested_at: '2026-12-23T10:00:00+05:30',
+      configured: false,
+      configured_at: null,
+    };
+
+    const searchFn = stub(json([candidate]));
+    await expect(createHttpSource(BASE, searchFn).trackingSearch(' tata power ')).resolves.toEqual([candidate]);
+    expect(calledUrl(searchFn)).toBe(`${BASE}/api/tracking/search?q=tata%20power`);
+    expect(searchFn.mock.calls[0][1]?.credentials).toBe('include');
+
+    const listFn = stub(json([reqObj]));
+    await expect(createHttpSource(BASE, listFn).trackingRequests()).resolves.toEqual([reqObj]);
+    expect(calledUrl(listFn)).toBe(`${BASE}/api/tracking/requests`);
+    expect(listFn.mock.calls[0][1]?.credentials).toBe('include');
+
+    const postFn = stub(json(reqObj, 201));
+    await expect(createHttpSource(BASE, postFn).requestTracking('TATAPOWER')).resolves.toEqual(reqObj);
+    expect(calledUrl(postFn)).toBe(`${BASE}/api/tracking/requests`);
+    const init = postFn.mock.calls[0][1];
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('include');
+    expect(init?.body).toBe(JSON.stringify({ symbol: 'TATAPOWER' }));
+    const headers = init?.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(headers['X-Requested-With']).toBe('FinAiMine');
+  });
+
+  it('maps tracking auth, validation, and malformed payload errors cleanly', async () => {
+    await expect(
+      createHttpSource(BASE, stub(json({ detail: 'login required' }, 401))).trackingRequests(),
+    ).rejects.toBeInstanceOf(AuthError);
+    await expect(
+      createHttpSource(BASE, stub(json({ detail: 'login required' }, 401))).requestTracking('TRENT'),
+    ).rejects.toBeInstanceOf(AuthError);
+    await expect(
+      createHttpSource(BASE, stub(json({ detail: 'forbidden' }, 403))).requestTracking('TRENT'),
+    ).rejects.toBeInstanceOf(ActionError);
+    await expect(
+      createHttpSource(BASE, stub(json({ detail: 'bad symbol' }, 422))).requestTracking('???'),
+    ).rejects.toBeInstanceOf(ActionError);
+    await expect(
+      createHttpSource(BASE, stub(json({ not: 'an array' }, 200))).trackingSearch('tcs'),
+    ).rejects.toBeInstanceOf(UnavailableError);
+    await expect(
+      createHttpSource(BASE, stub(json({ not: 'an array' }, 200))).trackingRequests(),
+    ).rejects.toBeInstanceOf(UnavailableError);
+    await expect(
+      createHttpSource(BASE, stub(json(['bad'], 200))).requestTracking('TCS'),
+    ).rejects.toBeInstanceOf(UnavailableError);
   });
 });

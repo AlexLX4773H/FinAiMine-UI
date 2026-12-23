@@ -372,6 +372,25 @@ export interface SearchResponse {
   results: SearchResult[];
 }
 
+// GET /api/tracking/search?q=...
+export interface TrackingCandidate {
+  symbol: string;
+  name: string;
+  exchange: string;
+  type: string;
+}
+
+// GET /api/tracking/requests (array) and POST /api/tracking/requests (single object)
+export interface TrackingRequest {
+  symbol: string;
+  name: string;
+  exchange: string;
+  type: string;
+  requested_at: string;
+  configured: boolean;
+  configured_at: string | null;
+}
+
 // GET and PUT /api/me/state/{key}
 export interface StateRecord {
   key: string;

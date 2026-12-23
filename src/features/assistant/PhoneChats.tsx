@@ -2,6 +2,7 @@ import { MessagesSquare, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Drawer } from '../../app/layout/Drawer';
+import { useServiceStatus } from '../../app/services/serviceStatus';
 import { ChatsPanel } from './ChatsPanel';
 import styles from './PhoneChats.module.css';
 import { CHATS_CLOSE, CHATS_TAB } from './copy';
@@ -15,12 +16,17 @@ const ICON_STROKE = 1.5;
  * page gives focus back to the button.
  */
 export function PhoneChats() {
+  const { aiUnavailable, dataUnavailable } = useServiceStatus();
+  const unavailable = aiUnavailable || dataUnavailable;
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
 
   // A chat picked from the list (or a delete that moves off the open one) changes the address: the list has done its job.
   useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (unavailable) setOpen(false);
+  }, [unavailable]);
 
   const close = () => {
     setOpen(false);
@@ -29,7 +35,15 @@ export function PhoneChats() {
 
   return (
     <>
-      <button ref={buttonRef} type="button" className={styles.button} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={styles.button}
+        disabled={unavailable}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
         <MessagesSquare size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden />
         {CHATS_TAB}
       </button>

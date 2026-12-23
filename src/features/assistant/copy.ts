@@ -57,6 +57,9 @@ export const ANSWER_FAILED = "This answer didn't finish.";
 /** The model's state, from `GET /api/chat/status`. */
 export const MODEL_OFFLINE = "The assistant's model isn't running. You can ask again once it's back.";
 export const MODEL_OFFLINE_SHORT = "The assistant's model isn't running";
+export const AI_UNREACHABLE = "Can't reach the AI service right now. You can ask again once it's back.";
+export const AI_UNREACHABLE_SHORT = 'AI service is unreachable';
+export const DATA_REQUIRED_FOR_CHAT = "Can't verify sign-in while Data is unreachable.";
 export const MODEL_ASLEEP = 'The model is asleep, so the next answer takes about a minute longer.';
 
 /** The page. */

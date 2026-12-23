@@ -1,10 +1,10 @@
 import { memo } from 'react';
-import { MODEL_ASLEEP, MODEL_OFFLINE } from './copy';
+import { AI_UNREACHABLE, DATA_REQUIRED_FOR_CHAT, MODEL_ASLEEP, MODEL_OFFLINE } from './copy';
 import styles from './ModelNotice.module.css';
 
-export type ModelState = 'ready' | 'asleep' | 'offline';
+export type ModelState = 'ready' | 'asleep' | 'offline' | 'ai-unreachable' | 'data-unreachable';
 
-/** Above the composer: nothing when the model is ready, a quiet note when it is asleep, a notice when it is not running. */
+/** Above the composer: nothing when ready, a quiet note when asleep, a notice when unavailable. */
 export const ModelNotice = memo(function ModelNotice({ state }: { state: ModelState }) {
   switch (state) {
     case 'ready':
@@ -19,6 +19,18 @@ export const ModelNotice = memo(function ModelNotice({ state }: { state: ModelSt
       return (
         <p className={styles.offline} role="status">
           {MODEL_OFFLINE}
+        </p>
+      );
+    case 'ai-unreachable':
+      return (
+        <p className={styles.offline} role="alert">
+          {AI_UNREACHABLE}
+        </p>
+      );
+    case 'data-unreachable':
+      return (
+        <p className={styles.offline} role="alert">
+          {DATA_REQUIRED_FOR_CHAT}
         </p>
       );
     default: {

@@ -1,8 +1,19 @@
 import { ChevronsLeft, ChevronsRight } from 'lucide-react';
-import { forwardRef, type ComponentPropsWithoutRef } from 'react';
+import { forwardRef, type ComponentPropsWithoutRef, type MouseEvent } from 'react';
 import { Link, NavLink } from 'react-router-dom';
+import { useServiceStatus } from '../services/serviceStatus';
 import styles from './Sidebar.module.css';
-import { ASSISTANT, FUNDS, MARKETS, NAV_ICON_SIZE, NAV_ICON_STROKE, NEWS, STOCKS, type NavItem } from './navItems';
+import {
+  ASSISTANT,
+  FUNDS,
+  MARKETS,
+  NAV_ICON_SIZE,
+  NAV_ICON_STROKE,
+  NEWS,
+  STOCKS,
+  TRACKING,
+  type NavItem,
+} from './navItems';
 import { Tip } from './Tip';
 import { ASSISTANT_WORKING, useAssistantActive, useAssistantHref, useAssistantWorkingAway } from './useAssistantWorking';
 
@@ -11,26 +22,47 @@ interface SidebarProps {
   onToggle: () => void;
 }
 
-const EXPLORE: NavItem[] = [MARKETS, STOCKS, FUNDS, NEWS];
+const EXPLORE: NavItem[] = [MARKETS, STOCKS, FUNDS, NEWS, TRACKING];
 
-const sideClass = ({ isActive }: { isActive: boolean }) => `${styles.item} ${isActive ? styles.active : ''}`;
+const sideClass = (isActive: boolean, disabled = false) =>
+  `${styles.item} ${isActive ? styles.active : ''} ${disabled ? styles.disabled : ''}`;
 
 // A component of its own because a tooltip trigger merges props into its child, and cannot merge NavLink's className function.
 const SideLink = forwardRef<
   HTMLAnchorElement,
-  Omit<ComponentPropsWithoutRef<typeof Link>, 'className'> & { end?: boolean; active?: boolean }
->(function SideLink({ active, end, ...props }, ref) {
+  Omit<ComponentPropsWithoutRef<typeof Link>, 'className'> & { end?: boolean; active?: boolean; disabled?: boolean }
+>(function SideLink({ active, end, disabled = false, onClick, ...props }, ref) {
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (disabled) {
+      event.preventDefault();
+      return;
+    }
+    onClick?.(event);
+  };
+  if (disabled) {
+    return (
+      <Link
+        ref={ref}
+        {...props}
+        aria-disabled="true"
+        tabIndex={-1}
+        className={sideClass(false, true)}
+        onClick={handleClick}
+      />
+    );
+  }
   if (active !== undefined) {
     return (
       <Link
         ref={ref}
         {...props}
         aria-current={active ? 'page' : undefined}
-        className={sideClass({ isActive: active })}
+        className={sideClass(active)}
+        onClick={handleClick}
       />
     );
   }
-  return <NavLink ref={ref} {...props} end={end} className={sideClass} />;
+  return <NavLink ref={ref} {...props} end={end} className={({ isActive }) => sideClass(isActive)} onClick={handleClick} />;
 });
 
 const WORKING = 'WORKING';
@@ -40,9 +72,18 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
   const rail = state === 'rail';
   const labelClass = rail ? styles.srOnly : styles.label;
   const { Icon: AssistantIcon } = ASSISTANT;
+  const { dataUnavailable, aiUnavailable } = useServiceStatus();
   const working = useAssistantWorkingAway();
   const assistantHref = useAssistantHref();
   const assistantActive = useAssistantActive();
+  const assistantDisabled = aiUnavailable || dataUnavailable;
+  const assistantTip = dataUnavailable
+    ? 'Assistant is unavailable while Data is unreachable'
+    : aiUnavailable
+      ? 'Assistant is unavailable while AI is unreachable'
+      : working
+        ? ASSISTANT_WORKING
+        : ASSISTANT.label;
 
   return (
     <nav aria-label="Main" className={styles.sidebar} data-state={state}>
@@ -54,8 +95,11 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           <ul className={styles.list}>
             {EXPLORE.map(({ to, label, Icon, end }) => (
               <li key={to}>
-                <Tip label={label} muted={!rail}>
-                  <SideLink to={to} end={end}>
+                <Tip
+                  label={dataUnavailable ? `${label} is unavailable while Data is unreachable` : label}
+                  muted={!rail && !dataUnavailable}
+                >
+                  <SideLink to={to} end={end} disabled={dataUnavailable}>
                     <Icon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden className={styles.icon} />
                     <span className={labelClass}>{label}</span>
                   </SideLink>
@@ -70,12 +114,14 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           </div>
           <ul className={styles.list}>
             <li>
-              <Tip label={working ? ASSISTANT_WORKING : ASSISTANT.label} muted={!rail}>
-                <SideLink to={assistantHref} active={assistantActive}>
+              <Tip label={assistantTip} muted={!rail && !assistantDisabled}>
+                <SideLink to={assistantHref} active={assistantActive} disabled={assistantDisabled}>
                   <AssistantIcon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden className={styles.icon} />
                   <span className={labelClass}>{ASSISTANT.label}</span>
                   {/* In the rail the chip has no room, so the tooltip says it, and a reader of the link still hears it. */}
-                  {working && <span className={rail ? styles.srOnly : styles.chip}>{WORKING}</span>}
+                  {working && !assistantDisabled && (
+                    <span className={rail ? styles.srOnly : styles.chip}>{WORKING}</span>
+                  )}
                 </SideLink>
               </Tip>
             </li>

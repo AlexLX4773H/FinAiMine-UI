@@ -1,9 +1,10 @@
-import type { DateRange, NewsQuery } from './contract';
-import { AuthError, BusyError, NotFoundError, UnavailableError } from './errors';
+import type { DateRange, NewsQuery, TrackingCandidate, TrackingRequest } from './contract';
+import { ActionError, AuthError, BusyError, NotFoundError, UnavailableError } from './errors';
 import type { DataSource } from './types';
 
 /** How the API's own 404 for an unknown symbol or code begins (contract, "404s"). */
 const NOT_TRACKED = "FinAiMine doesn't track";
+const X_REQUESTED_WITH_HEADER = 'FinAiMine';
 
 export type QueryParam = string | number | string[] | undefined;
 
@@ -119,5 +120,48 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
         ])}`,
       ),
     search: (q) => get(`/api/search${query([['q', q.trim() === '' ? undefined : q]])}`),
+    trackingSearch: async (q) => {
+      const res = await sendRequest(fetchFn, `${root}/api/tracking/search${query([['q', q.trim()]])}`, {
+        headers: { Accept: 'application/json' },
+      });
+      await assertOk(res);
+      const body = await readJson<unknown>(res);
+      if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
+      return body as TrackingCandidate[];
+    },
+    trackingRequests: async () => {
+      const res = await sendRequest(fetchFn, `${root}/api/tracking/requests`, {
+        headers: { Accept: 'application/json' },
+      });
+      await assertOk(res);
+      const body = await readJson<unknown>(res);
+      if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
+      return body as TrackingRequest[];
+    },
+    requestTracking: async (symbol) => {
+      const res = await sendRequest(fetchFn, `${root}/api/tracking/requests`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-Requested-With': X_REQUESTED_WITH_HEADER,
+        },
+        body: JSON.stringify({ symbol }),
+      });
+      if (res.status === 401) throw new AuthError();
+      if (res.status === 403) throw new ActionError("You don't have permission to request tracking.", 403);
+      if (res.status === 404) throw new ActionError("That symbol wasn't found.", 404);
+      if (res.status === 409) throw new ActionError('That symbol has already been requested.', 409);
+      if (res.status === 400 || res.status === 422) {
+        throw new ActionError("Couldn't request that symbol. Check the ticker and try again.", res.status);
+      }
+      if (res.status === 429) throw new ActionError('Too many requests. Try again in a moment.', 429);
+      await assertOk(res);
+      const body = await readJson<unknown>(res);
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+        throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
+      }
+      return body as TrackingRequest;
+    },
   };
 }

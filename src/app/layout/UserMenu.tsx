@@ -6,8 +6,10 @@ import { env } from '../../env';
 import type { PrefsState } from '../../lib/prefs/schema';
 import { usePref, usePrefsFlush } from '../../lib/prefs/usePref';
 import menu from '../../components/menu.module.css';
+import { useServiceStatus } from '../services/serviceStatus';
 import styles from './UserMenu.module.css';
 
+const WORKSPACE_HOME_URL = env.workspaceUrl || '/workspace/';
 const ACCOUNT_URL = `${env.workspaceUrl}/account`;
 
 /** Longest sign-out waits for pending saves: a stuck save must never keep someone signed in. */
@@ -34,6 +36,7 @@ const resetLayout = (prev: PrefsState): PrefsState => ({ ...prev, sidebar: autoB
 /** The signed-in user's menu. `initial` shows the first letter of the name instead of the name (mobile). */
 export function UserMenu({ initial }: { initial: boolean }) {
   const me = useMe().data;
+  const { dataUnavailable } = useServiceStatus();
   const [prefs, updatePrefs] = usePref('prefs');
   const flush = usePrefsFlush();
   const leaving = useRef(false);
@@ -42,7 +45,7 @@ export function UserMenu({ initial }: { initial: boolean }) {
 
   // Sign-out is the workspace's own (CSRF-protected) page, so leave for it, once pending saves have landed or had their say.
   const signOut = async () => {
-    if (leaving.current) return;
+    if (dataUnavailable || leaving.current) return;
     leaving.current = true;
     await waitForSaves(flush);
     window.location.assign(ACCOUNT_URL);
@@ -62,14 +65,22 @@ export function UserMenu({ initial }: { initial: boolean }) {
             {me.username} &middot; {me.role}
           </DropdownMenu.Label>
           <DropdownMenu.Separator className={menu.separator} />
-          <DropdownMenu.Item asChild>
-            <a className={`${menu.item} ${menu.spread}`} href={env.workspaceUrl} target="_blank" rel="noopener">
-              Open Data workspace
-              <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
-            </a>
+          <DropdownMenu.Item asChild disabled={dataUnavailable}>
+            {dataUnavailable ? (
+              <span className={`${menu.item} ${menu.spread}`} aria-disabled="true">
+                Open Data workspace
+                <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
+              </span>
+            ) : (
+              <a className={`${menu.item} ${menu.spread}`} href={WORKSPACE_HOME_URL} target="_blank" rel="noopener">
+                Open Data workspace
+                <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
+              </a>
+            )}
           </DropdownMenu.Item>
           <DropdownMenu.CheckboxItem
             className={`${menu.item} ${menu.spread}`}
+            disabled={dataUnavailable}
             checked={prefs.explanations}
             onCheckedChange={(checked) => updatePrefs((prev) => ({ ...prev, explanations: checked }))}
             // A switch: stay open so the new state is seen.
@@ -80,17 +91,32 @@ export function UserMenu({ initial }: { initial: boolean }) {
               <Check size={14} strokeWidth={1.5} aria-hidden />
             </DropdownMenu.ItemIndicator>
           </DropdownMenu.CheckboxItem>
-          <DropdownMenu.Item className={`${menu.item} ${menu.spread}`} onSelect={() => updatePrefs(resetLayout)}>
+          <DropdownMenu.Item
+            className={`${menu.item} ${menu.spread}`}
+            disabled={dataUnavailable}
+            onSelect={() => updatePrefs(resetLayout)}
+          >
             Reset layout
           </DropdownMenu.Item>
           <DropdownMenu.Separator className={menu.separator} />
-          <DropdownMenu.Item asChild>
-            <a className={`${menu.item} ${menu.spread}`} href={ACCOUNT_URL} target="_blank" rel="noopener">
-              Account
-              <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
-            </a>
+          <DropdownMenu.Item asChild disabled={dataUnavailable}>
+            {dataUnavailable ? (
+              <span className={`${menu.item} ${menu.spread}`} aria-disabled="true">
+                Account
+                <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
+              </span>
+            ) : (
+              <a className={`${menu.item} ${menu.spread}`} href={ACCOUNT_URL} target="_blank" rel="noopener">
+                Account
+                <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
+              </a>
+            )}
           </DropdownMenu.Item>
-          <DropdownMenu.Item className={`${menu.item} ${menu.spread}`} onSelect={() => void signOut()}>
+          <DropdownMenu.Item
+            className={`${menu.item} ${menu.spread}`}
+            disabled={dataUnavailable}
+            onSelect={() => void signOut()}
+          >
             Sign out
           </DropdownMenu.Item>
         </DropdownMenu.Content>

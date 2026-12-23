@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useServiceStatus } from '../../app/services/serviceStatus';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
 import { SpikeMark } from '../../components/SpikeMark';
@@ -280,6 +281,8 @@ interface DetailsTabProps {
 /** The dock's Details: six sections, each folds away, and which are folded is saved. */
 export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
   const { isOpen, toggle } = useSections<SectionId>();
+  const { aiUnavailable, dataUnavailable } = useServiceStatus();
+  const askDisabled = aiUnavailable || dataUnavailable;
   const section = (id: SectionId, title: string, body: ReactNode) => (
     <Section key={id} title={title} open={isOpen(id)} onToggle={() => toggle(id)}>
       {body}
@@ -287,9 +290,23 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
   );
   return (
     <div className={styles.tab}>
-      <Link className={`${styles.link} ${styles.ask}`} to={`/assistant?about=${encodeURIComponent(detail.symbol)}`}>
-        Ask about {detail.symbol} <span aria-hidden="true">{'\u2192'}</span>
-      </Link>
+      {askDisabled ? (
+        <span
+          className={`${styles.link} ${styles.ask} ${styles.disabled}`}
+          aria-disabled="true"
+          title={
+            dataUnavailable
+              ? 'Assistant is unavailable while Data is unreachable'
+              : 'Assistant is unavailable while AI is unreachable'
+          }
+        >
+          Ask about {detail.symbol} <span aria-hidden="true">{'\u2192'}</span>
+        </span>
+      ) : (
+        <Link className={`${styles.link} ${styles.ask}`} to={`/assistant?about=${encodeURIComponent(detail.symbol)}`}>
+          Ask about {detail.symbol} <span aria-hidden="true">{'\u2192'}</span>
+        </Link>
+      )}
       {section('vs_nifty', 'VS NIFTY 50', <VsNiftyCard symbol={detail.symbol} bars={bars} nifty={nifty} range={range} />)}
       {section('session', 'Session', <SessionRows q={detail.quote} />)}
       {section('technicals', 'Technicals', <TechnicalRows t={detail.technicals} q={detail.quote} />)}

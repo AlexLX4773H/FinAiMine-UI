@@ -70,13 +70,16 @@ function InstrumentRow({ item, watched }: { item: Instrument; watched: boolean }
 }
 
 export function PaletteRow({ entry, watched, onSelect }: PaletteRowProps) {
-  const disabled = entry.type === 'ask' && Boolean(entry.disabled);
+  const disabled = (entry.type === 'ask' || entry.type === 'page') && Boolean(entry.disabled);
   return (
     <Command.Item value={entry.value} disabled={disabled} className={styles.item} onSelect={() => onSelect(entry)}>
       {entry.type === 'page' && (
         <span className={styles.page}>
           <entry.Icon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden />
-          {entry.label}
+          <span className={styles.who}>
+            <span>{entry.label}</span>
+            {entry.description && <span className={styles.secondary}>{entry.description}</span>}
+          </span>
         </span>
       )}
       {entry.type === 'ask' && (

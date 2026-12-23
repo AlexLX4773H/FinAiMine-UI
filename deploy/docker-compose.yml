@@ -7,15 +7,18 @@ services:
       context: ..
       dockerfile: Dockerfile
       args:
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
-        VITE_WORKSPACE_URL: ${VITE_WORKSPACE_URL:-http://localhost:8090}
+        # Keep cookies on the UI host even when an older deploy/.env has absolute URLs.
+        VITE_DATA_URL: /
+        VITE_AI_URL: /
+        VITE_WORKSPACE_URL: /
         VITE_DATA_MODE: ${VITE_DATA_MODE:-api}
         VITE_AUTH_MODE: ${VITE_AUTH_MODE:-session}
         VITE_PREFS: ${VITE_PREFS:-}
-    ports: ["5173:8080"]
+    environment:
+      DATA_URL: ${DATA_URL:-http://host.docker.internal:8090}
+      AI_URL: ${AI_URL:-http://host.docker.internal:8000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${UI_PORT:-5173}:8080"
     restart: unless-stopped
-    networks: [finaimine-net]
-
-networks:
-  finaimine-net:
-    external: true

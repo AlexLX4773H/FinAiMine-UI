@@ -1,0 +1,282 @@
+import * as Tooltip from '@radix-ui/react-tooltip';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthGate } from '../auth/AuthGate';
+import { AppShell } from '../layout/AppShell';
+import { ServiceBanner } from '../layout/ServiceBanner';
+import { PaletteProvider } from '../palette/PaletteContext';
+import { ChatSourceProvider } from '../../data/chat/ChatSourceContext';
+import { createSampleChatSource } from '../../data/chat/sample';
+import type { ChatSource } from '../../data/chat/types';
+import { AuthError, UnavailableError } from '../../data/errors';
+import { ChatRunProvider, resetChatRuns } from '../../features/assistant/ChatRunProvider';
+import { AI_UNREACHABLE, AI_UNREACHABLE_SHORT, COMPOSER_LABEL, DATA_REQUIRED_FOR_CHAT } from '../../features/assistant/copy';
+import { spySource } from '../../features/assistant/assistantTestKit';
+import { DetailsTab } from '../../features/stock/DetailsTab';
+import { PrefsContext } from '../../lib/prefs/usePref';
+import Assistant from '../../pages/Assistant';
+import { createTestClient, renderApp, setWidth } from '../../test/harness';
+import { detail } from '../../test/stockFixtures';
+import { urlOf } from '../../test/urlOf';
+import { probeServiceHealth, ServiceStatusProvider } from './serviceStatus';
+
+const source = vi.hoisted(() => ({
+  me: vi.fn(),
+  overview: vi.fn(),
+  stocks: vi.fn(),
+  funds: vi.fn(),
+  search: vi.fn(),
+  trackingRequests: vi.fn(),
+  trackingSearch: vi.fn(),
+}));
+vi.mock('../../data/source', () => ({ dataSource: source }));
+
+const ME = { username: 'alex', role: 'admin' };
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+async function flush() {
+  for (let i = 0; i < 4; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+beforeEach(() => {
+  setWidth(1440);
+  resetChatRuns();
+  source.me.mockReset();
+  source.overview.mockReset().mockResolvedValue({ as_of: '2026-12-09' });
+  source.stocks.mockReset().mockResolvedValue({ as_of: '2026-12-09', source: 'gold', nifty_spark_30: [], stocks: [] });
+  source.funds.mockReset().mockResolvedValue({ as_of: '2026-12-09', source: 'gold', funds: [] });
+  source.search.mockReset().mockResolvedValue({ results: [] });
+  source.trackingRequests.mockReset().mockResolvedValue([]);
+  source.trackingSearch.mockReset().mockResolvedValue([]);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  act(() => resetChatRuns());
+});
+
+describe('probeServiceHealth', () => {
+  it('accepts Data {ok: true} and AI {status: "healthy"} and rejects HTML or non-2xx', async () => {
+    expect(await probeServiceHealth('/health/data', vi.fn(async () => json({ ok: true })))).toBe(true);
+    expect(await probeServiceHealth('/health/ai', vi.fn(async () => json({ status: 'healthy' })))).toBe(true);
+    expect(await probeServiceHealth('/health/data', vi.fn(async () => json({ ok: true }, 502)))).toBe(false);
+    expect(await probeServiceHealth('/health/ai', vi.fn(async () => new Response('<html></html>', { status: 200 })))).toBe(false);
+    expect(await probeServiceHealth('/health/data', vi.fn(async () => { throw new TypeError('Failed to fetch'); }))).toBe(false);
+  });
+});
+
+describe('ServiceStatusProvider and ServiceBanner', () => {
+  it('probes Data and AI independently, shows status banner, retries manually, and recovers automatically', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let dataUp = false;
+    let aiUp = true;
+    const fetchFn = vi.fn<typeof fetch>(async (input) => {
+      const url = urlOf(input);
+      if (url === '/health/data') return dataUp ? json({ ok: true }) : json({ detail: 'down' }, 502);
+      if (url === '/health/ai') return aiUp ? json({ status: 'healthy' }) : json({ detail: 'down' }, 503);
+      throw new Error(`Unexpected ${url}`);
+    });
+    source.me.mockImplementation(async () => {
+      if (!dataUp) throw new UnavailableError(undefined, 502);
+      return ME;
+    });
+
+    const client = createTestClient();
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <ServiceStatusProvider
+            enabled
+            dataHealthUrl="/health/data"
+            aiHealthUrl="/health/ai"
+            fetchFn={fetchFn}
+            pollOfflineMs={500}
+            pollOnlineMs={5_000}
+          >
+            <Tooltip.Provider>
+              <PrefsContext.Provider value={null}>
+                <MemoryRouter initialEntries={['/']}>
+                  <ChatSourceProvider source={createSampleChatSource()}>
+                    <ChatRunProvider>
+                      <PaletteProvider>
+                        <AuthGate>
+                          <Routes>
+                            <Route element={<AppShell />}>
+                              <Route index element={<h1>Markets private content</h1>} />
+                            </Route>
+                          </Routes>
+                        </AuthGate>
+                      </PaletteProvider>
+                    </ChatRunProvider>
+                  </ChatSourceProvider>
+                </MemoryRouter>
+              </PrefsContext.Provider>
+            </Tooltip.Provider>
+          </ServiceStatusProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await flush();
+
+    const banner = await screen.findByLabelText('Service status');
+    expect(banner).toHaveAttribute('role', 'alert');
+    expect(banner).toHaveAttribute('data-degraded', 'true');
+    expect(banner).toHaveTextContent(/Data\s*Unreachable/);
+    expect(banner).toHaveTextContent(/AI\s*Reachable/);
+    expect(banner).toHaveTextContent('Retrying automatically.');
+
+    // Shell renders, but unverified private route content is withheld and dependent controls are greyed out.
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Markets private content' })).toBeNull();
+    expect(screen.getByText(/Can't reach FinAiMine Data right now/)).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    for (const label of ['Markets', 'Stocks', 'Funds', 'News', 'Tracking', 'Assistant']) {
+      expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('aria-disabled', 'true');
+    }
+    expect(screen.getByRole('button', { name: /^Search stocks & funds/ })).toBeDisabled();
+
+    // Data recovers on the automatic poll and unlocks the signed-in app.
+    dataUp = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    await flush();
+    expect(await screen.findByRole('heading', { name: 'Markets private content' })).toBeInTheDocument();
+    expect(banner).toHaveAttribute('role', 'status');
+    expect(banner).toHaveAttribute('data-degraded', 'false');
+    expect(banner).toHaveTextContent(/Data\s*Reachable/);
+    expect(banner).toHaveTextContent(/AI\s*Reachable/);
+    expect(within(nav).getByRole('link', { name: 'Markets' })).not.toHaveAttribute('aria-disabled');
+
+    // Manual Retry refreshes both endpoints independently.
+    aiUp = false;
+    await act(async () => {
+      screen.getByRole('button', { name: 'Retry' }).click();
+    });
+    await flush();
+    expect(banner).toHaveAttribute('data-degraded', 'true');
+    expect(banner).toHaveTextContent(/Data\s*Reachable/);
+    expect(banner).toHaveTextContent(/AI\s*Unreachable/);
+  });
+
+  it('still shows SignIn with no shell when Data is reachable and /api/me answers 401', async () => {
+    source.me.mockRejectedValue(new AuthError());
+    const fetchFn = vi.fn<typeof fetch>(async (input) => {
+      if (urlOf(input) === '/health/data') return json({ ok: true });
+      return json({ status: 'healthy' });
+    });
+    const client = createTestClient();
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <ServiceStatusProvider enabled dataHealthUrl="/health/data" aiHealthUrl="/health/ai" fetchFn={fetchFn}>
+            <MemoryRouter>
+              <AuthGate>
+                <h1>Private app</h1>
+              </AuthGate>
+            </MemoryRouter>
+          </ServiceStatusProvider>
+        </QueryClientProvider>,
+      );
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole('heading', { name: 'Sign in with your FinAiMine account' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Private app' })).toBeNull();
+  });
+
+  it('hides private content on a Data outage even with a cached identity', async () => {
+    source.me.mockResolvedValue(ME);
+    await renderApp(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<h1>Private portfolio</h1>} />
+        </Route>
+      </Routes>,
+      { services: { data: 'unreachable', ai: 'reachable', dataUnavailable: true, aiUnavailable: false } },
+    );
+    expect(screen.queryByText('Private portfolio')).toBeNull();
+    expect(screen.getByText(/Can't reach FinAiMine Data right now/)).toBeInTheDocument();
+  });
+
+  it('greys out only assistant entry points and routes when AI is unreachable while Data stays usable', async () => {
+    const user = userEvent.setup();
+    source.me.mockResolvedValue(ME);
+    const chatSource = spySource();
+    await renderApp(
+      <>
+        <ServiceBanner />
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route index element={<h1>Markets usable</h1>} />
+            <Route
+              path="stocks/RELIANCE"
+              element={<DetailsTab detail={detail()} bars={[]} nifty={{ status: 'success', bars: [] }} range={null} />}
+            />
+            <Route path="assistant" element={<Assistant />} />
+          </Route>
+        </Routes>
+      </>,
+      {
+        path: '/stocks/RELIANCE',
+        chatSource,
+        services: { data: 'reachable', ai: 'unreachable', dataUnavailable: false, aiUnavailable: true },
+      },
+    );
+
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(within(nav).getByRole('link', { name: 'Markets' })).not.toHaveAttribute('aria-disabled');
+    expect(within(nav).getByRole('link', { name: 'Tracking' })).not.toHaveAttribute('aria-disabled');
+    expect(within(nav).getByRole('link', { name: 'Assistant' })).toHaveAttribute('aria-disabled', 'true');
+
+    // Stock detail's Ask link is greyed out and not a clickable link.
+    expect(screen.queryByRole('link', { name: /Ask about RELIANCE/ })).toBeNull();
+    expect(screen.getByText(/Ask about RELIANCE/)).toHaveAttribute('aria-disabled', 'true');
+
+    // Command palette keeps Search working, disables Assistant page and Ask entry.
+    await user.click(screen.getByRole('button', { name: /^Search stocks & funds/ }));
+    expect(await screen.findByRole('option', { name: /Assistant/ })).toHaveAttribute('aria-disabled', 'true');
+    await user.type(screen.getByRole('combobox'), 'hello');
+    const askOption = await screen.findByRole('option', { name: /Ask the assistant: "hello"/ });
+    expect(askOption).toHaveAttribute('aria-disabled', 'true');
+    expect(within(askOption).getByText(AI_UNREACHABLE_SHORT)).toBeInTheDocument();
+  });
+
+  it('disables Assistant route controls and chat queries when AI or Data is unreachable', async () => {
+    const statusSpy = vi.fn<ChatSource['status']>(async () => ({
+      provider: 'ollama',
+      model: 'qwen3.5:9b',
+      available: true,
+      loaded: true,
+    }));
+    const chatSource = spySource({ status: statusSpy });
+    const first = await renderApp(<Assistant />, {
+      path: '/assistant',
+      chatSource,
+      services: { data: 'reachable', ai: 'unreachable', dataUnavailable: false, aiUnavailable: true },
+    });
+    expect(screen.getByText(AI_UNREACHABLE)).toBeInTheDocument();
+    expect(screen.getByLabelText(COMPOSER_LABEL)).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'About: funds' })).toBeDisabled();
+    expect(statusSpy).not.toHaveBeenCalled();
+    first.unmount();
+
+    await renderApp(<Assistant />, {
+      path: '/assistant',
+      chatSource,
+      services: { data: 'unreachable', ai: 'reachable', dataUnavailable: true, aiUnavailable: false },
+    });
+    expect(screen.getByText(DATA_REQUIRED_FOR_CHAT)).toBeInTheDocument();
+    expect(screen.getByLabelText(COMPOSER_LABEL)).toBeDisabled();
+  });
+});

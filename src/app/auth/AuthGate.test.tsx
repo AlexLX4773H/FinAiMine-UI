@@ -12,12 +12,12 @@ vi.mock('../../data/source', () => ({ dataSource: source }));
 const ME = { username: 'alex', role: 'admin' };
 const Shell = () => <h1>The shell</h1>;
 
-async function mount(client = createTestClient()) {
+async function mount(client = createTestClient(), services?: Parameters<typeof renderApp>[1] extends infer O ? O extends { services?: infer S } ? S : never : never) {
   return renderApp(
     <AuthGate>
       <Shell />
     </AuthGate>,
-    { client },
+    { client, services },
   );
 }
 
@@ -34,7 +34,7 @@ describe('AuthGate', () => {
     expect(screen.getByRole('heading', { name: 'The shell' })).toBeInTheDocument();
   });
 
-  it('is a blank page while the user is loading, with no spinner and no shell', async () => {
+  it('is a blank page while the user is loading and Data is not known unreachable', async () => {
     source.me.mockReturnValue(new Promise(() => undefined));
     const { container } = await mount();
     expect(container).toHaveTextContent('');
@@ -74,69 +74,24 @@ describe('AuthGate', () => {
     );
   });
 
-  it('shows unavailable copy on UnavailableError, with no shell', async () => {
+  it('renders the shell on UnavailableError instead of blocking the whole UI', async () => {
     source.me.mockRejectedValue(new UnavailableError('internal detail about 10.0.0.5', 503));
     await mount();
-    expect(
-      screen.getByText("Can't reach FinAiMine right now. Nothing is shown rather than old numbers."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'The shell' })).toBeNull();
-    // Fixed copy only, never the error's own message.
+    expect(screen.getByRole('heading', { name: 'The shell' })).toBeInTheDocument();
     expect(screen.queryByText(/internal detail/)).toBeNull();
   });
 
-  it('shows unavailable copy for any other error, never its message', async () => {
+  it('renders the shell immediately when Data health is unreachable even while /api/me is pending', async () => {
+    source.me.mockReturnValue(new Promise(() => undefined));
+    await mount(createTestClient(), { data: 'unreachable', dataUnavailable: true });
+    expect(screen.getByRole('heading', { name: 'The shell' })).toBeInTheDocument();
+  });
+
+  it('renders the shell for any other non-401 error without leaking its message', async () => {
     source.me.mockRejectedValue(new TypeError('x is not a function'));
     await mount();
-    expect(screen.getByText(/Can't reach FinAiMine right now/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The shell' })).toBeInTheDocument();
     expect(screen.queryByText(/not a function/)).toBeNull();
-  });
-
-  it('names the API host UI address as a link when opened on a different hostname', async () => {
-    vi.stubGlobal('location', {
-      protocol: 'http:',
-      hostname: '127.0.0.1',
-      port: '5173',
-      pathname: '/assistant',
-      href: 'http://127.0.0.1:5173/assistant',
-    });
-    source.me.mockRejectedValue(new UnavailableError('Failed to fetch'));
-    await mount();
-
-    const expected = 'http://localhost:5173/assistant';
-    const message = screen.getByText((_, node) => node?.tagName === 'P' && node.textContent === `Open FinAiMine at ${expected}. Sign-in only works on that address.`);
-    expect(message).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: expected })).toHaveAttribute('href', expected);
-    expect(screen.queryByText(/Can't reach FinAiMine right now/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-  });
-
-  it('omits the port colon when location.port is empty on a different hostname', async () => {
-    vi.stubGlobal('location', {
-      protocol: 'https:',
-      hostname: '127.0.0.1',
-      port: '',
-      pathname: '/',
-      href: 'https://127.0.0.1/',
-    });
-    source.me.mockRejectedValue(new UnavailableError('Failed to fetch'));
-    await mount();
-
-    const expected = 'https://localhost/';
-    expect(screen.getByRole('link', { name: expected })).toHaveAttribute('href', expected);
-  });
-
-  it('Try again fetches the user again and then shows the app', async () => {
-    const user = userEvent.setup();
-    source.me.mockRejectedValueOnce(new UnavailableError()).mockResolvedValue(ME);
-    await mount();
-    expect(source.me).toHaveBeenCalledTimes(1);
-
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(source.me).toHaveBeenCalledTimes(2);
-    expect(await screen.findByRole('heading', { name: 'The shell' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('keeps the shell when a later check cannot reach the API, but shows sign-in once the session is gone', async () => {

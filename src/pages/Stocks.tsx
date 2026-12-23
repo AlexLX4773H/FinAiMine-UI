@@ -1,6 +1,7 @@
 import { useMemo, useRef, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useBand } from '../app/layout/bands';
+import { useServiceStatus } from '../app/services/serviceStatus';
 import { DataTable, type SortState } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
@@ -84,6 +85,7 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
 
 /** The Nifty 50 as a table you can search, filter and sort. What you chose is in the address, so it can be shared. */
 export default function Stocks() {
+  const { dataUnavailable } = useServiceStatus();
   const query = useStocks();
   const { data, isError } = query;
   const watchlist = useWatchlist();
@@ -118,7 +120,18 @@ export default function Stocks() {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <h1 className={styles.title}>Stocks</h1>
+        <div className={styles.titleRow}>
+          <h1 className={styles.title}>Stocks</h1>
+          {dataUnavailable ? (
+            <span className={`${styles.trackLink} ${styles.trackDisabled}`} aria-disabled="true">
+              Request tracking
+            </span>
+          ) : (
+            <Link to="/tracking" className={styles.trackLink}>
+              Request tracking
+            </Link>
+          )}
+        </div>
         {data ? <p className={styles.asOf}>{`Close of ${sessionDate(data.as_of)}`}</p> : !isError && <Skeleton width={152} height={16} />}
       </header>
       <ScreenerToolbar
