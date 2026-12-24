@@ -1,57 +1,232 @@
-# finaimine-ui - Windows PowerShell
+# FinAiMine-UI
 
-## Configure Docker Desktop for Linux containers - run from FinAiMine-UI
+The dashboard for FinAiMine, a self-hosted research platform for Indian stocks and mutual funds.
+
+This is where you look at what the warehouse knows: how the market did today, which stocks saw unusual delivery, what the news is saying, and how a share compares with the Nifty 50. If you're learning, explanations are built in. If you already read charts, you get indicators, drawings and your own formulas.
+
+It holds no market data itself. It is a React app served by nginx, which passes requests on to the other two repositories:
+
+| Repository | What the dashboard uses it for | Default port |
+|---|---|---|
+| **FinAiMine-UI** (this one) | The dashboard you open in a browser | 5173 |
+| [FinAiMine-Data](https://github.com/AlexLX4773H/FinAiMine-Data) | Sign-in, prices, funds, news, watchlists and tracking requests | 8090 |
+| [FinAiMine-AI](https://github.com/AlexLX4773H/FinAiMine-AI) | The Assistant page | 8000 |
+
+**Contents:** [What you can do](#what-you-can-do) · [When a service is missing](#when-a-service-is-missing) · [Before you start](#before-you-start) · [Windows](#deploy-on-windows) · [Linux](#deploy-on-linux) · [CasaOS](#deploy-on-casaos) · [Settings](#settings) · [Update or rebuild](#update-or-rebuild) · [Development](#development)
+
+## What you can do
+
+| Page | What it shows |
+|---|---|
+| **Markets** | The Nifty 50, a market map, gainers and losers, market breadth, sentiment and a model summary |
+| **Stocks** | A screener for tracked stocks, with filters and columns you choose |
+| **Stock detail** | A full chart, fundamentals, news and performance against the Nifty 50 |
+| **Funds** | NAV history and returns for tracked mutual funds |
+| **News** | Recent headlines with a sentiment label |
+| **Watchlist** | Your own list of stocks and funds, also docked beside every page |
+| **Tracking** | Search for a stock, ETF or fund that isn't tracked yet, ask for it to be added, and follow the request |
+| **Assistant** | Ask questions in plain language and see which data was looked up |
+
+The chart has common indicators such as SMA, EMA, RSI, MACD and Bollinger Bands. It also has some built on FinAiMine's own data: NSE delivery percentage, delivery spikes, news sentiment and return against the Nifty 50. You can draw on it, compare securities, write formulas and save layouts.
+
+- **Prices are end of day**, in rupees, from NSE sessions. Nothing here is a live tick.
+- **Missing values are shown as missing**, never as zero.
+- **Model estimates appear with their baseline**, so you can judge whether they are useful.
+
+You can't place orders here, and nothing it shows is financial advice.
+
+## When a service is missing
+
+The dashboard starts and loads by itself. If another service can't be reached, a banner at the top says which one, and the parts that depend on it are greyed out.
+
+| What's offline | What still works |
+|---|---|
+| **AI** | Everything except the Assistant |
+| **Data** | The app opens, but sign-in and market data wait until Data is back |
+
+## Before you start
+
+You need Git and Docker with Compose v2 (`docker compose version` should print a version). Node.js isn't needed, because the build happens inside Docker.
+
+Accounts come from FinAiMine-Data, so deploy that first. Its admin creates users on the **Users** page, and the same username and password work here. The dashboard and the Data workspace keep separate sessions, so you can use a different account in each.
+
+> [!WARNING]
+> The dashboard uses plain HTTP and is meant for a home or office network. Don't forward its port to the internet.
+
+## Deploy on Windows
+
+Use Docker Desktop with Linux containers. Run these in PowerShell:
 
 ```powershell
+git clone https://github.com/AlexLX4773H/FinAiMine-UI.git
+cd FinAiMine-UI
 if (!(Test-Path deploy/.env)) { Copy-Item deploy/.env.example deploy/.env }
-# Local defaults
-# DATA_URL=http://host.docker.internal:8090
-# AI_URL=http://host.docker.internal:8000
-# UI_PORT=5173
-# Separate LAN hosts
-# DATA_URL=http://192.168.1.10:8090
-# AI_URL=http://192.168.1.20:8000
-# On finaimine-data set JOBRUNNER_RETURN_ORIGINS and on finaimine-ai set UI_ORIGINS
-# to http://localhost:5173,http://192.168.1.30:5173 using your actual UI host and port.
+
+# The defaults suit Data and AI on this PC. Otherwise edit the addresses, then save and close Notepad.
 Start-Process notepad.exe -ArgumentList deploy/.env -Wait
-docker compose -f deploy/docker-compose.yml config --quiet
-```
 
-## Start or update finaimine-ui
-
-```powershell
 docker compose -f deploy/docker-compose.yml up -d --build --wait
-docker compose -f deploy/docker-compose.yml ps
-$port = (docker compose -f deploy/docker-compose.yml port finaimine-ui 8080).Split(':')[-1]
-$ui = "http://localhost:$port"
-# From another PC use $ui = 'http://192.168.1.30:5173'
-Start-Process $ui
-# Sign in through the UI. Data serves markets and tracking. AI enables the assistant.
-Start-Process "$ui/tracking"
-# Search for a stock, ETF or fund, select its Yahoo symbol and submit a request.
-# Requests stay pending until enabled in Data configuration.
+Start-Process http://localhost:5173
 ```
 
-## Check availability without restarting anything
+## Deploy on Linux
 
-```powershell
-# Use the UI port configured in deploy/.env. An offline upstream returns a proxy error.
-$ui = 'http://localhost:5173'
-Invoke-RestMethod "$ui/healthz"
-Invoke-RestMethod "$ui/health/data"
-Invoke-RestMethod "$ui/health/ai"
-# These Data pages use the workspace account, independent of the dashboard login.
-Start-Process "$ui/wiki"
-Start-Process "$ui/workspace-assistant"
-Start-Process "$ui/tracking-requests"
+If your user isn't in the `docker` group, put `sudo` in front of each `docker` command.
+
+```bash
+git clone https://github.com/AlexLX4773H/FinAiMine-UI.git
+cd FinAiMine-UI
+[ -f deploy/.env ] || cp deploy/.env.example deploy/.env
+
+# The defaults suit Data and AI on this machine. Otherwise edit the addresses.
+nano deploy/.env
+
+docker compose -f deploy/docker-compose.yml up -d --build --wait
+curl -fsS http://localhost:5173/healthz
 ```
 
-## Optional clean rebuild
+Then open `http://<server-ip>:5173`.
 
-```powershell
-# UI has no persistent Docker data. Clear browser site storage to reset local preferences.
-# For a full reset use the finaimine-ai and finaimine-data reset commands on their hosts.
+## Deploy on CasaOS
+
+CasaOS can't build images, so both options start over SSH. Choose one. They use the same port and project name and can't run side by side.
+
+Replace `192.168.1.50` with your server's address in everything below. If `docker` reports a permission error, put `sudo` in front of it.
+
+```bash
+sudo install -d -o "$(id -u)" -g "$(id -g)" /DATA/FinAiMine/src
+cd /DATA/FinAiMine/src
+git clone https://github.com/AlexLX4773H/FinAiMine-UI.git
+cd FinAiMine-UI
+```
+
+### Option A: Docker Compose over SSH (recommended)
+
+```bash
+[ -f deploy/.env ] || cp deploy/.env.example deploy/.env
+docker compose -f deploy/docker-compose.yml up -d --build --wait
+```
+
+Open `http://192.168.1.50:5173`. The defaults already reach Data and AI on the same server.
+
+### Option B: Install from the CasaOS web UI
+
+1. Build the image:
+
+   ```bash
+   docker build -t finaimine-ui .
+   ```
+
+2. In CasaOS, choose **+ → Install a customized app → Import**.
+3. Paste this with your server's IP, then install it:
+
+   ```yaml
+   name: finaimine-ui
+   services:
+     finaimine-ui:
+       image: finaimine-ui
+       pull_policy: never
+       environment:
+         DATA_URL: "http://192.168.1.50:8090"
+         AI_URL: "http://192.168.1.50:8000"
+       ports: ["5173:8080"]
+       restart: unless-stopped
+   x-casaos:
+     architectures: [amd64, arm64]
+     main: finaimine-ui
+     author: FinAiMine
+     developer: FinAiMine
+     category: Developer
+     title: { en_us: FinAiMine Dashboard }
+     tagline: { en_us: Charts, news and research for Indian stocks and funds }
+     icon: http://192.168.1.50:5173/logo.svg
+     port_map: "5173"
+     scheme: http
+     index: /
+   ```
+
+## Settings
+
+Settings live in `deploy/.env`. After a change, run `docker compose -f deploy/docker-compose.yml up -d --wait`. With CasaOS option B, change them in the app's settings instead.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `DATA_URL` | `http://host.docker.internal:8090` | Where FinAiMine-Data runs |
+| `AI_URL` | `http://host.docker.internal:8000` | Where FinAiMine-AI runs |
+| `UI_PORT` | `5173` | The port you open in the browser |
+
+`host.docker.internal` means "the machine Docker runs on". Inside a container, `localhost` means the container itself, so don't use it here.
+
+The browser only ever talks to the dashboard's port. nginx forwards each request from there, which is why you can change these addresses without rebuilding.
+
+### Running on separate machines
+
+Give each machine a static IP. This example uses `192.168.1.10` for Data, `.20` for AI and `.30` for the UI.
+
+| On | File | Set |
+|---|---|---|
+| UI | `deploy/.env` | `DATA_URL=http://192.168.1.10:8090`<br>`AI_URL=http://192.168.1.20:8000` |
+| Data | `deploy/casaos/.env` | `JOBRUNNER_RETURN_ORIGINS=http://192.168.1.30:5173` |
+| AI | `deploy/.env` | `UI_ORIGINS=http://192.168.1.30:5173` |
+
+The last two must match the address people type in the browser, including the port. If you use more than one address, list them all with commas. This applies on a single machine too, as soon as you open the dashboard by IP instead of `localhost`.
+
+### Check the connections
+
+```bash
+curl http://localhost:5173/healthz       # the dashboard
+curl http://localhost:5173/health/data   # Data, as seen from the dashboard
+curl http://localhost:5173/health/ai     # AI, as seen from the dashboard
+```
+
+In Windows PowerShell, type `curl.exe` instead of `curl`.
+
+## Update or rebuild
+
+Windows, Linux and CasaOS option A:
+
+```bash
+git pull
+docker compose -f deploy/docker-compose.yml up -d --build --wait
+```
+
+CasaOS option B. The path is where CasaOS normally keeps imported apps:
+
+```bash
+git pull
+docker build -t finaimine-ui .
+sudo docker compose -f /var/lib/casaos/apps/finaimine-ui/docker-compose.yml up -d
+```
+
+To rebuild from nothing:
+
+```bash
 docker compose -f deploy/docker-compose.yml down --remove-orphans
 docker compose -f deploy/docker-compose.yml build --no-cache
 docker compose -f deploy/docker-compose.yml up -d --wait
 ```
+
+This container stores nothing, so there is no data to delete here. Watchlists and layouts are saved by Data, and chats by AI. To wipe those, use the clean reset in the [Data](https://github.com/AlexLX4773H/FinAiMine-Data#clean-reset) and [AI](https://github.com/AlexLX4773H/FinAiMine-AI#clean-reset) READMEs. Clearing this site's data in your browser removes what is stored locally.
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| The banner says Data or AI can't be reached | Run the connection checks above, then check `DATA_URL`, `AI_URL` and the other machine's firewall |
+| Signing in doesn't bring you back to the dashboard, or chat is refused | Add the exact address you use to `JOBRUNNER_RETURN_ORIGINS` on Data and `UI_ORIGINS` on AI |
+| Pages load but are empty | Run the full pipeline once in the Data workspace |
+| Port 5173 is already in use | Change `UI_PORT` |
+
+## Development
+
+The app uses React 18, TypeScript and Vite, with KLineChart for the charts. It needs Node.js 22.
+
+```bash
+npm ci
+npm run dev     # local dev server
+npm test        # unit tests
+npm run lint
+npm run build
+```
+
+Copy `.env.example` to `.env.local` to point the dev server at your services. [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md) describe the product and visual rules.
