@@ -7,6 +7,7 @@ import { AuthError } from '../../data/errors';
 import { useMe } from '../../data/queries';
 import {
   ACCOUNT_CHANGED_MESSAGE,
+  canOpenWorkspace,
   clearUiSessionCaches,
   notifyUiAuthChanged,
   setActiveUiUser,
@@ -58,6 +59,8 @@ export function UserMenu({ initial }: { initial: boolean }) {
   const csrfPendingRef = useRef<Promise<UiCsrfToken | null> | null>(null);
 
   if (!me) return null;
+
+  const showWorkspaceLinks = canOpenWorkspace(me);
 
   const prefetchCsrf = () => {
     if (dataUnavailable || csrfRef.current?.username === me.username || csrfPendingRef.current) return;
@@ -144,19 +147,21 @@ export function UserMenu({ initial }: { initial: boolean }) {
             {me.username} &middot; {me.role}
           </DropdownMenu.Label>
           <DropdownMenu.Separator className={menu.separator} />
-          <DropdownMenu.Item asChild disabled={dataUnavailable}>
-            {dataUnavailable ? (
-              <span className={`${menu.item} ${menu.spread}`} aria-disabled="true">
-                Open Data workspace
-                <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
-              </span>
-            ) : (
-              <a className={`${menu.item} ${menu.spread}`} href={WORKSPACE_HOME_URL} target="_blank" rel="noopener">
-                Open Data workspace
-                <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
-              </a>
-            )}
-          </DropdownMenu.Item>
+          {showWorkspaceLinks && (
+            <DropdownMenu.Item asChild disabled={dataUnavailable}>
+              {dataUnavailable ? (
+                <span className={`${menu.item} ${menu.spread}`} aria-disabled="true">
+                  Open Data workspace
+                  <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
+                </span>
+              ) : (
+                <a className={`${menu.item} ${menu.spread}`} href={WORKSPACE_HOME_URL} target="_blank" rel="noopener">
+                  Open Data workspace
+                  <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
+                </a>
+              )}
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.CheckboxItem
             className={`${menu.item} ${menu.spread}`}
             disabled={dataUnavailable}
@@ -178,19 +183,21 @@ export function UserMenu({ initial }: { initial: boolean }) {
             Reset layout
           </DropdownMenu.Item>
           <DropdownMenu.Separator className={menu.separator} />
-          <DropdownMenu.Item asChild disabled={dataUnavailable}>
-            {dataUnavailable ? (
-              <span className={`${menu.item} ${menu.spread}`} aria-disabled="true">
-                Account
-                <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
-              </span>
-            ) : (
-              <a className={`${menu.item} ${menu.spread}`} href={ACCOUNT_URL} target="_blank" rel="noopener">
-                Account
-                <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
-              </a>
-            )}
-          </DropdownMenu.Item>
+          {showWorkspaceLinks && (
+            <DropdownMenu.Item asChild disabled={dataUnavailable}>
+              {dataUnavailable ? (
+                <span className={`${menu.item} ${menu.spread}`} aria-disabled="true">
+                  Account
+                  <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
+                </span>
+              ) : (
+                <a className={`${menu.item} ${menu.spread}`} href={ACCOUNT_URL} target="_blank" rel="noopener">
+                  Account
+                  <ExternalLink className={styles.trailing} size={14} strokeWidth={1.5} aria-hidden />
+                </a>
+              )}
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Item
             className={`${menu.item} ${menu.spread}`}
             disabled={dataUnavailable}

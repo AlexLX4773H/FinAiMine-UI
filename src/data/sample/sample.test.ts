@@ -221,12 +221,13 @@ describe('createSampleSource', () => {
     expect(o.sentiment.daily_14).toHaveLength(14);
     expect(o.sentiment.daily_14[13].date).toBe(ANCHOR);
     expect(o.sentiment.most_covered.length).toBeLessThanOrEqual(5);
-    expect(o.model.rows_beating).toBeLessThanOrEqual(o.model.rows_total);
-    expect(o.model.top_up.length).toBeLessThanOrEqual(5);
-    expect(o.model.top_up.every((t) => t.predicted_return_pct > 0)).toBe(true);
-    expect(o.model.top_down.every((t) => t.predicted_return_pct < 0)).toBe(true);
+    expect(o.model).not.toBeNull();
+    expect(o.model!.rows_beating).toBeLessThanOrEqual(o.model!.rows_total);
+    expect(o.model!.top_up.length).toBeLessThanOrEqual(5);
+    expect(o.model!.top_up.every((t) => t.predicted_return_pct > 0)).toBe(true);
+    expect(o.model!.top_down.every((t) => t.predicted_return_pct < 0)).toBe(true);
     const beating = new Set(stocks.filter((r) => r.model?.beats_baseline).map((r) => r.symbol));
-    expect([...o.model.top_up, ...o.model.top_down].every((t) => beating.has(t.symbol))).toBe(true);
+    expect([...o.model!.top_up, ...o.model!.top_down].every((t) => beating.has(t.symbol))).toBe(true);
   });
 
   it('serves fund rows, detail and NAV history from one series', async () => {

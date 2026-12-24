@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { MapTile, MarketOverview, StockRow } from '../../data/contract';
 import { createSampleSource } from '../../data/sample/generate';
 import Markets from '../../pages/Markets';
+import marketStyles from '../../pages/Markets.module.css';
 import { renderApp, setWidth } from '../../test/harness';
 import { Breadth } from './Breadth';
 import { ModelPanel } from './ModelPanel';
@@ -13,7 +14,7 @@ import { NiftyMap } from './NiftyMap';
 import { NiftyPanel } from './NiftyPanel';
 import { SentimentPanel } from './SentimentPanel';
 
-const source = vi.hoisted(() => ({ overview: vi.fn() }));
+const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 // The shell's watchlist and palette are not under test here; the star is a plain button.
 vi.mock('../../features/watchlist/useWatchlist', () => ({
@@ -37,6 +38,7 @@ function serve(patch: Partial<MarketOverview>) {
 
 beforeEach(() => {
   setWidth(1500);
+  source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'reader', predictions: true });
   serve({});
 });
 
@@ -51,7 +53,7 @@ const tile = (symbol: string, cap: number | null, ret: number | null, name = `${
 
 describe('ModelPanel', () => {
   it('model panel hides estimates when none beat', async () => {
-    serve({ model: { ...base.model, rows_beating: 0, top_up: [], top_down: [] } });
+    serve({ model: { ...base.model!, rows_beating: 0, top_up: [], top_down: [] } });
     await renderApp(<ModelPanel />);
     expect(screen.getByText(NO_BEAT_COPY)).toBeInTheDocument();
     expect(screen.getByText('Not financial advice.')).toBeInTheDocument();
@@ -60,23 +62,23 @@ describe('ModelPanel', () => {
   });
 
   it('hides the estimates even if the data carries some while none beat', async () => {
-    serve({ model: { ...base.model, rows_beating: 0 } });
+    serve({ model: { ...base.model!, rows_beating: 0 } });
     await renderApp(<ModelPanel />);
     expect(screen.getByText(NO_BEAT_COPY)).toBeInTheDocument();
-    expect(screen.queryByText(base.model.top_up[0].symbol)).not.toBeInTheDocument();
-    expect(screen.queryByText(base.model.top_down[0].symbol)).not.toBeInTheDocument();
+    expect(screen.queryByText(base.model!.top_up[0].symbol)).not.toBeInTheDocument();
+    expect(screen.queryByText(base.model!.top_down[0].symbol)).not.toBeInTheDocument();
   });
 
   it('shows the largest estimates, each linking to its stock, when some beat the baseline', async () => {
     await renderApp(<ModelPanel />);
     const up = screen.getByRole('list', { name: 'Largest up estimates' });
     const down = screen.getByRole('list', { name: 'Largest down estimates' });
-    expect(within(up).getAllByRole('listitem')).toHaveLength(base.model.top_up.length);
-    expect(within(down).getAllByRole('listitem')).toHaveLength(base.model.top_down.length);
+    expect(within(up).getAllByRole('listitem')).toHaveLength(base.model!.top_up.length);
+    expect(within(down).getAllByRole('listitem')).toHaveLength(base.model!.top_down.length);
     const first = within(up).getAllByRole('listitem')[0];
-    expect(within(first).getByRole('link', { name: base.model.top_up[0].symbol })).toHaveAttribute(
+    expect(within(first).getByRole('link', { name: base.model!.top_up[0].symbol })).toHaveAttribute(
       'href',
-      `/stocks/${base.model.top_up[0].symbol}`,
+      `/stocks/${base.model!.top_up[0].symbol}`,
     );
     expect(first).toHaveTextContent('+1.85%');
     expect(first).toHaveTextContent('₹331.59');
@@ -94,7 +96,7 @@ describe('ModelPanel', () => {
   });
 
   it('says so when there is no model run at all', async () => {
-    serve({ model: { ...base.model, rows_total: 0, rows_beating: 0, as_of_date: null, top_up: [], top_down: [] } });
+    serve({ model: { ...base.model!, rows_total: 0, rows_beating: 0, as_of_date: null, top_up: [], top_down: [] } });
     await renderApp(<ModelPanel />);
     expect(screen.getByText('No model estimates yet')).toBeInTheDocument();
     expect(screen.queryByText(NO_BEAT_COPY)).not.toBeInTheDocument();
@@ -488,9 +490,7 @@ describe('Markets page', () => {
 
   it('shows skeletons, not a blank page, while the overview loads', async () => {
     source.overview.mockReset().mockImplementation(() => new Promise<MarketOverview>(() => undefined));
-    await act(async () => {
-      await renderApp(<Markets />);
-    });
+    await renderApp(<Markets />);
     expect(screen.getByRole('heading', { level: 1, name: 'Markets' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(6);
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
@@ -499,7 +499,7 @@ describe('Markets page', () => {
 
 describe('ModelPanel when some beat but there is nothing to list', () => {
   it('says so in one line, with no empty headed lists', async () => {
-    serve({ model: { ...base.model, top_up: [], top_down: [] } });
+    serve({ model: { ...base.model!, top_up: [], top_down: [] } });
     await renderApp(<ModelPanel />);
     expect(screen.getByText('No stock has an estimate to list right now.')).toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
@@ -509,14 +509,14 @@ describe('ModelPanel when some beat but there is nothing to list', () => {
   });
 
   it('leaves out only the list that is empty', async () => {
-    serve({ model: { ...base.model, top_down: [] } });
+    serve({ model: { ...base.model!, top_down: [] } });
     await renderApp(<ModelPanel />);
     expect(screen.getByRole('list', { name: 'Largest up estimates' })).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Largest down estimates' })).not.toBeInTheDocument();
   });
 
   it('shows the accuracy it has and a dash for the one it lacks', async () => {
-    serve({ model: { ...base.model, baseline_direction_accuracy_pct: null } });
+    serve({ model: { ...base.model!, baseline_direction_accuracy_pct: null } });
     await renderApp(<ModelPanel />);
     const line = screen.getByText(/right vs/);
     expect(line).toHaveTextContent('49.7% right vs');
@@ -525,10 +525,66 @@ describe('ModelPanel when some beat but there is nothing to list', () => {
   });
 
   it('shows one dash when neither accuracy is there', async () => {
-    serve({ model: { ...base.model, test_direction_accuracy_pct: null, baseline_direction_accuracy_pct: null } });
+    serve({ model: { ...base.model!, test_direction_accuracy_pct: null, baseline_direction_accuracy_pct: null } });
     await renderApp(<ModelPanel />);
     expect(screen.queryByText(/right vs/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Direction accuracy' }).closest('p')).toHaveTextContent(DASH);
+  });
+});
+
+describe('Markets page viewer and permission states', () => {
+  it('omits ModelPanel and stretches SentimentPanel across the full row for a viewer', async () => {
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    serve({ model: null });
+    await renderApp(<Markets />);
+    const names = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(names).toEqual([
+      'Nifty 50',
+      'Breadth',
+      'Movers',
+      'Nifty 50 map · size = market cap · colour = 1-day change',
+      'News sentiment · last session',
+    ]);
+    const sentimentWrap = screen.getByRole('region', { name: /News sentiment/ }).parentElement as HTMLElement;
+    expect(sentimentWrap).toHaveClass(marketStyles.wide);
+    expect(sentimentWrap).not.toHaveClass(marketStyles.sentiment);
+  });
+
+  it('omits ModelPanel for a viewer even if overview.model is non-null', async () => {
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    await renderApp(<Markets />);
+    expect(screen.queryByRole('heading', { level: 2, name: 'Model · next session' })).not.toBeInTheDocument();
+  });
+
+  it('shows ModelPanel when the server grants predictions to a viewer', async () => {
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: true });
+    await renderApp(<Markets />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Model · next session' })).toBeInTheDocument();
+    const sentimentWrap = screen.getByRole('region', { name: /News sentiment/ }).parentElement as HTMLElement;
+    expect(sentimentWrap).toHaveClass(marketStyles.sentiment);
+  });
+
+  it('still renders ModelPanel with its empty state for a reader when overview.model is null', async () => {
+    source.me.mockResolvedValue({ username: 'sam', role: 'reader', predictions: true });
+    serve({ model: null });
+    await renderApp(<Markets />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Model · next session' })).toBeInTheDocument();
+    expect(screen.getByText('No model estimates yet')).toBeInTheDocument();
+  });
+
+  it('does not flash ModelPanel while /api/me is loading or has failed', async () => {
+    source.me.mockReturnValue(new Promise(() => undefined));
+    const pending = await renderApp(<Markets />);
+    expect(screen.queryByRole('heading', { level: 2, name: 'Model · next session' })).not.toBeInTheDocument();
+    const pendingWrap = screen.getByRole('region', { name: /News sentiment/ }).parentElement as HTMLElement;
+    expect(pendingWrap).toHaveClass(marketStyles.wide);
+    pending.unmount();
+
+    source.me.mockRejectedValue(new Error('down'));
+    await renderApp(<Markets />);
+    expect(screen.queryByRole('heading', { level: 2, name: 'Model · next session' })).not.toBeInTheDocument();
+    const failedWrap = screen.getByRole('region', { name: /News sentiment/ }).parentElement as HTMLElement;
+    expect(failedWrap).toHaveClass(marketStyles.wide);
   });
 });
 

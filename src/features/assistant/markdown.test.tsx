@@ -73,6 +73,25 @@ describe('Markdown', () => {
     expect(screen.queryByRole('img')).toBeNull();
   });
 
+  it('renders wiki entry links as plain text when allowWikiLinks is false while keeping HTTP(S) links', () => {
+    render(
+      <Markdown
+        allowWikiLinks={false}
+        text={[
+          '[wiki entry](/wiki?entry=table%3Abronze_prices)',
+          '[secure](https://example.com/a)',
+          '[plain](http://example.org/b)',
+        ].join('\n\n')}
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: 'wiki entry' })).not.toBeInTheDocument();
+    expect(screen.getByText('wiki entry')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'secure' })).toHaveAttribute('href', 'https://example.com/a');
+    expect(screen.getByRole('link', { name: 'plain' })).toHaveAttribute('href', 'http://example.org/b');
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+  });
+
   it('wide tables scroll inside the turn', () => {
     render(<Markdown text={TABLE} />);
 

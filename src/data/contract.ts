@@ -8,7 +8,7 @@ export type Spark = (number | null)[];
 
 export type SentimentLabel = 'bullish' | 'bearish' | 'neutral';
 
-export type Role = 'reader' | 'writer' | 'contributor' | 'admin';
+export type Role = 'viewer' | 'reader' | 'writer' | 'contributor' | 'admin';
 
 /** Present on every top-level response that describes warehouse data. */
 export interface Provenance {
@@ -90,6 +90,7 @@ export interface MostCovered {
 export interface Me {
   username: string;
   role: Role;
+  predictions: boolean;
 }
 
 // GET /api/market/overview
@@ -166,7 +167,8 @@ export interface MarketOverview extends Provenance {
   movers: Movers;
   map: MapTile[];
   sentiment: OverviewSentiment;
-  model: OverviewModel;
+  /** Null when predictions are hidden for the signed-in user. */
+  model: OverviewModel | null;
 }
 
 // GET /api/stocks

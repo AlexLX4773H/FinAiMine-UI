@@ -7,7 +7,8 @@ import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import type { StockRow, StocksResponse } from '../data/contract';
-import { useStocks } from '../data/queries';
+import { useMe, useStocks } from '../data/queries';
+import { canSeePredictions } from '../data/session';
 import { isScreenerColumnId, type ScreenerColumnId } from '../features/screener/columnIds';
 import { buildColumns, phoneColumnIds, visibleColumnIds } from '../features/screener/columns';
 import { DEFAULT_SORT, FILTER_LABELS, matches, type FilterContext, type ScreenerState } from '../features/screener/filters';
@@ -86,6 +87,7 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
 /** The Nifty 50 as a table you can search, filter and sort. What you chose is in the address, so it can be shared. */
 export default function Stocks() {
   const { dataUnavailable } = useServiceStatus();
+  const showModel = canSeePredictions(useMe().data);
   const query = useStocks();
   const { data, isError } = query;
   const watchlist = useWatchlist();
@@ -95,7 +97,7 @@ export default function Stocks() {
   const { state } = screener;
 
   const phone = band === 'mobile';
-  const chosen = useMemo(() => visibleColumnIds(prefs.screenerColumns), [prefs.screenerColumns]);
+  const chosen = useMemo(() => visibleColumnIds(prefs.screenerColumns, showModel), [prefs.screenerColumns, showModel]);
   // What the table shows. The chooser shows what was chosen: on a phone this differs by a few columns.
   const ids = useMemo(() => (phone ? phoneColumnIds(chosen) : chosen), [phone, chosen]);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -109,7 +111,7 @@ export default function Stocks() {
   const rows = useMemo(() => (data ? data.stocks.filter((row) => matches(row, state, ctx)) : []), [data, state, ctx]);
 
   const onSort = ({ id, dir }: SortState) => {
-    if (isScreenerColumnId(id)) screener.setSort({ col: id, dir });
+    if (isScreenerColumnId(id) && (showModel || id !== 'model')) screener.setSort({ col: id, dir });
   };
 
   const results: ReactNode = (
@@ -141,6 +143,7 @@ export default function Stocks() {
         active={state.f}
         chosen={chosen}
         phone={phone}
+        showModel={showModel}
         inputRef={searchRef}
       />
       {isError && !data ? (

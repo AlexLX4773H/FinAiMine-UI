@@ -48,7 +48,7 @@ The dashboard starts and loads by itself. If another service can't be reached, a
 
 You need Git and Docker with Compose v2 (`docker compose version` should print a version). Node.js isn't needed, because the build happens inside Docker.
 
-Accounts come from FinAiMine-Data, so deploy that first. Its admin creates users on the **Users** page, and the same username and password work here. The dashboard and the Data workspace keep separate sessions, so you can use a different account in each.
+Accounts come from FinAiMine-Data, so deploy that first. Its admin creates users on the **Users** page, and the same username and password work here. Viewer accounts see the dashboard without predictions or Data workspace links. The dashboard and the Data workspace keep separate sessions, so you can use a different account in each.
 
 > [!WARNING]
 > The dashboard uses plain HTTP and is meant for a home or office network. Don't forward its port to the internet.

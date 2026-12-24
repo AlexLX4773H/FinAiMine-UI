@@ -4,22 +4,25 @@ import menu from '../../components/menu.module.css';
 import { usePref } from '../../lib/prefs/usePref';
 import type { ScreenerColumnId } from './columnIds';
 import styles from './ColumnChooser.module.css';
-import { CHOOSABLE_IDS, CHOOSABLE_LABELS, PHONE_ALWAYS, PHONE_NEVER, visibleColumnIds } from './columns';
+import { CHOOSABLE_LABELS, PHONE_ALWAYS, PHONE_NEVER, choosableColumnIds, visibleColumnIds } from './columns';
 
 interface ColumnChooserProps {
-  /** The columns the user has chosen, as saved. */
+  /** The columns the user has chosen, as saved (filtered for display permissions). */
   chosen: readonly ScreenerColumnId[];
   /** The phone layout overrides the choice for a few columns, so those cannot be changed here. */
   phone: boolean;
+  /** Whether the model estimate column may be offered. Saved `'model'` is kept intact either way. */
+  showModel: boolean;
 }
 
 const PHONE_NOTE = 'On a phone the name is hidden, and the close and 1D always show.';
 
 /** Which columns the table shows. The choice is saved with the user's other preferences. */
-export function ColumnChooser({ chosen, phone }: ColumnChooserProps) {
+export function ColumnChooser({ chosen, phone, showModel }: ColumnChooserProps) {
   const [, updatePrefs] = usePref('prefs');
 
   // A function of the saved list, not of the copy on screen, so two quick changes both land.
+  // Reads all valid ids so toggling another column keeps a saved `'model'` preference intact when hidden.
   const set = (id: ScreenerColumnId, on: boolean) =>
     updatePrefs((prev) => {
       const next = new Set(visibleColumnIds(prev.screenerColumns));
@@ -37,7 +40,7 @@ export function ColumnChooser({ chosen, phone }: ColumnChooserProps) {
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={`${menu.menu} ${styles.menu}`} align="end" sideOffset={4} collisionPadding={8}>
           {phone && <DropdownMenu.Label className={`${menu.label} ${styles.note}`}>{PHONE_NOTE}</DropdownMenu.Label>}
-          {CHOOSABLE_IDS.map((id) => {
+          {choosableColumnIds(showModel).map((id) => {
             // What the table shows on this screen: the phone layout wins over the saved choice for these.
             const fixed = phone && (PHONE_ALWAYS.includes(id) || PHONE_NEVER.includes(id));
             const on = phone && PHONE_ALWAYS.includes(id) ? true : chosen.includes(id);

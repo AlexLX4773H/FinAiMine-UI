@@ -122,11 +122,11 @@ export function ModelPanel() {
       name="Model"
       title="Model · next session"
       select={selectModel}
-      isEmpty={(m) => m.rows_total === 0}
+      isEmpty={(m) => m === null || m.rows_total === 0}
       empty={<EmptyState title="No model estimates yet">Estimates appear after the daily model run has finished.</EmptyState>}
       skeleton={<ModelSkeleton />}
     >
-      {(model) => <ModelBody model={model} />}
+      {(model) => (model ? <ModelBody model={model} /> : null)}
     </OverviewPanel>
   );
 }

@@ -1,6 +1,7 @@
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
-import { useOverview } from '../data/queries';
+import { useMe, useOverview } from '../data/queries';
+import { canSeePredictions } from '../data/session';
 import { Breadth } from '../features/markets/Breadth';
 import { ModelPanel } from '../features/markets/ModelPanel';
 import { Movers } from '../features/markets/Movers';
@@ -11,7 +12,7 @@ import { SentimentPanel } from '../features/markets/SentimentPanel';
 import { sessionDate } from '../lib/format';
 import styles from './Markets.module.css';
 
-function Panels() {
+function Panels({ showModel }: { showModel: boolean }) {
   return (
     <div className={styles.grid}>
       <div className={styles.nifty}>
@@ -26,12 +27,14 @@ function Panels() {
       <div className={styles.wide}>
         <NiftyMap />
       </div>
-      <div className={styles.sentiment}>
+      <div className={showModel ? styles.sentiment : styles.wide}>
         <SentimentPanel />
       </div>
-      <div className={styles.model}>
-        <ModelPanel />
-      </div>
+      {showModel && (
+        <div className={styles.model}>
+          <ModelPanel />
+        </div>
+      )}
     </div>
   );
 }
@@ -43,6 +46,7 @@ function Panels() {
  * cannot draw its own slice still fails on its own, without taking the others down.
  */
 export default function Markets() {
+  const showModel = canSeePredictions(useMe().data);
   const overview = useOverview();
   const { data, isError } = overview;
   const asOf = data?.as_of ?? null;
@@ -69,11 +73,11 @@ export default function Markets() {
       {isError ? (
         <PageShowsReadErrors.Provider value>
           <PanelError error={overview.error} onRetry={() => void overview.refetch()} dataUpdatedAt={overview.dataUpdatedAt}>
-            <Panels />
+            <Panels showModel={showModel} />
           </PanelError>
         </PageShowsReadErrors.Provider>
       ) : (
-        <Panels />
+        <Panels showModel={showModel} />
       )}
     </div>
   );

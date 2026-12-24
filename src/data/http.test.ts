@@ -74,10 +74,51 @@ describe('createHttpSource', () => {
   });
 
   it('sends credentials include', async () => {
-    const fetchFn = stub(json({ username: 'a', role: 'reader' }));
-    await createHttpSource(BASE, fetchFn).me();
+    const fetchFn = stub(json({ username: 'a', role: 'reader', predictions: true }));
+    await expect(createHttpSource(BASE, fetchFn).me()).resolves.toEqual({ username: 'a', role: 'reader', predictions: true });
     expect(calledUrl(fetchFn)).toBe(`${BASE}/api/me`);
     expect(fetchFn.mock.calls[0][1]?.credentials).toBe('include');
+  });
+
+  it('normalises Me.predictions from older Data bodies or non-bool values using role !== viewer', async () => {
+    await expect(createHttpSource(BASE, stub(json({ username: 'r', role: 'reader' }))).me()).resolves.toEqual({
+      username: 'r',
+      role: 'reader',
+      predictions: true,
+    });
+    await expect(createHttpSource(BASE, stub(json({ username: 'v', role: 'viewer' }))).me()).resolves.toEqual({
+      username: 'v',
+      role: 'viewer',
+      predictions: false,
+    });
+    await expect(
+      createHttpSource(BASE, stub(json({ username: 'v', role: 'viewer', predictions: 'yes' }))).me(),
+    ).resolves.toEqual({
+      username: 'v',
+      role: 'viewer',
+      predictions: false,
+    });
+    await expect(
+      createHttpSource(BASE, stub(json({ username: 'r', role: 'reader', predictions: null }))).me(),
+    ).resolves.toEqual({
+      username: 'r',
+      role: 'reader',
+      predictions: true,
+    });
+    await expect(
+      createHttpSource(BASE, stub(json({ username: 'r', role: 'reader', predictions: false }))).me(),
+    ).resolves.toEqual({
+      username: 'r',
+      role: 'reader',
+      predictions: false,
+    });
+    await expect(
+      createHttpSource(BASE, stub(json({ username: 'v', role: 'viewer', predictions: true }))).me(),
+    ).resolves.toEqual({
+      username: 'v',
+      role: 'viewer',
+      predictions: true,
+    });
   });
 
   it('encodes news query params', async () => {

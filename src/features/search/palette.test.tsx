@@ -108,7 +108,7 @@ const noPalette = () => expect(screen.queryByRole('dialog')).not.toBeInTheDocume
 
 beforeEach(() => {
   env.dataMode = 'api';
-  source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'admin' });
+  source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'admin', predictions: true });
   source.overview.mockReset().mockResolvedValue({ as_of: '2026-12-09' });
   source.stocks.mockReset().mockImplementation(async () => stocksData);
   source.funds.mockReset().mockImplementation(async () => fundsData);

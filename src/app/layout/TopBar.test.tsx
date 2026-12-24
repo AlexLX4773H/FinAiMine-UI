@@ -27,7 +27,7 @@ const emptyStore: PrefsStore = {
   put: async (_key, _value, version) => version + 1,
 };
 
-const ME = { username: 'alex', role: 'admin' };
+const ME = { username: 'alex', role: 'admin', predictions: true };
 const prefs = (c: PrefsController) => c.snapshot('prefs').value;
 
 let controller: PrefsController | null = null;
@@ -204,6 +204,52 @@ describe('TopBar user menu', () => {
       expect(within(menu).getByRole('menuitem', { name })).toBeInTheDocument();
     }
     expect(within(menu).getByRole('menuitemcheckbox', { name: 'Show explanations' })).toBeInTheDocument();
+  });
+
+  it('hides Open Data workspace and Account for a viewer without leaving empty or doubled separators', async () => {
+    const user = userEvent.setup();
+    source.me.mockReset().mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    await mount();
+    await user.click(screen.getByRole('button', { name: /guest/ }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByText('guest \u00b7 viewer')).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'Open Data workspace' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'Account' })).not.toBeInTheDocument();
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Show explanations' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Reset layout' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Switch account' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
+
+    const kinds = Array.from(menu.children).map((el) => el.getAttribute('role') ?? 'label');
+    expect(kinds).toEqual(['label', 'separator', 'menuitemcheckbox', 'menuitem', 'separator', 'menuitem', 'menuitem']);
+  });
+
+  it('keeps Open Data workspace and Account for a reader', async () => {
+    const user = userEvent.setup();
+    source.me.mockReset().mockResolvedValue({ username: 'sam', role: 'reader', predictions: true });
+    await mount();
+    await user.click(screen.getByRole('button', { name: /sam/ }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByText('sam \u00b7 reader')).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Open Data workspace' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Account' })).toBeInTheDocument();
+  });
+
+  it('hides UserMenu while /api/me is loading and keeps the workspace links if a later refetch fails', async () => {
+    const user = userEvent.setup();
+    source.me.mockReset().mockReturnValue(new Promise(() => undefined));
+    const pending = await mount();
+    expect(screen.queryByRole('button', { name: /^User menu,/ })).not.toBeInTheDocument();
+    pending.unmount();
+
+    source.me.mockReset().mockResolvedValueOnce(ME).mockRejectedValueOnce(new UnavailableError());
+    const { client } = await mount();
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['me'] });
+    });
+    const menu = await open(user);
+    expect(within(menu).getByRole('menuitem', { name: 'Open Data workspace' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Account' })).toBeInTheDocument();
   });
 
   it('opens from the keyboard, and Esc closes it with focus back on the trigger', async () => {

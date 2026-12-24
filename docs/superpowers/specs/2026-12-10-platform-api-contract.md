@@ -74,7 +74,10 @@ type DayCounts = { date: string; bullish: number; bearish: number; neutral: numb
 
 ### `GET /api/me`
 
-`{ username: string, role: "reader" | "writer" | "contributor" | "admin" }`
+`{ username: string, role: "viewer" | "reader" | "writer" | "contributor" | "admin", predictions: boolean }`
+
+- `viewer` sits below `reader`: it can use the dashboard, saved state, search, tracking requests and the dashboard assistant, but not Data workspace pages/APIs or wiki links.
+- `predictions` is decided by the server (`role !== "viewer"` unless the server enables predictions for viewers). Clients reading a response from an older Data version where `predictions` is missing or not a boolean treat it as `role !== "viewer"`.
 
 ### `GET /api/market/overview`
 
@@ -90,10 +93,12 @@ type DayCounts = { date: string; bullish: number; bearish: number; neutral: numb
                daily_14: DayCounts[]; most_covered: { symbol: string; count: number }[] };  // top 5, last session
   model: { as_of_date: string | null; rows_total: number; rows_beating: number;
            test_direction_accuracy_pct: number | null; baseline_direction_accuracy_pct: number | null;  // median over latest rows
-           top_up: TopEstimate[]; top_down: TopEstimate[] };   // ≤ 5 each, only from rows with beats_baseline = true
+           top_up: TopEstimate[]; top_down: TopEstimate[] } | null;   // ≤ 5 each, only from rows with beats_baseline = true; null when predictions are hidden
 }
 type TopEstimate = { symbol: string; name: string; predicted_return_pct: number; implied_close: number };
 ```
+
+- When predictions are hidden for the signed-in user, `GET /api/market/overview` returns `model: null`, `StockRow.model` and `StockDetail.model` are `null`, and `source` strings omit `gold_predictions`.
 
 - "Unchanged" means `ret_1d_pct === 0` exactly. Count `null` returns in `missing` and exclude them from the chart denominator.
 - `gainers` are sorted by `ret_1d_pct` descending, and `losers` ascending.

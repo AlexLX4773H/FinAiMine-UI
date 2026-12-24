@@ -34,7 +34,7 @@ const source = vi.hoisted(() => ({
 }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
-const ME = { username: 'alex', role: 'admin' };
+const ME = { username: 'alex', role: 'admin', predictions: true };
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

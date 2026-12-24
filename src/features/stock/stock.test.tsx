@@ -14,8 +14,12 @@ import { StockHeader } from './StockHeader';
 import { StockNewsTab } from './StockNewsTab';
 import { VsNiftyCard, type NiftyHistory } from './VsNiftyCard';
 
-const source = vi.hoisted(() => ({ news: vi.fn() }));
+const source = vi.hoisted(() => ({ me: vi.fn(), news: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
+
+beforeEach(() => {
+  source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'reader', predictions: true });
+});
 
 const MINUS = '\u2212';
 const ready = (bars: IndexBar[]): NiftyHistory => ({ status: 'success', bars });
@@ -186,6 +190,68 @@ describe('the Details dock', () => {
     await renderDetails(detail());
     const link = within(section(/sentiment/i)).getByRole('link', { name: /RELIANCE/ });
     expect(link).toHaveAttribute('href', '/news?symbols=RELIANCE');
+  });
+
+  it('still shows "No estimate for this stock yet." for a reader when detail.model is null', async () => {
+    await renderDetails(detail({ model: null }));
+    const model = within(section(/model/i));
+    expect(model.getByText(/No estimate for this stock yet\./)).toBeInTheDocument();
+    expect(model.getByText(NOT_ADVICE)).toBeInTheDocument();
+  });
+
+  it('omits the Model section completely for a viewer whether detail.model is null or present', async () => {
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    const first = await renderDetails(detail({ model: null }));
+    const names = screen
+      .getAllByRole('region')
+      .map((r) => r.getAttribute('aria-labelledby') && document.getElementById(r.getAttribute('aria-labelledby') ?? '')?.textContent);
+    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Fundamentals', 'Sentiment · 7 days']);
+    expect(screen.queryByText(/No estimate for this stock yet\./)).toBeNull();
+    first.unmount();
+
+    await renderDetails(detail({ model: MODEL }));
+    expect(screen.queryByRole('region', { name: /model/i })).toBeNull();
+    expect(screen.queryByText('+0.64%')).toBeNull();
+  });
+
+  it('shows the Model section for a viewer when the server grants predictions', async () => {
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: true });
+    await renderDetails(detail({ model: MODEL }));
+    expect(section(/model/i)).toBeInTheDocument();
+  });
+
+  it('preserves a saved sectionsClosed entry for model without rendering it for a viewer', async () => {
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    const store = createMemoryStore();
+    store.seed('prefs', {
+      sidebar: {},
+      dock: {},
+      explanations: true,
+      screenerColumns: [],
+      recent: [],
+      sectionsClosed: ['model'],
+    });
+    await renderDetails(detail(), store);
+    expect(screen.queryByRole('region', { name: /model/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /model/i })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: /fundamentals/i }));
+    await act(async () => {
+      await store.controller.flushAll();
+    });
+    const saved = store.puts.filter((p) => p.key === 'prefs').pop()?.value as { sectionsClosed?: string[] } | undefined;
+    expect(saved?.sectionsClosed).toEqual(['model', 'fundamentals']);
+  });
+
+  it('does not flash the Model section while /api/me is loading or has failed', async () => {
+    source.me.mockReturnValue(new Promise(() => undefined));
+    const pending = await renderDetails(detail());
+    expect(screen.queryByRole('region', { name: /model/i })).toBeNull();
+    pending.unmount();
+
+    source.me.mockRejectedValue(new Error('down'));
+    await renderDetails(detail());
+    expect(screen.queryByRole('region', { name: /model/i })).toBeNull();
   });
 });
 

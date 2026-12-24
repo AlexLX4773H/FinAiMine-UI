@@ -24,7 +24,7 @@ import { AuthGate } from './AuthGate';
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
-const ME = { username: 'alex', role: 'admin' };
+const ME = { username: 'alex', role: 'admin', predictions: true };
 
 function Page() {
   const overview = useOverview();

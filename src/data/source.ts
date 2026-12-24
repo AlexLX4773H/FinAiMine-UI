@@ -6,7 +6,7 @@ import type { DataSource } from './types';
 
 export type { DataSource } from './types';
 
-export const DEV_USER: Me = { username: 'dev', role: 'admin' };
+export const DEV_USER: Me = { username: 'dev', role: 'admin', predictions: true };
 
 /** In dev auth mode there is no sign-in, whichever source serves the data. */
 export function withDevAuth(source: DataSource): DataSource {

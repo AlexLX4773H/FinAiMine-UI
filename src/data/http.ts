@@ -1,6 +1,6 @@
 import type { DateRange, NewsQuery, TrackingCandidate, TrackingRequest } from './contract';
 import { AccountChangedError, ActionError, AuthError, BusyError, NotFoundError, UnavailableError } from './errors';
-import { getActiveUiUser } from './session';
+import { getActiveUiUser, normaliseMe, type RawMe } from './session';
 import type { DataSource } from './types';
 
 /** How the API's own 404 for an unknown symbol or code begins (contract, "404s"). */
@@ -109,7 +109,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
   const id = encodeURIComponent;
 
   return {
-    me: () => get('/api/me'),
+    me: async () => normaliseMe(await get<RawMe>('/api/me')),
     overview: () => get('/api/market/overview'),
     stocks: () => get('/api/stocks'),
     stock: (symbol) => get(`/api/stocks/${id(symbol)}`),

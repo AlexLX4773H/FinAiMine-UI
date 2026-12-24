@@ -43,10 +43,15 @@ export const CHOOSABLE_LABELS: Partial<Record<ScreenerColumnId, string>> = {
 
 export const CHOOSABLE_IDS: readonly ScreenerColumnId[] = SCREENER_COLUMN_IDS.filter((id) => id in CHOOSABLE_LABELS);
 
+/** Choosable column ids filtered for the signed-in user's prediction visibility. */
+export function choosableColumnIds(showModel: boolean): readonly ScreenerColumnId[] {
+  return showModel ? CHOOSABLE_IDS : CHOOSABLE_IDS.filter((id) => id !== 'model');
+}
+
 /** The saved choice, cleaned: real columns only, in the table's order, and the symbol always (it is what a row is). */
-export function visibleColumnIds(saved: readonly string[]): ScreenerColumnId[] {
+export function visibleColumnIds(saved: readonly string[], showModel = true): ScreenerColumnId[] {
   const chosen = new Set(saved.filter(isScreenerColumnId));
-  return SCREENER_COLUMN_IDS.filter((id) => id === 'symbol' || chosen.has(id));
+  return SCREENER_COLUMN_IDS.filter((id) => (id === 'symbol' || chosen.has(id)) && (showModel || id !== 'model'));
 }
 
 /** On a phone these are always shown, whatever was chosen... */

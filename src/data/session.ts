@@ -1,6 +1,33 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import type { Me, Role } from './contract';
 import { AuthError } from './errors';
+
+/** Raw `GET /api/me` body from older Data versions where `predictions` may be absent or non-bool. */
+export type RawMe = Omit<Me, 'predictions'> & { predictions?: unknown };
+
+/** Single source of truth for missing or non-bool `predictions`: falls back to `role !== 'viewer'`. */
+export function resolvePredictions(me: { role: Role; predictions?: unknown }): boolean {
+  return typeof me.predictions === 'boolean' ? me.predictions : me.role !== 'viewer';
+}
+
+export function normaliseMe(raw: RawMe): Me {
+  return {
+    username: raw.username,
+    role: raw.role,
+    predictions: resolvePredictions(raw),
+  };
+}
+
+/** False while `/api/me` is loading or absent, so prediction UI never flashes before permissions are known. */
+export function canSeePredictions(me: Me | undefined | null): boolean {
+  return me ? resolvePredictions(me) : false;
+}
+
+/** False while `/api/me` is loading or absent, or when the account role is `'viewer'`. */
+export function canOpenWorkspace(me: Me | undefined | null): boolean {
+  return me ? me.role !== 'viewer' : false;
+}
 
 export const UI_AUTH_CHANNEL = 'finaimine:ui-auth';
 export const UI_AUTH_EVENT_KEY = 'finaimine:ui-auth-event';
@@ -47,6 +74,22 @@ export function reportAccountChanged(client: QueryClient): void {
 export function clearUiSessionCaches(client: QueryClient): void {
   void client.cancelQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
+}
+
+/**
+ * Drop inactive affected queries and reset + refetch active ones when the same user's permissions change.
+ * `includeAll` clears every non-`['me']` query (role change); otherwise only queries carrying predictions or chat.
+ */
+export function refreshUiPermissionCaches(client: QueryClient, includeAll: boolean): void {
+  const predicate = includeAll
+    ? (query: { queryKey: readonly unknown[] }) => query.queryKey[0] !== 'me'
+    : (query: { queryKey: readonly unknown[] }) => {
+        const root = query.queryKey[0];
+        return root === 'overview' || root === 'stocks' || (root === 'stock' && query.queryKey.length === 2) || root === 'chat';
+      };
+  void client.cancelQueries({ predicate });
+  client.removeQueries({ predicate, type: 'inactive' });
+  void client.resetQueries({ predicate, type: 'active' });
 }
 
 /** Broadcast an auth transition to sibling dashboard tabs (timestamp only, never cookies or usernames). */

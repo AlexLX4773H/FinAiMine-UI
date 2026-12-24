@@ -13,12 +13,14 @@ interface ScreenerToolbarProps extends Pick<ScreenerControls, 'draft' | 'setDraf
   /** The columns the user has chosen, as saved. */
   chosen: readonly ScreenerColumnId[];
   phone: boolean;
+  /** Whether the model estimate column may be offered. */
+  showModel: boolean;
   /** The search box, so the page can put focus back in it. */
   inputRef: RefObject<HTMLInputElement>;
 }
 
 /** The search box, the filter chips and the column chooser, in the order of the design's sketch. */
-export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, chosen, phone, inputRef }: ScreenerToolbarProps) {
+export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, chosen, phone, showModel, inputRef }: ScreenerToolbarProps) {
   return (
     <div className={styles.toolbar}>
       <div className={styles.search}>
@@ -57,7 +59,7 @@ export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, chosen,
         ))}
       </div>
       <div className={styles.columns}>
-        <ColumnChooser chosen={chosen} phone={phone} />
+        <ColumnChooser chosen={chosen} phone={phone} showModel={showModel} />
       </div>
     </div>
   );

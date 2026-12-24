@@ -8,11 +8,11 @@ import type { StockRow, StocksResponse } from '../../data/contract';
 import { createSampleSource } from '../../data/sample/generate';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import { sessionDate } from '../../lib/format';
-import { DEFAULTS } from '../../lib/prefs/schema';
+import { DEFAULTS, type StateValue } from '../../lib/prefs/schema';
 import Stocks from '../../pages/Stocks';
 import { renderApp, setWidth } from '../../test/harness';
 
-const source = vi.hoisted(() => ({ stocks: vi.fn() }));
+const source = vi.hoisted(() => ({ me: vi.fn(), stocks: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
 const watched = vi.hoisted(() => ({ held: new Set<string>(), add: vi.fn(), remove: vi.fn() }));
@@ -109,9 +109,18 @@ function Where() {
 
 let controller: PrefsController | null = null;
 
-async function mount(path = '/stocks') {
+async function mount(path = '/stocks', savedColumns?: string[]) {
   controller = createPrefsController({
-    get: async () => ({ value: null, version: 0 }),
+    get: async <K extends keyof typeof DEFAULTS | `drawings:${string}`>(key: K) =>
+      key === 'prefs' && savedColumns
+        ? {
+            value: {
+              ...DEFAULTS.prefs,
+              screenerColumns: savedColumns,
+            } as StateValue<K>,
+            version: 1,
+          }
+        : { value: null, version: 0 },
     put: async (_key, _value, version) => version + 1,
   });
   const view = await renderApp(
@@ -150,6 +159,7 @@ const chip = (name: string) => screen.getByRole('button', { name });
 
 beforeEach(() => {
   setWidth(1500);
+  source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'reader', predictions: true });
   serve();
   watched.held = new Set();
   watched.add.mockReset();
@@ -660,5 +670,61 @@ describe('Stocks page: states', () => {
     expect(names.slice(0, 4)).toEqual(['Watchlist', 'Symbol', 'Close', '1D']);
     expect(names).not.toContain('Name');
     expect(names).toHaveLength(10);
+  });
+});
+
+describe('Stocks page: viewer and permission states', () => {
+  const WITH_MODEL = [...DEFAULTS.prefs.screenerColumns, 'model'];
+
+  it('hides model from the picker, ignores saved model column without deleting it, and falls back from model sort', async () => {
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    const { user } = await mount('/stocks?s=model:desc', WITH_MODEL);
+    expect(within(table()).queryByRole('columnheader', { name: /Model/i })).not.toBeInTheDocument();
+    expect(header('Symbol')).toHaveAttribute('aria-sort', 'ascending');
+    expect(symbols()).toEqual(['ADANIENT', 'INFY', 'RELIANCE', 'TCS']);
+
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).queryByRole('menuitemcheckbox', { name: 'Model estimate' })).not.toBeInTheDocument();
+    // Changing another column must preserve 'model' inside the saved preference.
+    await user.click(within(menu).getByRole('menuitemcheckbox', { name: 'P/E' }));
+    await closeMenu(user);
+    expect(header('P/E')).toBeInTheDocument();
+    expect(within(table()).queryByRole('columnheader', { name: /Model/i })).not.toBeInTheDocument();
+    expect(controller!.snapshot('prefs').value.screenerColumns).toContain('model');
+    expect(controller!.snapshot('prefs').value.screenerColumns).toContain('pe');
+  });
+
+  it('hides model from the picker and table on a phone for a viewer', async () => {
+    setWidth(500);
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    const { user } = await mount('/stocks?s=model:asc', WITH_MODEL);
+    expect(within(table()).queryByRole('columnheader', { name: /Model/i })).not.toBeInTheDocument();
+    expect(header('Symbol')).toHaveAttribute('aria-sort', 'ascending');
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    expect(within(screen.getByRole('menu')).queryByRole('menuitemcheckbox', { name: 'Model estimate' })).not.toBeInTheDocument();
+  });
+
+  it('restores saved model column and sort when the server grants predictions to a viewer', async () => {
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: true });
+    await mount('/stocks?s=model:desc', WITH_MODEL);
+    expect(header('Model')).toHaveAttribute('aria-sort', 'descending');
+    expect(symbols()).toEqual(['TCS', 'ADANIENT', 'RELIANCE', 'INFY']);
+  });
+
+  it('does not draw or offer the model column while /api/me is loading or has failed', async () => {
+    source.me.mockReturnValue(new Promise(() => undefined));
+    const pending = await mount('/stocks?s=model:desc', WITH_MODEL);
+    expect(within(table()).queryByRole('columnheader', { name: /Model/i })).not.toBeInTheDocument();
+    await pending.user.click(screen.getByRole('button', { name: 'Columns' }));
+    expect(within(screen.getByRole('menu')).queryByRole('menuitemcheckbox', { name: 'Model estimate' })).not.toBeInTheDocument();
+    await closeMenu(pending.user);
+    pending.unmount();
+
+    source.me.mockRejectedValue(new Error('down'));
+    const failed = await mount('/stocks?s=model:desc', WITH_MODEL);
+    expect(within(table()).queryByRole('columnheader', { name: /Model/i })).not.toBeInTheDocument();
+    await failed.user.click(screen.getByRole('button', { name: 'Columns' }));
+    expect(within(screen.getByRole('menu')).queryByRole('menuitemcheckbox', { name: 'Model estimate' })).not.toBeInTheDocument();
   });
 });

@@ -7,10 +7,17 @@ const REMARK_PLUGINS = [remarkGfm];
 const SAFE_URL = /^https?:\/\//i;
 const WIKI_ENTRY_URL = /^\/wiki\?entry=[\w.%~+:-]+$/;
 
-/** Allow absolute HTTP(S) addresses and the same-origin wiki's entry links. */
-function urlTransform(url: string): string {
-  return SAFE_URL.test(url) || WIKI_ENTRY_URL.test(url) ? url : '';
+/** Allow absolute HTTP(S) addresses, and same-origin wiki entry links when allowed for the signed-in role. */
+function makeUrlTransform(allowWikiLinks: boolean): (url: string) => string {
+  return (url: string) => {
+    if (SAFE_URL.test(url)) return url;
+    if (allowWikiLinks && WIKI_ENTRY_URL.test(url)) return url;
+    return '';
+  };
 }
+
+const urlTransformWithWiki = makeUrlTransform(true);
+const urlTransformWithoutWiki = makeUrlTransform(false);
 
 const components: Components = {
   a({ href, children }) {
@@ -42,11 +49,22 @@ const components: Components = {
   h6: ({ children }) => <h3>{children}</h3>,
 };
 
-/** Render GFM with safe links that open in a new tab. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+/** Render GFM with safe links that open in a new tab. Wiki links render as plain text when `allowWikiLinks` is false. */
+export const Markdown = memo(function Markdown({
+  text,
+  allowWikiLinks = true,
+}: {
+  text: string;
+  allowWikiLinks?: boolean;
+}) {
   return (
     <div className={styles.root}>
-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} skipHtml urlTransform={urlTransform} components={components}>
+      <ReactMarkdown
+        remarkPlugins={REMARK_PLUGINS}
+        skipHtml
+        urlTransform={allowWikiLinks ? urlTransformWithWiki : urlTransformWithoutWiki}
+        components={components}
+      >
         {text}
       </ReactMarkdown>
     </div>

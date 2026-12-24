@@ -5,6 +5,8 @@ import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
 import { SpikeMark } from '../../components/SpikeMark';
 import type { SentimentDay, StockBar, StockDetail, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
+import { useMe } from '../../data/queries';
+import { canSeePredictions } from '../../data/session';
 import { fullDate, inr, inrBig, num, shares, signed } from '../../lib/format';
 import type { VisibleRange } from '../chart/engine';
 import { Explain } from '../glossary/Explain';
@@ -278,8 +280,9 @@ interface DetailsTabProps {
   range: VisibleRange | null;
 }
 
-/** The dock's Details: six sections, each folds away, and which are folded is saved. */
+/** The dock's Details: up to six sections, each folds away, and which are folded is saved. */
 export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
+  const showModel = canSeePredictions(useMe().data);
   const { isOpen, toggle } = useSections<SectionId>();
   const { aiUnavailable, dataUnavailable } = useServiceStatus();
   const askDisabled = aiUnavailable || dataUnavailable;
@@ -310,7 +313,7 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
       {section('vs_nifty', 'VS NIFTY 50', <VsNiftyCard symbol={detail.symbol} bars={bars} nifty={nifty} range={range} />)}
       {section('session', 'Session', <SessionRows q={detail.quote} />)}
       {section('technicals', 'Technicals', <TechnicalRows t={detail.technicals} q={detail.quote} />)}
-      {section('model', 'Model · next session', <ModelBody model={detail.model} />)}
+      {showModel && section('model', 'Model · next session', <ModelBody model={detail.model} />)}
       {section('fundamentals', 'Fundamentals', <FundamentalsBody f={detail.fundamentals} />)}
       {section('sentiment', 'Sentiment · 7 days', <SentimentBody symbol={detail.symbol} days={detail.sentiment_daily} />)}
     </div>

@@ -54,7 +54,7 @@ export function createSampleSource(seed = 20261209): DataSource {
   };
 
   return {
-    me: async () => ({ username: 'sample', role: 'admin' }),
+    me: async () => ({ username: 'sample', role: 'admin', predictions: true }),
     overview: async () => overview(get()),
     stocks: async (): Promise<StocksResponse> => ({
       as_of: SAMPLE_AS_OF,

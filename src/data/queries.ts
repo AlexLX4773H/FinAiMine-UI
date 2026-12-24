@@ -1,7 +1,7 @@
 import { MutationCache, QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NewsQuery, TrackingRequest } from './contract';
 import { AccountChangedError, ActionError, AuthError, NotFoundError } from './errors';
-import { reportAccountChanged, reportSessionExpired } from './session';
+import { normaliseMe, reportAccountChanged, reportSessionExpired } from './session';
 import { dataSource } from './source';
 
 const STALE_TIME_MS = 5 * 60 * 1000;
@@ -47,7 +47,8 @@ export function createQueryClient(): QueryClient {
   return client;
 }
 
-export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => dataSource.me() });
+export const useMe = () =>
+  useQuery({ queryKey: ['me'], queryFn: async () => normaliseMe(await dataSource.me()) });
 
 // Only the top bar polls. Panels share its cache and hidden tabs pause automatically.
 export const useOverview = (refresh = false, enabled = true) =>

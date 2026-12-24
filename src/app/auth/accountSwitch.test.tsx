@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHttpChatSource } from '../../data/chat/http';
 import { AccountChangedError } from '../../data/errors';
 import { createHttpSource, EXPECTED_USER_HEADER, UI_SESSION_SCOPE_HEADER } from '../../data/http';
+import { useOverview } from '../../data/queries';
 import { getActiveUiUser, setActiveUiUser, UI_AUTH_EVENT_KEY } from '../../data/session';
 import { env } from '../../env';
 import { savePendingDraft, takePendingDraft, PENDING_DRAFT_KEY, PENDING_DRAFT_OWNER_KEY } from '../../features/assistant/pendingDraft';
@@ -99,7 +100,7 @@ describe('scoped UI auth and multi-tab switching', () => {
   });
 
   it('re-checks /api/me on cross-tab storage event, clears stale caches, and remounts shell for new user', async () => {
-    source.me.mockResolvedValue({ username: 'alice', role: 'reader' });
+    source.me.mockResolvedValue({ username: 'alice', role: 'reader', predictions: true });
     const client = createTestClient();
     client.setQueryData(['tracking', 'requests'], [{ symbol: 'ALICE.NS' }]);
     client.setQueryData(['chat', 'sessions'], { pages: [{ sessions: [{ id: 'a1' }], next_cursor: null }], pageParams: [undefined] });
@@ -120,7 +121,7 @@ describe('scoped UI auth and multi-tab switching', () => {
     await vi.waitFor(() => expect(getActiveUiUser()).toBe('alice'));
     const initialMounts = mountCount;
 
-    source.me.mockResolvedValue({ username: 'bob', role: 'writer' });
+    source.me.mockResolvedValue({ username: 'bob', role: 'writer', predictions: true });
     await act(async () => {
       window.dispatchEvent(new StorageEvent('storage', { key: UI_AUTH_EVENT_KEY, newValue: String(Date.now()) }));
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -133,9 +134,97 @@ describe('scoped UI auth and multi-tab switching', () => {
     expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
   });
 
+  it('clears inactive prediction caches and refetches active overview when predictions flips for the same user', async () => {
+    source.me.mockResolvedValue({ username: 'alice', role: 'viewer', predictions: true });
+    source.overview.mockResolvedValue({ as_of: '2026-12-09', model: { rows_total: 10 } });
+    const client = createTestClient();
+    client.setQueryData(['stocks'], { as_of: '2026-12-09', stocks: [{ symbol: 'RELIANCE', model: { predicted_return_pct: 1.2 } }] });
+    client.setQueryData(['stock', 'RELIANCE'], { symbol: 'RELIANCE', model: { predicted_return_pct: 1.2 } });
+    client.setQueryData(['stock', 'RELIANCE', 'history'], { symbol: 'RELIANCE', bars: [] });
+    client.setQueryData(['chat', 'sessions'], { pages: [{ sessions: [{ id: 'c1' }], next_cursor: null }], pageParams: [undefined] });
+    client.setQueryData(['funds'], { funds: [{ code: '900101' }] });
+
+    function OverviewReader() {
+      const overview = useOverview();
+      return <div data-testid="has-model">{overview.data?.model ? 'yes' : 'no'}</div>;
+    }
+
+    await renderApp(
+      <AuthGate>
+        <OverviewReader />
+      </AuthGate>,
+      { client },
+    );
+    await vi.waitFor(() => expect(screen.getByTestId('has-model')).toHaveTextContent('yes'));
+    expect(source.overview).toHaveBeenCalledTimes(1);
+
+    source.me.mockResolvedValue({ username: 'alice', role: 'viewer', predictions: false });
+    source.overview.mockResolvedValue({ as_of: '2026-12-09', model: null });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['me'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    await vi.waitFor(() => expect(screen.getByTestId('has-model')).toHaveTextContent('no'));
+    expect(source.overview).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(['stocks'])).toBeUndefined();
+    expect(client.getQueryData(['stock', 'RELIANCE'])).toBeUndefined();
+    expect(client.getQueryData(['chat', 'sessions'])).toBeUndefined();
+    // Unrelated caches stay intact when only predictions flipped.
+    expect(client.getQueryData(['stock', 'RELIANCE', 'history'])).toBeDefined();
+    expect(client.getQueryData(['funds'])).toBeDefined();
+
+    // Flipping false -> true refetches overview so predictions return.
+    source.me.mockResolvedValue({ username: 'alice', role: 'viewer', predictions: true });
+    source.overview.mockResolvedValue({ as_of: '2026-12-09', model: { rows_total: 10 } });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['me'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    await vi.waitFor(() => expect(screen.getByTestId('has-model')).toHaveTextContent('yes'));
+    expect(source.overview).toHaveBeenCalledTimes(3);
+  });
+
+  it('clears all non-me caches and refetches active queries when role changes for the same user', async () => {
+    source.me.mockResolvedValue({ username: 'alice', role: 'reader', predictions: true });
+    source.overview.mockResolvedValue({ as_of: '2026-12-09', model: { rows_total: 10 } });
+    const client = createTestClient();
+    client.setQueryData(['tracking', 'requests'], [{ symbol: 'TCS' }]);
+    client.setQueryData(['funds'], { funds: [{ code: '900101' }] });
+    client.setQueryData(['stock', 'RELIANCE', 'history'], { symbol: 'RELIANCE', bars: [] });
+
+    function OverviewReader() {
+      const overview = useOverview();
+      return <div data-testid="has-model">{overview.data?.model ? 'yes' : 'no'}</div>;
+    }
+
+    await renderApp(
+      <AuthGate>
+        <OverviewReader />
+      </AuthGate>,
+      { client },
+    );
+    await vi.waitFor(() => expect(screen.getByTestId('has-model')).toHaveTextContent('yes'));
+
+    source.me.mockResolvedValue({ username: 'alice', role: 'viewer', predictions: true });
+    source.overview.mockResolvedValue({ as_of: '2026-12-09', model: { rows_total: 5 } });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['me'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    await vi.waitFor(() => expect(source.overview).toHaveBeenCalledTimes(2));
+    expect(client.getQueryData(['tracking', 'requests'])).toBeUndefined();
+    expect(client.getQueryData(['funds'])).toBeUndefined();
+    expect(client.getQueryData(['stock', 'RELIANCE', 'history'])).toBeUndefined();
+  });
+
   it('does not log out the new account when Sign out gets 403/412 from a stale tab', async () => {
     const user = userEvent.setup();
-    source.me.mockResolvedValueOnce({ username: 'alice', role: 'reader' }).mockResolvedValue({ username: 'bob', role: 'writer' });
+    source.me
+      .mockResolvedValueOnce({ username: 'alice', role: 'reader', predictions: true })
+      .mockResolvedValue({ username: 'bob', role: 'writer', predictions: true });
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = urlOf(input);
       if (url === `${env.workspaceUrl}/ui/csrf`) {

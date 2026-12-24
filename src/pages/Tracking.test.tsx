@@ -7,6 +7,7 @@ import { renderApp } from '../test/harness';
 import Tracking from './Tracking';
 
 const source = vi.hoisted(() => ({
+  me: vi.fn(),
   trackingSearch: vi.fn(),
   trackingRequests: vi.fn(),
   requestTracking: vi.fn(),
@@ -29,6 +30,7 @@ const EXISTING: TrackingRequest = {
 };
 
 beforeEach(() => {
+  source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'reader', predictions: true });
   source.trackingSearch.mockReset().mockResolvedValue([]);
   source.trackingRequests.mockReset().mockResolvedValue([EXISTING]);
   source.requestTracking.mockReset();
@@ -181,5 +183,29 @@ describe('Tracking page', () => {
     source.trackingRequests.mockRejectedValue(new UnavailableError());
     await renderApp(<Tracking />, { path: '/tracking' });
     expect(await screen.findByRole('alert')).toHaveTextContent(/Can't reach FinAiMine right now/);
+  });
+
+  it('works for a viewer and has no links into the Data workspace', async () => {
+    const user = userEvent.setup();
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    const created: TrackingRequest = {
+      symbol: 'TATAPOWER',
+      name: 'Tata Power Company Limited',
+      exchange: 'NSE',
+      type: 'EQUITY',
+      requested_at: '2026-12-23T12:00:00+05:30',
+      configured: false,
+      configured_at: null,
+    };
+    source.trackingSearch.mockResolvedValue([CANDIDATES[0]]);
+    source.requestTracking.mockResolvedValue(created);
+
+    await renderApp(<Tracking />, { path: '/tracking' });
+    await screen.findByRole('table');
+    await user.type(screen.getByLabelText('Search by symbol or company name'), 'tata');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.click(await screen.findByRole('button', { name: 'Request' }));
+    expect(await screen.findByText('Requested tracking for TATAPOWER.')).toBeInTheDocument();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 });

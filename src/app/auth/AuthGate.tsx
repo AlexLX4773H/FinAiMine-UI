@@ -1,10 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useEffect, useRef, type ReactNode } from 'react';
+import type { Role } from '../../data/contract';
 import { AuthError } from '../../data/errors';
 import { useMe } from '../../data/queries';
 import {
   clearUiSessionCaches,
+  normaliseMe,
   notifyUiAuthChanged,
+  refreshUiPermissionCaches,
   setActiveUiUser,
   subscribeUiAuthChanged,
 } from '../../data/session';
@@ -29,29 +32,38 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const me = useMe();
   const services = useServiceStatus();
   const queryClient = useQueryClient();
-  const lastUsernameRef = useRef<string | null>(null);
+  const lastAuthRef = useRef<{ username: string; role: Role; predictions: boolean } | null>(null);
   const lastFocusCheckRef = useRef(0);
   const shellGenRef = useRef(0);
 
-  const username = me.data?.username ?? null;
+  const current = me.data ? normaliseMe(me.data) : null;
+  const username = current?.username ?? null;
+  const role = current?.role ?? null;
+  const predictions = current?.predictions ?? null;
   const signedOut = me.error instanceof AuthError;
 
   // Detect account switches before rendering children so a different user never shares component state
   // or sees the previous user's activeUiUser, while recovering from an initial outage keeps the shell mounted.
-  if (username !== null && lastUsernameRef.current !== null && lastUsernameRef.current !== username) {
+  if (username !== null && lastAuthRef.current !== null && lastAuthRef.current.username !== username) {
     shellGenRef.current += 1;
   }
 
   useEffect(() => {
-    const prev = lastUsernameRef.current;
-    if (username !== null) {
-      if (prev !== null && prev !== username) {
+    const prev = lastAuthRef.current;
+    if (username !== null && role !== null && predictions !== null) {
+      if (prev !== null && prev.username !== username) {
         resetChatRuns();
         clearUiSessionCaches(queryClient);
         clearPendingDraft();
         notifyUiAuthChanged();
+      } else if (prev !== null && (prev.role !== role || prev.predictions !== predictions)) {
+        const roleChanged = prev.role !== role;
+        if (roleChanged || (prev.predictions && !predictions)) {
+          resetChatRuns();
+        }
+        refreshUiPermissionCaches(queryClient, roleChanged);
       }
-      lastUsernameRef.current = username;
+      lastAuthRef.current = { username, role, predictions };
       setActiveUiUser(username);
       return;
     }
@@ -61,10 +73,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
         clearUiSessionCaches(queryClient);
         notifyUiAuthChanged();
       }
-      lastUsernameRef.current = null;
+      lastAuthRef.current = null;
       setActiveUiUser(null);
     }
-  }, [username, signedOut, queryClient]);
+  }, [username, role, predictions, signedOut, queryClient]);
 
   useEffect(() => {
     return () => {
