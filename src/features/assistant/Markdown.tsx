@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import styles from './Markdown.module.css';
@@ -7,17 +7,20 @@ const REMARK_PLUGINS = [remarkGfm];
 const SAFE_URL = /^https?:\/\//i;
 const WIKI_ENTRY_URL = /^\/wiki\?entry=[\w.%~+:-]+$/;
 
-/** Allow absolute HTTP(S) addresses, and same-origin wiki entry links when allowed for the signed-in role. */
-function makeUrlTransform(allowWikiLinks: boolean): (url: string) => string {
+/**
+ * Allow absolute HTTP(S) addresses, and strict `/wiki?entry=...` links when `wikiOrigin` is non-null.
+ * `wikiOrigin: ""` keeps relative same-origin links; a configured origin prefixes them (`https://data.example.com/wiki?entry=...`).
+ */
+function makeUrlTransform(wikiOrigin: string | null): (url: string) => string {
   return (url: string) => {
     if (SAFE_URL.test(url)) return url;
-    if (allowWikiLinks && WIKI_ENTRY_URL.test(url)) return url;
+    if (wikiOrigin !== null && WIKI_ENTRY_URL.test(url)) return `${wikiOrigin}${url}`;
     return '';
   };
 }
 
-const urlTransformWithWiki = makeUrlTransform(true);
-const urlTransformWithoutWiki = makeUrlTransform(false);
+const urlTransformSameOriginWiki = makeUrlTransform('');
+const urlTransformWithoutWiki = makeUrlTransform(null);
 
 const components: Components = {
   a({ href, children }) {
@@ -49,20 +52,26 @@ const components: Components = {
   h6: ({ children }) => <h3>{children}</h3>,
 };
 
-/** Render GFM with safe links that open in a new tab. Wiki links render as plain text when `allowWikiLinks` is false. */
+/** Render GFM with safe links that open in a new tab. Wiki links render as plain text when `wikiOrigin` is null. */
 export const Markdown = memo(function Markdown({
   text,
-  allowWikiLinks = true,
+  wikiOrigin = '',
 }: {
   text: string;
-  allowWikiLinks?: boolean;
+  wikiOrigin?: string | null;
 }) {
+  const urlTransform = useMemo(() => {
+    if (wikiOrigin === null) return urlTransformWithoutWiki;
+    if (wikiOrigin === '') return urlTransformSameOriginWiki;
+    return makeUrlTransform(wikiOrigin);
+  }, [wikiOrigin]);
+
   return (
     <div className={styles.root}>
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS}
         skipHtml
-        urlTransform={allowWikiLinks ? urlTransformWithWiki : urlTransformWithoutWiki}
+        urlTransform={urlTransform}
         components={components}
       >
         {text}

@@ -1,5 +1,7 @@
 import type {
+  AccessRequestBody,
   DateRange,
+  EmailUpdateBody,
   FundDetail,
   FundNav,
   FundsResponse,
@@ -8,6 +10,9 @@ import type {
   Me,
   NewsQuery,
   NewsResponse,
+  OkResponse,
+  PasswordChangeBody,
+  Profile,
   SearchResponse,
   StockDetail,
   StockHistory,
@@ -19,6 +24,11 @@ import type {
 /** What every page reads from. Implemented by the HTTP source and the sample source. */
 export interface DataSource {
   me(): Promise<Me>;
+  profile(expectedUser: string): Promise<Profile>;
+  updateEmail(body: EmailUpdateBody, expectedUser: string): Promise<OkResponse>;
+  changePassword(body: PasswordChangeBody, expectedUser: string): Promise<OkResponse>;
+  createAccessRequest(body: AccessRequestBody, expectedUser: string): Promise<OkResponse>;
+  withdrawAccessRequest(id: string, expectedUser: string): Promise<OkResponse>;
   overview(): Promise<MarketOverview>;
   stocks(): Promise<StocksResponse>;
   stock(symbol: string): Promise<StockDetail>;

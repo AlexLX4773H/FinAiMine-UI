@@ -3,20 +3,61 @@ import { toast } from 'sonner';
 import type { Me, Role } from './contract';
 import { AuthError } from './errors';
 
-/** Raw `GET /api/me` body from older Data versions where `predictions` may be absent or non-bool. */
-export type RawMe = Omit<Me, 'predictions'> & { predictions?: unknown };
+/** Raw `GET /api/me` body from older Data versions where `predictions` or `workspace_url` may be absent. */
+export type RawMe = Omit<Me, 'predictions' | 'workspace_url'> & {
+  predictions?: unknown;
+  workspace_url?: unknown;
+};
 
 /** Single source of truth for missing or non-bool `predictions`: falls back to `role !== 'viewer'`. */
 export function resolvePredictions(me: { role: Role; predictions?: unknown }): boolean {
   return typeof me.predictions === 'boolean' ? me.predictions : me.role !== 'viewer';
 }
 
+function isCanonicalHttpsOriginRoot(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname !== '' &&
+      !parsed.hostname.endsWith('.') &&
+      parsed.username === '' &&
+      parsed.password === '' &&
+      parsed.port === '' &&
+      parsed.pathname === '/' &&
+      parsed.search === '' &&
+      parsed.hash === '' &&
+      value === `${parsed.origin}/`
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates `Me.workspace_url` while keeping explicit `null` distinct from an absent legacy field (`undefined`).
+ * Only `/workspace/`, `/`, or a canonical HTTPS origin root (`https://host/`) is accepted; any other explicit
+ * value fails closed to `null`.
+ */
+export function normaliseWorkspaceUrl(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') return null;
+  if (value === '/workspace/' || value === '/') return value;
+  return isCanonicalHttpsOriginRoot(value) ? value : null;
+}
+
 export function normaliseMe(raw: RawMe): Me {
-  return {
+  const base: Me = {
     username: raw.username,
     role: raw.role,
     predictions: resolvePredictions(raw),
   };
+  const workspaceUrl = normaliseWorkspaceUrl(raw.workspace_url);
+  if (workspaceUrl !== undefined) {
+    base.workspace_url = workspaceUrl;
+  }
+  return base;
 }
 
 /** False while `/api/me` is loading or absent, so prediction UI never flashes before permissions are known. */
@@ -24,9 +65,41 @@ export function canSeePredictions(me: Me | undefined | null): boolean {
   return me ? resolvePredictions(me) : false;
 }
 
-/** False while `/api/me` is loading or absent, or when the account role is `'viewer'`. */
-export function canOpenWorkspace(me: Me | undefined | null): boolean {
-  return me ? me.role !== 'viewer' : false;
+export interface WorkspaceLinks {
+  /** Validated Data workspace landing URL, or null when workspace access is hidden. */
+  homeUrl: string | null;
+  /** Origin/base for strict `/wiki?entry=...` links (`""` for same-origin), or null when wiki links are disallowed. */
+  wikiOrigin: string | null;
+}
+
+/**
+ * Single helper for all Data workspace and wiki links.
+ * - `viewer`, loading, or missing `me`: always suppressed.
+ * - Explicit `workspace_url: null` (or malformed explicit value): always suppressed.
+ * - Absent `workspace_url` (`undefined`, older server): falls back to `role !== 'viewer'` against `configuredWorkspaceUrl`.
+ * - Relative local homes (`/workspace/`, `/`): resolved against nonempty `configuredWorkspaceUrl` using its root.
+ * - Canonical HTTPS origin root (`https://data.example.com/`): used verbatim, with origin (no trailing slash) for wiki links.
+ */
+export function resolveWorkspaceLinks(
+  me: Me | undefined | null,
+  configuredWorkspaceUrl: string,
+): WorkspaceLinks {
+  const suppressed: WorkspaceLinks = { homeUrl: null, wikiOrigin: null };
+  if (!me || me.role === 'viewer') return suppressed;
+
+  const configuredRoot = configuredWorkspaceUrl.trim().replace(/\/+$/, '');
+  const rawUrl = normaliseWorkspaceUrl(me.workspace_url);
+
+  if (rawUrl === null) return suppressed;
+
+  if (rawUrl === undefined || rawUrl === '/workspace/' || rawUrl === '/') {
+    if (configuredRoot !== '') {
+      return { homeUrl: `${configuredRoot}/`, wikiOrigin: configuredRoot };
+    }
+    return { homeUrl: rawUrl === '/' ? '/' : '/workspace/', wikiOrigin: '' };
+  }
+
+  return { homeUrl: rawUrl, wikiOrigin: rawUrl.slice(0, -1) };
 }
 
 export const UI_AUTH_CHANNEL = 'finaimine:ui-auth';

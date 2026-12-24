@@ -10,6 +10,7 @@ describe('pageTitle', () => {
     expect(pageTitle('/tracking')).toBe('Tracking \u00B7 FinAiMine');
     expect(pageTitle('/assistant')).toBe('Assistant \u00B7 FinAiMine');
     expect(pageTitle('/watchlist')).toBe('Watchlist \u00B7 FinAiMine');
+    expect(pageTitle('/profile')).toBe('Account \u00B7 FinAiMine');
   });
 
   it('names the stock or the fund that is open', () => {

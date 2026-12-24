@@ -27,6 +27,7 @@ const RECHECK_COOLDOWN_MS = 2_000;
 
 const DATA_QUERY_KEYS = new Set([
   'me',
+  'profile',
   'overview',
   'stocks',
   'stock',

@@ -1,4 +1,15 @@
-import type { DateRange, NewsQuery, TrackingCandidate, TrackingRequest } from './contract';
+import type {
+  AccessRequest,
+  AccessRequestRole,
+  AccessRequestStatus,
+  DateRange,
+  NewsQuery,
+  OkResponse,
+  Profile,
+  Role,
+  TrackingCandidate,
+  TrackingRequest,
+} from './contract';
 import { AccountChangedError, ActionError, AuthError, BusyError, NotFoundError, UnavailableError } from './errors';
 import { getActiveUiUser, normaliseMe, type RawMe } from './session';
 import type { DataSource } from './types';
@@ -8,6 +19,88 @@ const NOT_TRACKED = "FinAiMine doesn't track";
 const X_REQUESTED_WITH_HEADER = 'FinAiMine';
 export const UI_SESSION_SCOPE_HEADER = 'X-FinAiMine-Session-Scope';
 export const EXPECTED_USER_HEADER = 'X-FinAiMine-Expected-User';
+
+const ROLES: readonly Role[] = ['viewer', 'reader', 'writer', 'contributor', 'admin'];
+const ACCESS_REQUEST_ROLES: readonly AccessRequestRole[] = ['reader', 'writer', 'contributor'];
+const ACCESS_REQUEST_STATUSES: readonly AccessRequestStatus[] = [
+  'pending',
+  'approved',
+  'rejected',
+  'withdrawn',
+  'cancelled',
+];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseAccessRequest(value: unknown, status: number): AccessRequest | null {
+  if (value === null) return null;
+  if (!isRecord(value)) throw new UnavailableError('FinAiMine sent an unreadable answer.', status);
+  const { id, requested_role, reason, status: reqStatus, created_at } = value;
+  if (
+    typeof id !== 'string' ||
+    id === '' ||
+    typeof requested_role !== 'string' ||
+    !(ACCESS_REQUEST_ROLES as readonly string[]).includes(requested_role) ||
+    typeof reason !== 'string' ||
+    typeof reqStatus !== 'string' ||
+    !(ACCESS_REQUEST_STATUSES as readonly string[]).includes(reqStatus) ||
+    typeof created_at !== 'string'
+  ) {
+    throw new UnavailableError('FinAiMine sent an unreadable answer.', status);
+  }
+  return {
+    id,
+    requested_role: requested_role as AccessRequestRole,
+    reason,
+    status: reqStatus as AccessRequestStatus,
+    created_at,
+  };
+}
+
+function parseProfile(value: unknown, status: number): Profile {
+  if (!isRecord(value)) throw new UnavailableError('FinAiMine sent an unreadable answer.', status);
+  const { username, role, email, access_request } = value;
+  if (
+    typeof username !== 'string' ||
+    username === '' ||
+    typeof role !== 'string' ||
+    !(ROLES as readonly string[]).includes(role) ||
+    (email !== null && typeof email !== 'string')
+  ) {
+    throw new UnavailableError('FinAiMine sent an unreadable answer.', status);
+  }
+  return {
+    username,
+    role: role as Role,
+    email,
+    access_request: parseAccessRequest(access_request, status),
+  };
+}
+
+function accountErrorFallback(status: number): string {
+  switch (status) {
+    case 400:
+      return 'Check your input and try again.';
+    case 403:
+      return "You don't have permission to make this change.";
+    case 409:
+      return 'Your account state changed. Refresh and try again.';
+    case 413:
+      return 'Request too large.';
+    case 415:
+      return 'Send JSON.';
+    case 422:
+      return 'Invalid request.';
+    case 429:
+      return 'Too many attempts. Try again in a few minutes.';
+    default:
+      return "Can't reach FinAiMine right now.";
+  }
+}
+
+const ACCOUNT_ACTION_STATUSES = new Set([400, 403, 409, 413, 415, 422, 429]);
 
 export function expectedUserHeaders(): Record<string, string> {
   const user = getActiveUiUser();
@@ -108,8 +201,57 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
 
   const id = encodeURIComponent;
 
+  async function writeAccount(
+    path: string,
+    method: 'PUT' | 'POST',
+    body: unknown,
+    expectedUser: string,
+  ): Promise<OkResponse> {
+    const res = await sendRequest(fetchFn, `${root}${path}`, {
+      method,
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Requested-With': X_REQUESTED_WITH_HEADER,
+        [UI_SESSION_SCOPE_HEADER]: 'ui',
+        [EXPECTED_USER_HEADER]: expectedUser,
+      },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401) throw new AuthError();
+    if (res.status === 412) throw new AccountChangedError();
+    if (ACCOUNT_ACTION_STATUSES.has(res.status)) {
+      const detail = await readDetail(res);
+      throw new ActionError(detail ?? accountErrorFallback(res.status), res.status);
+    }
+    await assertOk(res);
+    const parsed = await readJson<unknown>(res);
+    if (!isRecord(parsed) || parsed.ok !== true) {
+      throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
+    }
+    return { ok: true };
+  }
+
   return {
     me: async () => normaliseMe(await get<RawMe>('/api/me')),
+    profile: async (expectedUser) => {
+      const res = await sendRequest(fetchFn, `${root}/api/me/profile`, {
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          [UI_SESSION_SCOPE_HEADER]: 'ui',
+          [EXPECTED_USER_HEADER]: expectedUser,
+        },
+      });
+      await assertOk(res);
+      return parseProfile(await readJson<unknown>(res), res.status);
+    },
+    updateEmail: (body, expectedUser) => writeAccount('/api/me/email', 'PUT', body, expectedUser),
+    changePassword: (body, expectedUser) => writeAccount('/api/me/password', 'POST', body, expectedUser),
+    createAccessRequest: (body, expectedUser) => writeAccount('/api/me/access-requests', 'POST', body, expectedUser),
+    withdrawAccessRequest: (requestId, expectedUser) =>
+      writeAccount(`/api/me/access-requests/${id(requestId)}/withdraw`, 'POST', {}, expectedUser),
     overview: () => get('/api/market/overview'),
     stocks: () => get('/api/stocks'),
     stock: (symbol) => get(`/api/stocks/${id(symbol)}`),

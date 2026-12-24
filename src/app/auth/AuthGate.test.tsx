@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthError, UnavailableError } from '../../data/errors';
 import { env } from '../../env';
 import { createTestClient, renderApp } from '../../test/harness';
+import { urlOf } from '../../test/urlOf';
 import { AuthGate } from './AuthGate';
 
 const source = vi.hoisted(() => ({ me: vi.fn() }));
@@ -23,6 +24,10 @@ async function mount(client = createTestClient(), services?: Parameters<typeof r
 
 beforeEach(() => {
   source.me.mockReset();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ enabled: false }), { status: 200 })),
+  );
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -72,6 +77,47 @@ describe('AuthGate', () => {
     expect(assign).toHaveBeenCalledWith(
       `${env.workspaceUrl}/ui/login?next=${encodeURIComponent('http://localhost:5173/funds/119551?range=1Y#top')}`,
     );
+  });
+
+  it('replaces admin-only copy with Create an account link carrying encoded next when signup is enabled', async () => {
+    const user = userEvent.setup();
+    const assign = vi.fn();
+    const location = { href: 'http://localhost:5173/stocks?tab=delivery', assign };
+    vi.stubGlobal('location', location);
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      expect(urlOf(input)).toBe(`${env.workspaceUrl}/ui/signup-enabled`);
+      return new Response(JSON.stringify({ enabled: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    source.me.mockRejectedValue(new AuthError());
+    await mount();
+
+    const createLink = await screen.findByRole('link', { name: 'Create an account' });
+    expect(screen.queryByText('Accounts are created by your FinAiMine admin.')).toBeNull();
+    expect(createLink).toHaveAttribute(
+      'href',
+      `${env.workspaceUrl}/ui/signup?next=${encodeURIComponent('http://localhost:5173/stocks?tab=delivery')}`,
+    );
+
+    location.href = 'http://localhost:5173/news?sentiment=bullish';
+    await user.click(createLink);
+    expect(assign).toHaveBeenCalledWith(
+      `${env.workspaceUrl}/ui/signup?next=${encodeURIComponent('http://localhost:5173/news?sentiment=bullish')}`,
+    );
+  });
+
+  it('keeps signup hidden and admin-only copy when /ui/signup-enabled returns 404 or fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ detail: 'Not Found' }), { status: 404 })),
+    );
+    source.me.mockRejectedValue(new AuthError());
+    await mount();
+    expect(screen.getByText('Accounts are created by your FinAiMine admin.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Create an account' })).toBeNull();
   });
 
   it('renders the shell on UnavailableError instead of blocking the whole UI', async () => {

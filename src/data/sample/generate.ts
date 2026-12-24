@@ -10,7 +10,7 @@ import type {
   TrackingCandidate,
   TrackingRequest,
 } from '../contract';
-import { NotFoundError } from '../errors';
+import { ActionError, NotFoundError } from '../errors';
 import type { DataSource } from '../types';
 import { SAMPLE_AS_OF } from './dates';
 import { newsResponse } from './news';
@@ -53,8 +53,28 @@ export function createSampleSource(seed = 20261209): DataSource {
     return found;
   };
 
+  const sampleAccountDisabled = 'Account changes are disabled in sample mode.';
+
   return {
-    me: async () => ({ username: 'sample', role: 'admin', predictions: true }),
+    me: async () => ({ username: 'sample', role: 'admin', predictions: true, workspace_url: null }),
+    profile: async (expectedUser) => ({
+      username: expectedUser || 'sample',
+      role: 'admin',
+      email: null,
+      access_request: null,
+    }),
+    updateEmail: async () => {
+      throw new ActionError(sampleAccountDisabled, 403);
+    },
+    changePassword: async () => {
+      throw new ActionError(sampleAccountDisabled, 403);
+    },
+    createAccessRequest: async () => {
+      throw new ActionError(sampleAccountDisabled, 403);
+    },
+    withdrawAccessRequest: async () => {
+      throw new ActionError(sampleAccountDisabled, 403);
+    },
     overview: async () => overview(get()),
     stocks: async (): Promise<StocksResponse> => ({
       as_of: SAMPLE_AS_OF,

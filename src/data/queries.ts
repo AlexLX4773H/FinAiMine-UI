@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { NewsQuery, TrackingRequest } from './contract';
+import type { AccessRequestBody, EmailUpdateBody, NewsQuery, TrackingRequest } from './contract';
 import { AccountChangedError, ActionError, AuthError, NotFoundError } from './errors';
 import { normaliseMe, reportAccountChanged, reportSessionExpired } from './session';
 import { dataSource } from './source';
@@ -49,6 +49,57 @@ export function createQueryClient(): QueryClient {
 
 export const useMe = () =>
   useQuery({ queryKey: ['me'], queryFn: async () => normaliseMe(await dataSource.me()) });
+
+export const useProfile = (username: string | undefined, enabled = true) =>
+  useQuery({
+    queryKey: ['profile', username ?? ''],
+    queryFn: async () => {
+      const expected = username ?? '';
+      const data = await dataSource.profile(expected);
+      if (data.username !== expected) throw new AccountChangedError();
+      return data;
+    },
+    enabled: enabled && Boolean(username),
+  });
+
+export function useUpdateEmail() {
+  const client = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ body, expectedUser }: { body: EmailUpdateBody; expectedUser: string }) =>
+      dataSource.updateEmail(body, expectedUser),
+    onSuccess: (_data, variables) => {
+      void client.invalidateQueries({ queryKey: ['profile', variables.expectedUser] });
+      void client.invalidateQueries({ queryKey: ['me'] });
+    },
+  });
+}
+
+export function useCreateAccessRequest() {
+  const client = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ body, expectedUser }: { body: AccessRequestBody; expectedUser: string }) =>
+      dataSource.createAccessRequest(body, expectedUser),
+    onSuccess: (_data, variables) => {
+      void client.invalidateQueries({ queryKey: ['profile', variables.expectedUser] });
+      void client.invalidateQueries({ queryKey: ['me'] });
+    },
+  });
+}
+
+export function useWithdrawAccessRequest() {
+  const client = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ id, expectedUser }: { id: string; expectedUser: string }) =>
+      dataSource.withdrawAccessRequest(id, expectedUser),
+    onSuccess: (_data, variables) => {
+      void client.invalidateQueries({ queryKey: ['profile', variables.expectedUser] });
+      void client.invalidateQueries({ queryKey: ['me'] });
+    },
+  });
+}
 
 // Only the top bar polls. Panels share its cache and hidden tabs pause automatically.
 export const useOverview = (refresh = false, enabled = true) =>

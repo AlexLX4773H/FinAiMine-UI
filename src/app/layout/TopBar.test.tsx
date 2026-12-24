@@ -206,33 +206,63 @@ describe('TopBar user menu', () => {
     expect(within(menu).getByRole('menuitemcheckbox', { name: 'Show explanations' })).toBeInTheDocument();
   });
 
-  it('hides Open Data workspace and Account for a viewer without leaving empty or doubled separators', async () => {
+  it('hides Open Data workspace and keeps Account -> /profile for a viewer without leaving empty or doubled separators', async () => {
     const user = userEvent.setup();
-    source.me.mockReset().mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    source.me.mockReset().mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false, workspace_url: null });
     await mount();
     await user.click(screen.getByRole('button', { name: /guest/ }));
     const menu = screen.getByRole('menu');
     expect(within(menu).getByText('guest \u00b7 viewer')).toBeInTheDocument();
     expect(within(menu).queryByRole('menuitem', { name: 'Open Data workspace' })).not.toBeInTheDocument();
-    expect(within(menu).queryByRole('menuitem', { name: 'Account' })).not.toBeInTheDocument();
+    const account = within(menu).getByRole('menuitem', { name: 'Account' });
+    expect(account).toHaveAttribute('href', '/profile');
+    expect(account).not.toHaveAttribute('target');
     expect(within(menu).getByRole('menuitemcheckbox', { name: 'Show explanations' })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Reset layout' })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Switch account' })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
 
     const kinds = Array.from(menu.children).map((el) => el.getAttribute('role') ?? 'label');
-    expect(kinds).toEqual(['label', 'separator', 'menuitemcheckbox', 'menuitem', 'separator', 'menuitem', 'menuitem']);
+    expect(kinds).toEqual(['label', 'separator', 'menuitemcheckbox', 'menuitem', 'separator', 'menuitem', 'menuitem', 'menuitem']);
   });
 
-  it('keeps Open Data workspace and Account for a reader', async () => {
+  it('hides Open Data workspace when server sends workspace_url: null for a reader while keeping Account', async () => {
+    const user = userEvent.setup();
+    source.me.mockReset().mockResolvedValue({ username: 'sam', role: 'reader', predictions: true, workspace_url: null });
+    await mount();
+    await user.click(screen.getByRole('button', { name: /sam/ }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).queryByRole('menuitem', { name: 'Open Data workspace' })).not.toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/profile');
+  });
+
+  it('uses explicit validated HTTPS workspace_url for a contributor on the public dashboard', async () => {
+    const user = userEvent.setup();
+    source.me.mockReset().mockResolvedValue({
+      username: 'pat',
+      role: 'contributor',
+      predictions: true,
+      workspace_url: 'https://data.example.com/',
+    });
+    await mount();
+    await user.click(screen.getByRole('button', { name: /pat/ }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Open Data workspace' })).toHaveAttribute(
+      'href',
+      'https://data.example.com/',
+    );
+    expect(within(menu).getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/profile');
+  });
+
+  it('keeps Open Data workspace and Account for a legacy reader without workspace_url', async () => {
     const user = userEvent.setup();
     source.me.mockReset().mockResolvedValue({ username: 'sam', role: 'reader', predictions: true });
     await mount();
     await user.click(screen.getByRole('button', { name: /sam/ }));
     const menu = screen.getByRole('menu');
     expect(within(menu).getByText('sam \u00b7 reader')).toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: 'Open Data workspace' })).toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: 'Account' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Open Data workspace' })).toHaveAttribute('href', `${env.workspaceUrl}/`);
+    expect(within(menu).getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/profile');
   });
 
   it('hides UserMenu while /api/me is loading and keeps the workspace links if a later refetch fails', async () => {
@@ -267,18 +297,17 @@ describe('TopBar user menu', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('Open Data workspace and Account open the workspace in a new tab', async () => {
+  it('Open Data workspace opens the resolved root in a new tab and Account routes to /profile', async () => {
     const user = userEvent.setup();
     await mount();
     const menu = await open(user);
     const workspace = within(menu).getByRole('menuitem', { name: 'Open Data workspace' });
-    expect(workspace).toHaveAttribute('href', env.workspaceUrl);
+    expect(workspace).toHaveAttribute('href', `${env.workspaceUrl}/`);
     expect(workspace).toHaveAttribute('target', '_blank');
     expect(workspace).toHaveAttribute('rel', 'noopener');
     const account = within(menu).getByRole('menuitem', { name: 'Account' });
-    expect(account).toHaveAttribute('href', `${env.workspaceUrl}/account`);
-    expect(account).toHaveAttribute('target', '_blank');
-    expect(account).toHaveAttribute('rel', 'noopener');
+    expect(account).toHaveAttribute('href', '/profile');
+    expect(account).not.toHaveAttribute('target');
   });
 
   it('Show explanations is bound to prefs.explanations', async () => {

@@ -10,6 +10,19 @@ export type SentimentLabel = 'bullish' | 'bearish' | 'neutral';
 
 export type Role = 'viewer' | 'reader' | 'writer' | 'contributor' | 'admin';
 
+export type AccessRequestRole = 'reader' | 'writer' | 'contributor';
+export type AccessRequestStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'cancelled';
+
+export interface AccessRequest {
+  /** Positive decimal string. */
+  id: string;
+  requested_role: AccessRequestRole;
+  reason: string;
+  status: AccessRequestStatus;
+  /** UTC ISO 8601 timestamp. */
+  created_at: string;
+}
+
 /** Present on every top-level response that describes warehouse data. */
 export interface Provenance {
   /** Latest session or NAV date described, or null when there is no data. */
@@ -91,6 +104,42 @@ export interface Me {
   username: string;
   role: Role;
   predictions: boolean;
+  /**
+   * Present on current Data servers (`null` suppresses workspace/wiki links).
+   * Omitted (`undefined`) only on older Data versions so the client falls back to `role !== 'viewer'`.
+   */
+  workspace_url?: string | null;
+}
+
+// GET /api/me/profile
+export interface Profile {
+  username: string;
+  role: Role;
+  email: string | null;
+  access_request: AccessRequest | null;
+}
+
+export interface EmailUpdateBody {
+  email: string;
+}
+
+export interface PasswordChangeBody {
+  current: string;
+  new: string;
+  confirm: string;
+}
+
+export interface AccessRequestBody {
+  requested_role: AccessRequestRole;
+  reason?: string;
+}
+
+export interface OkResponse {
+  ok: true;
+}
+
+export interface SignupEnabledResponse {
+  enabled: boolean;
 }
 
 // GET /api/market/overview

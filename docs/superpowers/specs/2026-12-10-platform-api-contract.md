@@ -16,7 +16,7 @@
   - Money amounts (`market_cap`, `revenue`, `net_income`) are in rupees, unscaled.
 - **Dates:** `YYYY-MM-DD` (NSE session or NAV date). News times are ISO 8601 with offset `+05:30`.
 - **Missing is `null`.** No numeric field is ever `0` because data is missing. A missing boolean is `null`, except `delivery_spike`, which is `false` when it can't be computed.
-- **Provenance:** every top-level response that describes warehouse data has `as_of` (the latest session or NAV date it describes, or `null` when there is no data) and `source` (comma-separated table keys, e.g. `"gold_stock_features,gold_predictions"`). `/api/me`, `/api/search` and `/api/me/state/{key}` have exactly the shapes shown below, without them.
+- **Provenance:** every top-level response that describes warehouse data has `as_of` (the latest session or NAV date it describes, or `null` when there is no data) and `source` (comma-separated table keys, e.g. `"gold_stock_features,gold_predictions"`). `/api/me`, `/api/me/profile`, `/api/search` and `/api/me/state/{key}` have exactly the shapes shown below, without them.
 - **No live fallback.** Data comes only from the warehouse; there is no yfinance or other fallback.
 - **Return windows are calendar-based**, the same for stocks, funds and the index. A return over a window compares the latest value with the last value **on or before** the same date one window earlier:
   - `1w` = 7 days, `1m` = 1 month, `3m`, `6m`, `1y` = 12 months, `3y`, `5y`.
@@ -74,10 +74,30 @@ type DayCounts = { date: string; bullish: number; bearish: number; neutral: numb
 
 ### `GET /api/me`
 
-`{ username: string, role: "viewer" | "reader" | "writer" | "contributor" | "admin", predictions: boolean }`
+`{ username: string, role: "viewer" | "reader" | "writer" | "contributor" | "admin", predictions: boolean, workspace_url: string | null }`
 
 - `viewer` sits below `reader`: it can use the dashboard, saved state, search, tracking requests and the dashboard assistant, but not Data workspace pages/APIs or wiki links.
 - `predictions` is decided by the server (`role !== "viewer"` unless the server enables predictions for viewers). Clients reading a response from an older Data version where `predictions` is missing or not a boolean treat it as `role !== "viewer"`.
+- `workspace_url` is `null` for viewers. On a public dashboard host it is also `null` unless the user is `contributor` or `admin` and `JOBRUNNER_DATA_URL` is configured, in which case it is the canonical absolute HTTPS origin ending in `/`. Internally, `reader` and above receive `"/workspace/"` through the same-origin nginx proxy (UI scope header) or `"/"` when calling Data directly. Explicit `null` suppresses workspace and wiki links; only when `workspace_url` is omitted (older Data server) does the client fall back to `role !== "viewer"` resolved against `VITE_WORKSPACE_URL`. Only `"/workspace/"`, `"/"`, and canonical HTTPS origin roots are accepted.
+- Email is never included in `/api/me` or `/ui/whoami`.
+
+### Account and self-sign-up endpoints
+
+All new private responses and errors carry `Cache-Control: private, no-store` and JSON errors `{"detail": "..."}`.
+
+- `GET /ui/signup-enabled` (anonymous, no input): `200 {"enabled": boolean}`. Returns `404` on Data hosts.
+- `GET /ui/signup?next=...` and `POST /ui/signup`: HTML form flow on Data for creating a `viewer` account when enabled (`404` when disabled or on Data hosts).
+- Account routes under `/api/me/*` require the UI session cookie, `X-FinAiMine-Session-Scope: ui`, and `X-FinAiMine-Expected-User: <displayed username>` (including `GET /api/me/profile`). Writes require `Content-Type: application/json`, `X-Requested-With: FinAiMine`, and an allowed `Origin`. Bodies are capped at 16 KiB (`413`). Writes return `200 {"ok": true}`. Admin writes return `403 "The admin account is managed outside the dashboard."`.
+
+| Route | Body | Response / key errors |
+|---|---|---|
+| `GET /api/me/profile` | | `200 { username, role, email: string \| null, access_request: null \| { id, requested_role, reason, status, created_at } }`. Latest request only (`id` positive decimal string, `requested_role`: `"reader" \| "writer" \| "contributor"`, `status`: `"pending" \| "approved" \| "rejected" \| "withdrawn" \| "cancelled"`, `created_at`: UTC ISO 8601). Admin receives `null` for both nullable fields. |
+| `PUT /api/me/email` | `{ email: string }` | Trims; empty clears to `null`. Unverified, non-unique, not used for sign-in or recovery. `400 "Enter a valid email address."`, `409 "Withdraw your request before changing email."`. |
+| `POST /api/me/password` | `{ current: string, new: string, confirm: string }` | Untrimmed passwords (12–256 chars). Rotates only the calling UI cookie. `400 "Passwords are 12 to 256 characters."`, `"The passwords don't match."`, `"Your current password is wrong."`; `409 "Account changed. Sign in again."`; `429 "Too many attempts. Try again in a few minutes."`. |
+| `POST /api/me/access-requests` | `{ requested_role: "reader" \| "writer" \| "contributor", reason?: string }` | Strictly higher role only; trimmed reason ≤ 500 chars. `400 "Choose a higher role."`, `"Use 500 characters or fewer."`, `"Add an email address first."`; `409 "You already have a pending request."`. |
+| `POST /api/me/access-requests/{id}/withdraw` | `{}` | Own pending request only. `409 "This request is no longer pending."`. |
+
+Common account-route errors: `401 "login required"`, `412 "Account changed in another tab."`, `403 "Missing X-Requested-With."` / `"Origin not allowed."` / `"The admin account is managed outside the dashboard."`, `413 "Request too large."`, `415 "Send JSON."`, `422 "Invalid request."`.
 
 ### `GET /api/market/overview`
 

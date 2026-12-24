@@ -73,10 +73,10 @@ describe('Markdown', () => {
     expect(screen.queryByRole('img')).toBeNull();
   });
 
-  it('renders wiki entry links as plain text when allowWikiLinks is false while keeping HTTP(S) links', () => {
+  it('renders wiki entry links as plain text when wikiOrigin is null while keeping HTTP(S) links', () => {
     render(
       <Markdown
-        allowWikiLinks={false}
+        wikiOrigin={null}
         text={[
           '[wiki entry](/wiki?entry=table%3Abronze_prices)',
           '[secure](https://example.com/a)',
@@ -90,6 +90,26 @@ describe('Markdown', () => {
     expect(screen.getByRole('link', { name: 'secure' })).toHaveAttribute('href', 'https://example.com/a');
     expect(screen.getByRole('link', { name: 'plain' })).toHaveAttribute('href', 'http://example.org/b');
     expect(screen.getAllByRole('link')).toHaveLength(2);
+  });
+
+  it('prefixes strict wiki entry links with a configured wikiOrigin while still dropping unsafe wiki URLs', () => {
+    render(
+      <Markdown
+        wikiOrigin="https://data.example.com"
+        text={[
+          '[wiki entry](/wiki?entry=table%3Abronze_prices)',
+          '[other wiki query](/wiki?next=https%3A%2F%2Fevil.example)',
+          '[extra wiki parameter](/wiki?entry=table%3Abronze_prices&next=https%3A%2F%2Fevil.example)',
+          '[protocol relative](//evil.example/wiki?entry=a)',
+        ].join('\n\n')}
+      />,
+    );
+
+    const wiki = screen.getByRole('link', { name: 'wiki entry' });
+    expect(wiki).toHaveAttribute('href', 'https://data.example.com/wiki?entry=table%3Abronze_prices');
+    expect(wiki).toHaveAttribute('target', '_blank');
+    expect(wiki).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 
   it('wide tables scroll inside the turn', () => {

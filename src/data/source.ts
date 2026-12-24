@@ -1,16 +1,40 @@
 import { env } from '../env';
 import type { Me } from './contract';
+import { ActionError } from './errors';
 import { createHttpSource } from './http';
 import { createSampleSource } from './sample/generate';
 import type { DataSource } from './types';
 
 export type { DataSource } from './types';
 
-export const DEV_USER: Me = { username: 'dev', role: 'admin', predictions: true };
+export const DEV_USER: Me = { username: 'dev', role: 'admin', predictions: true, workspace_url: null };
 
-/** In dev auth mode there is no sign-in, whichever source serves the data. */
+const DEV_ACCOUNT_DISABLED = 'Account changes are disabled in dev mode.';
+
+/** In dev auth mode there is no sign-in or real account backend, whichever source serves the data. */
 export function withDevAuth(source: DataSource): DataSource {
-  return { ...source, me: async () => DEV_USER };
+  return {
+    ...source,
+    me: async () => DEV_USER,
+    profile: async (expectedUser) => ({
+      username: expectedUser || DEV_USER.username,
+      role: DEV_USER.role,
+      email: null,
+      access_request: null,
+    }),
+    updateEmail: async () => {
+      throw new ActionError(DEV_ACCOUNT_DISABLED, 403);
+    },
+    changePassword: async () => {
+      throw new ActionError(DEV_ACCOUNT_DISABLED, 403);
+    },
+    createAccessRequest: async () => {
+      throw new ActionError(DEV_ACCOUNT_DISABLED, 403);
+    },
+    withdrawAccessRequest: async () => {
+      throw new ActionError(DEV_ACCOUNT_DISABLED, 403);
+    },
+  };
 }
 
 /**

@@ -26,6 +26,7 @@ It holds no market data itself. It is a React app served by nginx, which passes 
 | **Watchlist** | Your own list of stocks and funds, also docked beside every page |
 | **Tracking** | Search for a stock, ETF or fund that isn't tracked yet, ask for it to be added, and follow the request |
 | **Assistant** | Ask questions in plain language and see which data was looked up |
+| **Account** (`/profile`) | Save an unverified email, change your password and request a higher access level |
 
 The chart has common indicators such as SMA, EMA, RSI, MACD and Bollinger Bands. It also has some built on FinAiMine's own data: NSE delivery percentage, delivery spikes, news sentiment and return against the Nifty 50. You can draw on it, compare securities, write formulas and save layouts.
 
@@ -48,10 +49,15 @@ The dashboard starts and loads by itself. If another service can't be reached, a
 
 You need Git and Docker with Compose v2 (`docker compose version` should print a version). Node.js isn't needed, because the build happens inside Docker.
 
-Accounts come from FinAiMine-Data, so deploy that first. Its admin creates users on the **Users** page, and the same username and password work here. Viewer accounts see the dashboard without predictions or Data workspace links. The dashboard and the Data workspace keep separate sessions, so you can use a different account in each.
+Accounts come from FinAiMine-Data, so deploy that first. Its admin creates users on the **Users** page, and the same username and password work here. If the admin enables self-sign-up (`JOBRUNNER_SIGNUP_ENABLED=true` on Data), the sign-in screen replaces the admin-only notice with a **Create an account** link that creates a `viewer` account.
+
+- **What Viewers can use:** markets, stocks, funds, news, watchlists, saved layouts, tracking requests and the Assistant. Predictions are hidden unless enabled by the admin, and Data workspace and wiki links are not shown.
+- **Account page (`/profile`):** available from the user menu for every role. Users can add or clear an optional unverified email (used only for access requests, not sign-in or recovery), change their password (signs out other devices and Data workspace sessions while keeping the current tab signed in), and request a strictly higher role (**Reader**, **Writer** or **Contributor**) or withdraw a pending request. Admin accounts are managed outside the dashboard.
+- **Access levels:** **Reader** adds predictions and read-only Data workspace access (tables, SQL and wiki); **Writer** adds running jobs. Both see predictions on a public dashboard, but can open the Data workspace only on the home network. **Contributor** is trusted access that adds editing settings and running notebooks and custom code on the server.
+- **Separate sessions:** the dashboard and the Data workspace keep separate cookies (`finaimine_ui_session` and `finaimine_session`), so you can use a different account in each.
 
 > [!WARNING]
-> The dashboard uses plain HTTP and is meant for a home or office network. Don't forward its port to the internet.
+> On a home network, the container speaks plain HTTP. Never forward port `5173`, `8090` or `8000` directly to the internet. To publish remotely, use an HTTPS tunnel with two separate hostnames as described in [Publishing behind an HTTPS tunnel](#publishing-behind-an-https-tunnel).
 
 ## Deploy on Windows
 
@@ -157,7 +163,7 @@ Settings live in `deploy/.env`. After a change, run `docker compose -f deploy/do
 
 `host.docker.internal` means "the machine Docker runs on". Inside a container, `localhost` means the container itself, so don't use it here.
 
-The browser only ever talks to the dashboard's port. nginx forwards each request from there, which is why you can change these addresses without rebuilding.
+The browser only ever talks to the dashboard's origin. Production builds bake in same-origin proxies (`VITE_DATA_URL=/`, `VITE_AI_URL=/`, `VITE_WORKSPACE_URL=/`), and nginx forwards each request to the internal `DATA_URL` and `AI_URL` upstreams without exposing them to browsers. That lets you change upstream addresses without rebuilding, and accounts/sign-up/access requests need no extra UI environment variables.
 
 ### Running on separate machines
 
@@ -170,6 +176,31 @@ Give each machine a static IP. This example uses `192.168.1.10` for Data, `.20` 
 | AI | `deploy/.env` | `UI_ORIGINS=http://192.168.1.30:5173` |
 
 The last two must match the address people type in the browser, including the port. If you use more than one address, list them all with commas. This applies on a single machine too, as soon as you open the dashboard by IP instead of `localhost`.
+
+### Publishing behind an HTTPS tunnel
+
+Use two separate HTTPS hostnames at your tunnel or reverse proxy (never publish FinAiMine-AI publicly):
+
+| Public hostname | Internal target | Access policy |
+|---|---|---|
+| `https://dashboard.example.com` | `http://localhost:5173` (UI) | Dashboard users |
+| `https://data.example.com` | `http://localhost:8090` (Data) | Separate restricted policy (contributors/admin) |
+
+Requirements at the tunnel ingress:
+
+- Terminate HTTPS only, pass a fixed matching `Host` header for each hostname, overwrite `X-Forwarded-Proto` with `https` and overwrite the client IP header (for example `CF-Connecting-IP`) only when direct access to the ports is blocked.
+- Deny unmatched hostnames and expose no direct public ports.
+- `/workspace` on `dashboard.example.com` does not expose the Data workspace (Data rejects rewritten `/` on public dashboard hosts); contributors and admins open `https://data.example.com/` instead.
+
+Matching service settings (replace `example.com` with your own hostnames):
+
+| On | Set |
+|---|---|
+| UI (`deploy/.env`) | Keep internal `DATA_URL` and `AI_URL` (same-origin production; no new UI variables) |
+| Data | `JOBRUNNER_DASHBOARD_HOSTS=dashboard.example.com`<br>`JOBRUNNER_DATA_HOSTS=data.example.com`<br>`JOBRUNNER_DATA_URL=https://data.example.com` (optional; enables the Data workspace link for contributors/admins on the dashboard)<br>`JOBRUNNER_RETURN_ORIGINS=https://dashboard.example.com`<br>`JOBRUNNER_CLIENT_IP_HEADER=CF-Connecting-IP` (only behind a trusted overwriting ingress)<br>`JOBRUNNER_SIGNUP_ENABLED=false` initially (turn on after verifying backups, host checks and access policy) |
+| AI | `UI_ORIGINS=https://dashboard.example.com`<br>Keep `WORKSPACE_URL` pointing to Data on the internal network; do not expose port `8000` |
+
+On a home or office network, loopback addresses, private/link-local IPs, single-label hostnames, and `.local`, `.lan`, `.home.arpa` or `.internal` names continue to work automatically; `JOBRUNNER_INTERNAL_HOSTS` only adds extra internal names.
 
 ### Check the connections
 

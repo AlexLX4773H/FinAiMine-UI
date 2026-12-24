@@ -15,6 +15,7 @@ import { resetChatRuns } from '../../features/assistant/ChatRunProvider';
 import { clearPendingDraft } from '../../features/assistant/pendingDraft';
 import SignIn from '../../pages/SignIn';
 import { useServiceStatus } from '../services/serviceStatus';
+import { clearCachedUiCsrf } from './uiAuth';
 
 const FOCUS_RECHECK_COOLDOWN_MS = 1000;
 
@@ -52,6 +53,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const prev = lastAuthRef.current;
     if (username !== null && role !== null && predictions !== null) {
       if (prev !== null && prev.username !== username) {
+        clearCachedUiCsrf();
         resetChatRuns();
         clearUiSessionCaches(queryClient);
         clearPendingDraft();
@@ -69,6 +71,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
     if (signedOut) {
       if (prev !== null) {
+        clearCachedUiCsrf();
         resetChatRuns();
         clearUiSessionCaches(queryClient);
         notifyUiAuthChanged();

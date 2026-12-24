@@ -2,7 +2,8 @@ import { ChevronRight } from 'lucide-react';
 import { memo, useId, useMemo, useState } from 'react';
 import type { ChatMessage, ChatStep, SourceRef } from '../../data/contract';
 import { useMe } from '../../data/queries';
-import { canOpenWorkspace } from '../../data/session';
+import { resolveWorkspaceLinks } from '../../data/session';
+import { env } from '../../env';
 import styles from './AssistantTurn.module.css';
 import { ANSWER_FAILED, REASONING, STOPPED, TRY_AGAIN, usedTools } from './copy';
 import { Markdown } from './Markdown';
@@ -113,7 +114,7 @@ interface AssistantTurnProps {
 export function AssistantTurn({ view, onRetry }: AssistantTurnProps) {
   const stepsId = useId();
   const reasoningId = useId();
-  const allowWikiLinks = canOpenWorkspace(useMe().data);
+  const { wikiOrigin } = resolveWorkspaceLinks(useMe().data, env.workspaceUrl);
   const [stepsOpen, setStepsOpen] = useState(false);
   const [reasoningOpen, setReasoningOpen] = useState(false);
   const running = isActive(view.phase);
@@ -159,7 +160,7 @@ export function AssistantTurn({ view, onRetry }: AssistantTurnProps) {
           </div>
         </div>
       )}
-      {view.text && <Markdown text={view.text} allowWikiLinks={allowWikiLinks} />}
+      {view.text && <Markdown text={view.text} wikiOrigin={wikiOrigin} />}
       {view.phase === 'stopped' && <p className={styles.stopped}>{STOPPED}</p>}
       {view.phase === 'failed' && (
         <div className={styles.error}>

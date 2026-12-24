@@ -12,6 +12,7 @@ const NAMED: Record<string, string> = {
   '/tracking': 'Tracking',
   '/assistant': 'Assistant',
   '/watchlist': 'Watchlist',
+  '/profile': 'Account',
 };
 
 function decode(part: string): string {

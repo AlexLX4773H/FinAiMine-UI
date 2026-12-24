@@ -38,6 +38,59 @@ function extractNginxBlock(content: string, headerPattern: RegExp): string {
   throw new Error(`Unclosed nginx block for ${headerPattern.source}`);
 }
 
+/** Unescapes a double-quoted nginx token using ngx_conf_read_token rules. */
+function unescapeNginxQuoted(token: string): string {
+  let out = '';
+  for (let i = 0; i < token.length; i += 1) {
+    if (token[i] === '\\' && i + 1 < token.length) {
+      const next = token[i + 1];
+      if (next === '\\' || next === '"' || next === "'") {
+        out += next;
+        i += 1;
+        continue;
+      }
+      if (next === 'n') {
+        out += '\n';
+        i += 1;
+        continue;
+      }
+      if (next === 'r') {
+        out += '\r';
+        i += 1;
+        continue;
+      }
+      if (next === 't') {
+        out += '\t';
+        i += 1;
+        continue;
+      }
+    }
+    out += token[i];
+  }
+  return out;
+}
+
+function compileRawPathMatcher(content: string): (requestUri: string) => boolean {
+  const rawPathMap = extractNginxBlock(content, /map\s+\$request_uri\s+\$raw_path\s*\{/);
+  const rawMatch = /"~([^"]+)"\s+\$1;/.exec(rawPathMap);
+  expect(rawMatch).not.toBeNull();
+  const rawPathRe = new RegExp(unescapeNginxQuoted(rawMatch![1]));
+
+  const badPathMap = extractNginxBlock(content, /map\s+\$raw_path\s+\$bad_raw_path\s*\{/);
+  const rules: RegExp[] = [];
+  for (const match of badPathMap.matchAll(/"~(?!\*)([^"]+)"\s+1;|"~\*([^"]+)"\s+1;/g)) {
+    const pattern = match[1] ?? match[2];
+    const flags = match[2] !== undefined ? 'i' : '';
+    rules.push(new RegExp(unescapeNginxQuoted(pattern), flags));
+  }
+  expect(rules.length).toBeGreaterThanOrEqual(3);
+
+  return (requestUri: string) => {
+    const rawPath = rawPathRe.exec(requestUri)?.[1] ?? '';
+    return rules.some((re) => re.test(rawPath));
+  };
+}
+
 describe('container build guard', () => {
   it('defaults the Dockerfile to a same-origin api-mode, session-auth production build', () => {
     const args = parseDockerArgs(dockerfile);
@@ -124,46 +177,92 @@ describe('Dockerfile and .dockerignore', () => {
 });
 
 describe('deploy/nginx.conf.template', () => {
-  it('listens on 8080 (IPv4 and IPv6), uses dynamic resolver, and falls back to /index.html for SPA routes', () => {
+  it('listens on 8080 (IPv4 and IPv6), rejects missing Host, uses relative redirects, and falls back to /index.html for /profile', () => {
     expect(nginxTemplate).toMatch(/\blisten\s+8080;/);
     expect(nginxTemplate).toMatch(/\blisten\s+\[::\]:8080;/);
+    expect(nginxTemplate).toMatch(/\babsolute_redirect\s+off;/);
+    expect(nginxTemplate).toMatch(/if\s+\(\$http_host\s*=\s*""\)\s*\{\s*return\s+400;\s*\}/);
+    expect(nginxTemplate).toMatch(/if\s+\(\$bad_raw_path\)\s*\{\s*return\s+400;\s*\}/);
     expect(nginxTemplate).toMatch(/\bresolver\s+\$\{NGINX_RESOLVER\}\s+valid=10s\s+ipv6=off;/);
     expect(nginxTemplate).toMatch(/\bset\s+\$data_upstream\s+"\$\{DATA_UPSTREAM\}";/);
     expect(nginxTemplate).toMatch(/\bset\s+\$ai_upstream\s+"\$\{AI_UPSTREAM\}";/);
     expect(nginxTemplate).toMatch(/\btry_files\s+\$uri\s+\/index\.html;/);
+    // /profile is not shadowed by any Data proxy regex and falls through to SPA index.html.
+    expect(nginxTemplate).not.toMatch(/location\s+~\s+\^\/\([^)]*\bprofile\b/);
   });
 
-  it('proxies independent health probes and container liveness endpoint', () => {
+  it('rejects ambiguous raw paths (path only) while allowing encoded slashes in ?next= queries', () => {
+    const isRejected = compileRawPathMatcher(nginxTemplate);
+    for (const bad of [
+      '/health/..%2fetc',
+      '/health/..%2Fetc',
+      '/api/me%2f..%2fusers',
+      '/api/chat%5cadmin',
+      '/api/chat\\admin',
+      '/api/me/./profile',
+      '/api/me/../users',
+      '/api/me/%2e%2e/users',
+      '/api/me/%2E/profile',
+      '/api/me/.',
+      '/api/me/..',
+      '/api//me',
+      '//evil.example/',
+      '/api/me%00',
+      '/api/me%0d%0a',
+    ]) {
+      expect(isRejected(bad), `expected ${bad} to be rejected`).toBe(true);
+    }
+
+    for (const good of [
+      '/',
+      '/profile',
+      '/ui/login?next=https%3A%2F%2Fdashboard.example.com%2Fstocks',
+      '/ui/signup?next=https%3A%2F%2Fdashboard.example.com%2F..%2Ffoo',
+      '/api/stocks/M%26M',
+      '/api/me/profile',
+      '/api/me/access-requests/12/withdraw',
+      '/assets/index-123.js',
+      '/logo.svg',
+      '/workspace/',
+    ]) {
+      expect(isRejected(good), `expected ${good} to be allowed`).toBe(false);
+    }
+  });
+
+  it('proxies fixed health probe URIs and rejects any other /health/* suffix', () => {
     expect(extractNginxBlock(nginxTemplate, /location\s+=\s+\/healthz\s*\{/)).toContain('return 200');
     const dataHealth = extractNginxBlock(nginxTemplate, /location\s+=\s+\/health\/data\s*\{/);
     expect(dataHealth).toContain('${DATA_UPSTREAM}/api/health');
+    expect(dataHealth).toContain('proxy_set_header X-Forwarded-Host "";');
     expect(dataHealth).toContain('Cache-Control "no-store"');
     const aiHealth = extractNginxBlock(nginxTemplate, /location\s+=\s+\/health\/ai\s*\{/);
     expect(aiHealth).toContain('${AI_UPSTREAM}/api/health');
+    expect(aiHealth).toContain('proxy_set_header X-Forwarded-Host "";');
     expect(aiHealth).toContain('Cache-Control "no-store"');
+    expect(extractNginxBlock(nginxTemplate, /location\s+\/health\/\s*\{/)).toContain('return 404;');
   });
 
-  it('proxies AI chat and WebSockets preserving Host and Origin for origin checks with UI cookie only', () => {
-    for (const pattern of [
-      /location\s+\/api\/chat\/\s*\{/,
-      /location\s+=\s+\/api\/chat\s*\{/,
-      /location\s+\/ws\/\s*\{/,
-      /location\s+=\s+\/ws\s*\{/,
-    ]) {
+  it('proxies AI chat with exact segment boundary, disables /ws, and strips forwarded-host and upgrade headers', () => {
+    for (const pattern of [/location\s+\/api\/chat\/\s*\{/, /location\s+=\s+\/api\/chat\s*\{/]) {
       const block = extractNginxBlock(nginxTemplate, pattern);
       expect(block).toContain('proxy_pass $ai_upstream;');
       expect(block).toContain('proxy_http_version 1.1;');
       expect(block).toContain('proxy_set_header Host $http_host;');
+      expect(block).toContain('proxy_set_header X-Forwarded-Host "";');
       expect(block).toContain('proxy_set_header Cookie $ui_session_cookie_header;');
       expect(block).toContain('proxy_set_header X-FinAiMine-Session-Scope "ui";');
-      expect(block).toContain('proxy_set_header Upgrade $http_upgrade;');
-      expect(block).toContain('proxy_set_header Connection $connection_upgrade;');
+      expect(block).toContain('proxy_set_header Upgrade "";');
+      expect(block).toContain('proxy_set_header Connection "";');
       expect(block).toContain('proxy_buffering off;');
       expect(block).not.toMatch(/proxy_set_header\s+Origin\b/);
     }
+    expect(extractNginxBlock(nginxTemplate, /location\s+=\s+\/ws\s*\{/)).toContain('return 404;');
+    expect(extractNginxBlock(nginxTemplate, /location\s+\/ws\/\s*\{/)).toContain('return 404;');
+    expect(nginxTemplate).not.toContain('$http_upgrade');
+    expect(nginxTemplate).not.toContain('proxy_set_header X-Forwarded-Host $http_host;');
   });
 
-  it('isolates UI and workspace session cookies across platform APIs, /ui/, and Data workspace routes', () => {
+  it('isolates UI and workspace session cookies and blocks WebSocket upgrades to Data', () => {
     expect(nginxTemplate).toMatch(/map\s+\$http_cookie\s+\$ui_session_cookie_header/);
     expect(nginxTemplate).toContain('finaimine_ui_session=');
     expect(nginxTemplate).toMatch(/map\s+\$http_cookie\s+\$workspace_session_cookie_header/);
@@ -175,42 +274,41 @@ describe('deploy/nginx.conf.template', () => {
     expect(aiHealth).toContain('proxy_set_header Cookie "";');
 
     const uiAuthBlock = extractNginxBlock(nginxTemplate, /location\s+\/ui\/\s*\{/);
-    expect(uiAuthBlock).toContain('proxy_pass $data_upstream;');
-    expect(uiAuthBlock).toContain('proxy_set_header Cookie $ui_session_cookie_header;');
-    expect(uiAuthBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "ui";');
-    expect(uiAuthBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
-    expect(uiAuthBlock).toContain('proxy_cookie_domain off;');
-
     const platformApiBlock = extractNginxBlock(
       nginxTemplate,
       /location\s+~\s+\^\/api\/\(me\|market\|search\|stocks\|index\|news\|funds\|tracking\)/,
     );
-    expect(platformApiBlock).toContain('proxy_pass $data_upstream;');
-    expect(platformApiBlock).toContain('proxy_set_header Cookie $ui_session_cookie_header;');
-    expect(platformApiBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "ui";');
-    expect(platformApiBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
-    expect(platformApiBlock).toContain('proxy_cookie_domain off;');
-
     const workspaceApiBlock = extractNginxBlock(nginxTemplate, /location\s+\/api\/\s*\{/);
-    expect(workspaceApiBlock).toContain('proxy_pass $data_upstream;');
-    expect(workspaceApiBlock).toContain('proxy_set_header Host $http_host;');
-    expect(workspaceApiBlock).toContain('proxy_set_header Cookie $workspace_session_cookie_header;');
-    expect(workspaceApiBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "workspace";');
-    expect(workspaceApiBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
-    expect(workspaceApiBlock).toContain('proxy_cookie_domain off;');
-
     const workspaceHomeBlock = extractNginxBlock(nginxTemplate, /location\s+=\s+\/workspace\/\s*\{/);
-    expect(workspaceHomeBlock).toContain('proxy_set_header Cookie $workspace_session_cookie_header;');
-    expect(workspaceHomeBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "workspace";');
-
     const authBlock = extractNginxBlock(nginxTemplate, /location\s+~\s+\^\/\(login\|switch-account\|logout\|account/);
+
+    for (const block of [uiAuthBlock, platformApiBlock]) {
+      expect(block).toContain('proxy_pass $data_upstream;');
+      expect(block).toContain('proxy_set_header Host $http_host;');
+      expect(block).toContain('proxy_set_header X-Forwarded-Host "";');
+      expect(block).toContain('proxy_set_header Cookie $ui_session_cookie_header;');
+      expect(block).toContain('proxy_set_header X-FinAiMine-Session-Scope "ui";');
+      expect(block).toContain('proxy_set_header Upgrade "";');
+      expect(block).toContain('proxy_set_header Connection "";');
+      expect(block).toContain('proxy_redirect ${DATA_URL}/ /;');
+      expect(block).toContain('proxy_cookie_domain off;');
+    }
+
+    for (const block of [workspaceApiBlock, workspaceHomeBlock, authBlock]) {
+      expect(block).toContain('proxy_pass $data_upstream;');
+      expect(block).toContain('proxy_set_header Host $http_host;');
+      expect(block).toContain('proxy_set_header X-Forwarded-Host "";');
+      expect(block).toContain('proxy_set_header Cookie $workspace_session_cookie_header;');
+      expect(block).toContain('proxy_set_header X-FinAiMine-Session-Scope "workspace";');
+      expect(block).toContain('proxy_set_header Upgrade "";');
+      expect(block).toContain('proxy_set_header Connection "";');
+      expect(block).toContain('proxy_redirect ${DATA_URL}/ /;');
+      expect(block).toContain('proxy_cookie_domain off;');
+    }
+
+    expect(extractNginxBlock(nginxTemplate, /location\s+=\s+\/workspace\s*\{/)).toContain('return 302 /workspace/;');
+    expect(workspaceHomeBlock).toContain('rewrite ^/workspace/$ / break;');
     expect(nginxTemplate).toContain('account|wiki|workspace-assistant|tracking-requests|static');
-    expect(authBlock).toContain('proxy_pass $data_upstream;');
-    expect(authBlock).toContain('proxy_set_header Host $http_host;');
-    expect(authBlock).toContain('proxy_set_header Cookie $workspace_session_cookie_header;');
-    expect(authBlock).toContain('proxy_set_header X-FinAiMine-Session-Scope "workspace";');
-    expect(authBlock).toContain('proxy_redirect ${DATA_URL}/ /;');
-    expect(authBlock).toContain('proxy_cookie_domain off;');
   });
 
   it('sets immutable long-term caching for /assets/, no-cache for index.html, security headers, and gzip', () => {

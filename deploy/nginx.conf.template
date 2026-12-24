@@ -1,11 +1,24 @@
-map $http_upgrade $connection_upgrade {
-    default upgrade;
-    ''      '';
-}
-
 map $http_x_forwarded_proto $forwarded_proto {
     default $http_x_forwarded_proto;
     ''      $scheme;
+}
+
+# Extract only the raw path before any query string so encoded slashes in
+# parameters such as ?next=https%3A%2F%2Fdashboard.example.com%2F are allowed.
+map $request_uri $raw_path {
+    "~^([^?]*)" $1;
+    default     "";
+}
+
+# Reject ambiguous raw paths before nginx normalizes them or selects a location:
+# - encoded slash (%2f), backslash (%5c), encoded control chars, or literal backslash
+# - literal or percent-encoded dot segments (/./, /../, /%2e/, /%2e%2e/)
+# - repeated slashes (//)
+map $raw_path $bad_raw_path {
+    default 0;
+    "~*(?:%2f|%5c|%0[0-9a-f]|%1[0-9a-f]|%7f|\\\\)" 1;
+    "~*(?:^|/)(?:\\.|%2e){1,2}(?:/|$)" 1;
+    "~*//" 1;
 }
 
 # Isolate Dashboard UI and Data workspace session cookies at the proxy boundary so
@@ -24,6 +37,7 @@ server {
     listen 8080;
     listen [::]:8080;
     server_name _;
+    absolute_redirect off;
 
     root /usr/share/nginx/html;
     index index.html;
@@ -46,6 +60,16 @@ server {
     add_header Referrer-Policy "same-origin" always;
     add_header X-Frame-Options "DENY" always;
 
+    # Reject missing Host headers (e.g., HTTP/1.0 requests) and ambiguous raw paths
+    # before selecting a location or forwarding upstream.
+    if ($http_host = "") {
+        return 400;
+    }
+
+    if ($bad_raw_path) {
+        return 400;
+    }
+
     # UI container liveness (independent of Data and AI).
     location = /healthz {
         default_type application/json;
@@ -56,14 +80,17 @@ server {
         return 200 '{"ok":true}';
     }
 
-    # Independent upstream health probes.
+    # Independent upstream health probes with fixed upstream URIs.
     location = /health/data {
         set $data_health "${DATA_UPSTREAM}/api/health";
         proxy_pass $data_health;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host "";
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_set_header Cookie "";
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
         proxy_connect_timeout 3s;
         proxy_read_timeout 5s;
         proxy_send_timeout 5s;
@@ -78,8 +105,11 @@ server {
         proxy_pass $ai_health;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host "";
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_set_header Cookie "";
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
         proxy_connect_timeout 3s;
         proxy_read_timeout 5s;
         proxy_send_timeout 5s;
@@ -89,21 +119,26 @@ server {
         add_header X-Frame-Options "DENY" always;
     }
 
-    # AI chat API (SSE streaming and optional WebSocket upgrades).
-    # Keep Host as $http_host and leave Origin untouched so AI origin checks
-    # allow same-origin LAN clients while still rejecting cross-site origins.
+    # Reject any other /health/* suffix instead of proxying or serving the SPA.
+    location /health/ {
+        return 404;
+    }
+
+    # AI chat API (SSE streaming).
+    # Keep Host as $http_host, clear X-Forwarded-Host, and leave Origin untouched so
+    # AI origin checks allow same-origin clients while rejecting cross-site origins.
     location = /api/chat {
         proxy_pass $ai_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Host "";
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_set_header Cookie $ui_session_cookie_header;
         proxy_set_header X-FinAiMine-Session-Scope "ui";
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
         proxy_buffering off;
         proxy_cache off;
         proxy_request_buffering off;
@@ -118,12 +153,12 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Host "";
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_set_header Cookie $ui_session_cookie_header;
         proxy_set_header X-FinAiMine-Session-Scope "ui";
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
         proxy_buffering off;
         proxy_cache off;
         proxy_request_buffering off;
@@ -132,56 +167,28 @@ server {
         proxy_send_timeout 660s;
     }
 
-    # AI WebSocket endpoints.
+    # No WebSocket routes are registered on AI or Data; reject /ws explicitly.
     location = /ws {
-        proxy_pass $ai_upstream;
-        proxy_http_version 1.1;
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $http_host;
-        proxy_set_header X-Forwarded-Proto $forwarded_proto;
-        proxy_set_header Cookie $ui_session_cookie_header;
-        proxy_set_header X-FinAiMine-Session-Scope "ui";
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_buffering off;
-        proxy_cache off;
-        proxy_connect_timeout 5s;
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
+        return 404;
     }
 
     location /ws/ {
-        proxy_pass $ai_upstream;
-        proxy_http_version 1.1;
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $http_host;
-        proxy_set_header X-Forwarded-Proto $forwarded_proto;
-        proxy_set_header Cookie $ui_session_cookie_header;
-        proxy_set_header X-FinAiMine-Session-Scope "ui";
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_buffering off;
-        proxy_cache off;
-        proxy_connect_timeout 5s;
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
+        return 404;
     }
 
-    # Scoped Dashboard UI auth routes (/ui/login, /ui/switch, /ui/logout, /ui/csrf, /ui/whoami).
+    # Scoped Dashboard UI auth routes (/ui/login, /ui/signup*, /ui/switch, /ui/logout, /ui/csrf, /ui/whoami).
     location /ui/ {
         proxy_pass $data_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Host "";
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_set_header Cookie $ui_session_cookie_header;
         proxy_set_header X-FinAiMine-Session-Scope "ui";
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
         proxy_redirect ${DATA_URL}/ /;
         proxy_cookie_domain off;
         proxy_buffering off;
@@ -190,19 +197,19 @@ server {
         proxy_send_timeout 60s;
     }
 
-    # Dashboard platform APIs on Data always use the UI session cookie only.
+    # Dashboard platform APIs on Data (/api/me/* including profile/email/password/access-requests) use the UI cookie only.
     location ~ ^/api/(me|market|search|stocks|index|news|funds|tracking)(/|$) {
         proxy_pass $data_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Host "";
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_set_header Cookie $ui_session_cookie_header;
         proxy_set_header X-FinAiMine-Session-Scope "ui";
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
         proxy_redirect ${DATA_URL}/ /;
         proxy_cookie_domain off;
         proxy_buffering off;
@@ -218,12 +225,12 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Host "";
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_set_header Cookie $workspace_session_cookie_header;
         proxy_set_header X-FinAiMine-Session-Scope "workspace";
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
         proxy_redirect ${DATA_URL}/ /;
         proxy_cookie_domain off;
         proxy_buffering off;
@@ -232,7 +239,8 @@ server {
         proxy_send_timeout 60s;
     }
 
-    # Convenience entry point to Data's Jobs landing page on the same origin.
+    # Local convenience entry point to Data's Jobs landing page on the same origin.
+    # On public dashboard hosts, Data denies the rewritten "/" route with 404.
     location = /workspace {
         return 302 /workspace/;
     }
@@ -244,10 +252,12 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Host "";
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_set_header Cookie $workspace_session_cookie_header;
         proxy_set_header X-FinAiMine-Session-Scope "workspace";
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
         proxy_redirect ${DATA_URL}/ /;
         proxy_cookie_domain off;
         proxy_connect_timeout 5s;
@@ -261,12 +271,12 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Host "";
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_set_header Cookie $workspace_session_cookie_header;
         proxy_set_header X-FinAiMine-Session-Scope "workspace";
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
         proxy_redirect ${DATA_URL}/ /;
         proxy_cookie_domain off;
         proxy_buffering off;
@@ -290,6 +300,7 @@ server {
         add_header X-Frame-Options "DENY" always;
     }
 
+    # SPA fallback (includes /profile and other client routes).
     location / {
         try_files $uri /index.html;
     }
