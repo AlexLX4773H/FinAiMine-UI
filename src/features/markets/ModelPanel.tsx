@@ -70,7 +70,7 @@ function Estimates({ title, glyph, rows }: { title: string; glyph: string; rows:
   );
 }
 
-function ModelBody({ model }: { model: OverviewModel }) {
+export function ModelBody({ model }: { model: OverviewModel }) {
   // The estimates stay hidden unless some stocks beat the baseline, whatever else the data carries.
   const beating = model.rows_beating > 0;
   return (

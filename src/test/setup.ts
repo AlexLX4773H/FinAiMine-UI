@@ -7,4 +7,5 @@ class ResizeObserverStub {
   disconnect() {}
 }
 globalThis.ResizeObserver ??= ResizeObserverStub;
-Element.prototype.scrollIntoView ??= () => undefined;
+// A test file that asks for the node environment has no Element.
+if (typeof Element !== 'undefined') Element.prototype.scrollIntoView ??= () => undefined;

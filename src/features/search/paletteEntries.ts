@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import type { FundRow, SearchResult, StockRow } from '../../data/contract';
-import { ASSISTANT, FUNDS, MARKETS, NEWS, STOCKS, TRACKING, WATCHLIST } from '../../app/layout/navItems';
+import { ASSISTANT, FUNDS, MARKETS, NEWS, PORTFOLIO, STOCKS, TRACKING, WATCHLIST } from '../../app/layout/navItems';
 import { MAX_QUESTION_CHARS } from '../assistant/copy';
 import type { WatchItem } from '../../lib/prefs/schema';
 
@@ -116,8 +116,8 @@ export function pageEntries(
 ): PageEntry[] {
   const q = query.trim().toLowerCase();
   const items = mobile
-    ? [MARKETS, STOCKS, FUNDS, NEWS, TRACKING, ASSISTANT, WATCHLIST]
-    : [MARKETS, STOCKS, FUNDS, NEWS, TRACKING, ASSISTANT];
+    ? [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, TRACKING, ASSISTANT, WATCHLIST]
+    : [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, TRACKING, ASSISTANT];
   return items
     .filter((item) => q === '' || ` ${item.label.toLowerCase()}`.includes(` ${q}`))
     .map(({ to, label, Icon }) => {

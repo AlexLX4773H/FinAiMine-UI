@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useBand } from '../../app/layout/bands';
+import { CompanyLogo } from '../../components/CompanyLogo';
 import { Change } from '../../components/Change';
 import { DataTable, type Column } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
@@ -58,9 +59,14 @@ function columns(compact: boolean, list: ListId, spark: Array<number | null>): C
   const symbol: Column<StockRow> = {
     id: 'symbol',
     header: 'Symbol',
-    cell: (r) => <span className={styles.symbol}>{r.symbol}</span>,
+    cell: (r) => (
+      <span className={styles.symbolCell}>
+        <CompanyLogo url={r.logo_url} name={r.name} />
+        <span className={styles.symbol}>{r.symbol}</span>
+      </span>
+    ),
     // Phone: as wide as the longest symbol needs. Otherwise a cap, so a long one is cut with its full name on hover.
-    width: compact ? undefined : '128px',
+    width: compact ? undefined : '148px',
     truncate: !compact,
     title: (r) => r.symbol,
   };

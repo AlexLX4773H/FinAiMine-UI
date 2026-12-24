@@ -5,6 +5,7 @@ import Funds from '../pages/Funds';
 import Markets from '../pages/Markets';
 import News from '../pages/News';
 import NotFound from '../pages/NotFound';
+import Portfolio from '../pages/Portfolio';
 import Profile from '../pages/Profile';
 import Stock from '../pages/Stock';
 import Stocks from '../pages/Stocks';
@@ -24,6 +25,7 @@ export function AppRoutes() {
         }
       >
         <Route index element={<Markets />} />
+        <Route path="portfolio" element={<Portfolio />} />
         <Route path="stocks" element={<Stocks />} />
         <Route path="stocks/:symbol" element={<Stock />} />
         <Route path="funds" element={<Funds />} />

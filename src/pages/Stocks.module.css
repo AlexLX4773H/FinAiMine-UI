@@ -5,7 +5,8 @@
   gap: var(--space-3);
   height: 100%;
   min-height: 0;
-  padding: var(--space-4) var(--space-6);
+  /* 16px at the sides, not the 24px of other pages: with a logo beside each symbol the default columns need it at 1440px. */
+  padding: var(--space-4);
 }
 
 .header {
@@ -84,11 +85,11 @@
 }
 
 .panel :is(th, td):first-child {
-  padding-inline: var(--space-1);
+  padding-inline: 2px;
 }
 
 .panel :is(th, td):last-child {
-  padding-right: var(--space-3);
+  padding-right: var(--space-2);
 }
 
 /* Text beside figures, and figures beside text, need a clear gap: 16px, not the 8px of two cells. */
@@ -108,13 +109,13 @@
  * with the column, as measured, and about 20px over it for a font that sets a little wider (e2e/table-fit.spec.ts holds it
  * to both sides).
  */
-@container screener-table (max-width: 972px) {
+@container screener-table (max-width: 988px) {
   .panel [data-col='spark_30'] {
     display: none;
   }
 
   .panel :is(th, td):has(+ [data-col='spark_30']:last-child) {
-    padding-right: var(--space-3);
+    padding-right: var(--space-2);
   }
 }
 

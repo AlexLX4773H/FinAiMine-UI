@@ -2,10 +2,10 @@ import type { MouseEvent } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useServiceStatus } from '../services/serviceStatus';
 import styles from './BottomBar.module.css';
-import { ASSISTANT, FUNDS, MARKETS, NAV_ICON_SIZE, NAV_ICON_STROKE, NEWS, STOCKS, WATCHLIST } from './navItems';
+import { ASSISTANT, FUNDS, MARKETS, NAV_ICON_SIZE, NAV_ICON_STROKE, NEWS, PORTFOLIO, STOCKS, WATCHLIST } from './navItems';
 import { ASSISTANT_WORKING, useAssistantActive, useAssistantHref, useAssistantWorkingAway } from './useAssistantWorking';
 
-const ITEMS = [MARKETS, STOCKS, FUNDS, NEWS, WATCHLIST];
+const ITEMS = [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, WATCHLIST];
 const cellClass = (isActive: boolean, disabled = false) =>
   `${styles.item} ${isActive ? styles.active : ''} ${disabled ? styles.disabled : ''}`;
 
@@ -22,7 +22,7 @@ export function BottomBar() {
   return (
     <nav aria-label="Main" className={styles.bar}>
       <ul className={styles.list}>
-        {ITEMS.map(({ to, label, Icon, end }) => (
+        {ITEMS.map(({ to, label, short, Icon, end }) => (
           <li key={to} className={styles.cell}>
             {dataUnavailable ? (
               <Link
@@ -33,12 +33,12 @@ export function BottomBar() {
                 onClick={prevent}
               >
                 <Icon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden />
-                <span>{label}</span>
+                <span>{short ?? label}</span>
               </Link>
             ) : (
               <NavLink to={to} end={end} className={({ isActive }) => cellClass(isActive)}>
                 <Icon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden />
-                <span>{label}</span>
+                <span>{short ?? label}</span>
               </NavLink>
             )}
           </li>

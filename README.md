@@ -2,29 +2,30 @@
 
 The dashboard for FinAiMine, a self-hosted research platform for Indian stocks and mutual funds.
 
-This is where you look at what the warehouse knows: how the market did today, which stocks saw unusual delivery, what the news is saying, and how a share compares with the Nifty 50. If you're learning, explanations are built in. If you already read charts, you get indicators, drawings and your own formulas.
+This is where you look at what the warehouse knows: how the market did today, which stocks saw unusual delivery, what the news is saying, and how a share compares with the Nifty 50. Upload your broker's holdings file and it shows your own portfolio the same way. If you're learning, explanations are built in. If you already read charts, you get indicators, drawings and your own formulas.
 
 It holds no market data itself. It is a React app served by nginx, which passes requests on to the other two repositories:
 
 | Repository | What the dashboard uses it for | Default port |
 |---|---|---|
 | **FinAiMine-UI** (this one) | The dashboard you open in a browser | 5173 |
-| [FinAiMine-Data](https://github.com/AlexLX4773H/FinAiMine-Data) | Sign-in, prices, funds, news, watchlists and tracking requests | 8090 |
+| [FinAiMine-Data](https://github.com/AlexLX4773H/FinAiMine-Data) | Sign-in, prices, funds, news, watchlists, portfolios and tracking requests | 8090 |
 | [FinAiMine-AI](https://github.com/AlexLX4773H/FinAiMine-AI) | The Assistant page | 8000 |
 
-**Contents:** [What you can do](#what-you-can-do) · [When a service is missing](#when-a-service-is-missing) · [Before you start](#before-you-start) · [Windows](#deploy-on-windows) · [Linux](#deploy-on-linux) · [CasaOS](#deploy-on-casaos) · [Settings](#settings) · [Update or rebuild](#update-or-rebuild) · [Development](#development)
+**Contents:** [What you can do](#what-you-can-do) · [Your portfolio](#your-portfolio) · [When a service is missing](#when-a-service-is-missing) · [Before you start](#before-you-start) · [Windows](#deploy-on-windows) · [Linux](#deploy-on-linux) · [CasaOS](#deploy-on-casaos) · [Settings](#settings) · [Update or rebuild](#update-or-rebuild) · [Development](#development)
 
 ## What you can do
 
 | Page | What it shows |
 |---|---|
 | **Markets** | The Nifty 50, a market map, gainers and losers, market breadth, sentiment and a model summary |
-| **Stocks** | A screener for tracked stocks, with filters and columns you choose |
+| **My Portfolio** | Your own holdings from an uploaded file: value, day change, profit or loss, a chart against the Nifty 50, movers, a map, news sentiment and model estimates |
+| **Stocks** | A screener for tracked stocks, with company logos, filters and columns you choose |
 | **Stock detail** | A full chart, fundamentals, news and performance against the Nifty 50 |
 | **Funds** | NAV history and returns for tracked mutual funds |
 | **News** | Recent headlines with a sentiment label |
 | **Watchlist** | Your own list of stocks and funds, also docked beside every page |
-| **Tracking** | Search for a stock, ETF or fund that isn't tracked yet, ask for it to be added, and follow the request |
+| **Tracking** | Search for a stock, ETF or fund that isn't tracked yet, ask for it to be added, and follow the request. Upload a holdings file to ask for many at once |
 | **Assistant** | Ask questions in plain language and see which data was looked up |
 | **Account** (`/profile`) | Save an unverified email, change your password and request a higher access level |
 
@@ -35,6 +36,30 @@ The chart has common indicators such as SMA, EMA, RSI, MACD and Bollinger Bands.
 - **Model estimates appear with their baseline**, so you can judge whether they are useful.
 
 You can't place orders here, and nothing it shows is financial advice.
+
+## Your portfolio
+
+1. Export your **holdings** report from your broker or fund app. A trade book or order book won't work, because it lists trades and not what you hold.
+2. On **My Portfolio**, choose **Upload** and pick the file.
+3. Check what was found. You can correct a quantity or cost, choose between similar names, or leave a row out.
+4. Save it as a new portfolio, or replace one you saved earlier. You can keep up to 10, and **All portfolios** adds them up.
+
+Anything FinAiMine doesn't track yet is requested for you unless you untick that box. It shows a price after the admin approves the request and the next daily refresh has run. Until then the page lists it and leaves it out of the totals.
+
+| File | What is read |
+|---|---|
+| CSV, TSV, Excel (`.xlsx`, `.xls`, `.xlsm`) or a saved HTML table | A table with a column for the name, symbol or ISIN and one for the quantity. A cost column is optional |
+| PDF | A CAMS or KFintech fund statement, an NSDL or CDSL statement, or a broker report with text in it. A scanned picture can't be read |
+
+The column names used by Zerodha, Groww, Upstox, Angel One and other apps are recognised, but only the Zerodha Kite CSV headings were checked against a published example. The rest are best guesses, tested on made-up files. Apps change their exports, so compare the review list with your app before saving. If a file isn't read well, make a CSV with the headings `Symbol`, `ISIN`, `Quantity` and `Average cost`.
+
+Limits are 10 MB, 500 holdings and 60 PDF pages. Government and corporate bonds, gold bonds, foreign shares and partly paid shares can't be used, and the review list says so.
+
+**What leaves your device.** The browser reads the file itself. The file and any PDF password are never sent. Names and codes go to your FinAiMine-Data server to be matched, then the quantities and costs you confirm are saved there under your account. Other dashboard users can't see them. Someone with access to the server can, including Contributors, who can run code on it.
+
+**What the figures mean.** Stocks use the latest close and funds their latest NAV, with the dates shown. Profit or loss counts only holdings whose cost is known. The chart applies today's holdings to past prices, so it isn't your account's history.
+
+**Logos** are links to Wikimedia, found by FinAiMine-Data. Your browser loads each picture from there, so Wikimedia sees your IP address but not the page you were on. A company without a confirmed logo shows its initials.
 
 ## When a service is missing
 
@@ -47,7 +72,7 @@ The dashboard starts and loads by itself. If another service can't be reached, a
 
 ## Before you start
 
-You need Git and Docker with Compose v2 (`docker compose version` should print a version). Node.js isn't needed, because the build happens inside Docker.
+You need Git and Docker with Compose v2 (`docker compose version` should print a version). Node.js isn't needed, because the build happens inside Docker. The build needs internet access to `registry.npmjs.org` and `cdn.sheetjs.com`, where the spreadsheet reader is published.
 
 Accounts come from FinAiMine-Data, so deploy that first. Its admin creates users on the **Users** page, and the same username and password work here. If the admin enables self-sign-up (`JOBRUNNER_SIGNUP_ENABLED=true` on Data), the sign-in screen replaces the admin-only notice with a **Create an account** link that creates a `viewer` account.
 
@@ -246,6 +271,9 @@ This container stores nothing, so there is no data to delete here. Watchlists an
 | The banner says Data or AI can't be reached | Run the connection checks above, then check `DATA_URL`, `AI_URL` and the other machine's firewall |
 | Signing in doesn't bring you back to the dashboard, or chat is refused | Add the exact address you use to `JOBRUNNER_RETURN_ORIGINS` on Data and `UI_ORIGINS` on AI |
 | Pages load but are empty | Run the full pipeline once in the Data workspace |
+| An upload says the instrument lists aren't loaded, or every row is unmatched | Run **Instrument lists (NSE, BSE, AMFI)** once in the Data workspace |
+| Every stock shows initials instead of a logo | Run **Company logos (Wikidata, Wikipedia)** once in the Data workspace |
+| The build stops at `npm ci` with a `cdn.sheetjs.com` error | Allow that address through your firewall or proxy, then build again |
 | Port 5173 is already in use | Change `UI_PORT` |
 
 ## Development

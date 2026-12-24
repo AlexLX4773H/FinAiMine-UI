@@ -1,0 +1,30 @@
+.tile {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: 4px;
+  color: var(--silver);
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 600;
+  user-select: none;
+}
+
+.tile[data-initials]::before {
+  content: attr(data-initials);
+}
+
+.tile:not([data-initials]) {
+  background: var(--platinum);
+  padding: 1px;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

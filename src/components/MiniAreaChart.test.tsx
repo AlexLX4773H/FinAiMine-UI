@@ -84,4 +84,18 @@ describe('MiniAreaChart', () => {
     expect(screen.getByText('3 Dec')).toBeInTheDocument();
     expect(screen.getByText('9 Dec')).toBeInTheDocument();
   });
+
+  it('draws a second series as its own line, breaks it at a gap, and reads out where it went', () => {
+    const { container } = render(
+      <MiniAreaChart
+        points={points}
+        label="Your holdings"
+        formatValue={level}
+        formatDate={sessionDate}
+        reference={{ label: 'Nifty 50, same start', values: [100, 102, null, 104, 103] }}
+      />,
+    );
+    expect(segments((container.querySelector('path[data-part="reference"]') as Element).getAttribute('d'))).toBe(2);
+    expect(screen.getByRole('img')).toHaveAccessibleName(/up 21\.00%\. Nifty 50, same start: 100\.00 to 103\.00$/);
+  });
 });

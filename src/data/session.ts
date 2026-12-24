@@ -158,7 +158,7 @@ export function refreshUiPermissionCaches(client: QueryClient, includeAll: boole
     ? (query: { queryKey: readonly unknown[] }) => query.queryKey[0] !== 'me'
     : (query: { queryKey: readonly unknown[] }) => {
         const root = query.queryKey[0];
-        return root === 'overview' || root === 'stocks' || (root === 'stock' && query.queryKey.length === 2) || root === 'chat';
+        return root === 'overview' || root === 'portfolio' || root === 'stocks' || (root === 'stock' && query.queryKey.length === 2) || root === 'chat';
       };
   void client.cancelQueries({ predicate });
   client.removeQueries({ predicate, type: 'inactive' });

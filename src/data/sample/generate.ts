@@ -15,6 +15,7 @@ import type { DataSource } from '../types';
 import { SAMPLE_AS_OF } from './dates';
 import { newsResponse } from './news';
 import { overview } from './overview';
+import { createSamplePortfolios } from './portfolio';
 import { search } from './search';
 import { SAMPLE_SOURCE, SPARK_LEN, type FundData, type StockData, type World } from './types';
 import { buildWorld, inRange } from './world';
@@ -40,6 +41,25 @@ export function createSampleSource(seed = 20261209): DataSource {
     }));
     const seen = new Set(tracked.map((c) => c.symbol.toUpperCase()));
     return [...tracked, ...EXTRA_SAMPLE_CANDIDATES.filter((c) => !seen.has(c.symbol.toUpperCase()))];
+  };
+
+  const requestTracking = async (symbol: string): Promise<TrackingRequest> => {
+    const normalized = symbol.trim().toUpperCase();
+    const existing = requests.get(normalized);
+    if (existing) return existing;
+    const candidate = allCandidates().find((c) => c.symbol.toUpperCase() === normalized);
+    const tracked = get().stockBySymbol.has(normalized);
+    const entry: TrackingRequest = {
+      symbol: candidate?.symbol ?? normalized,
+      name: candidate?.name ?? normalized,
+      exchange: candidate?.exchange ?? 'NSE',
+      type: candidate?.type ?? 'EQUITY',
+      requested_at: `${SAMPLE_AS_OF}T10:00:00+05:30`,
+      configured: tracked,
+      configured_at: tracked ? `${SAMPLE_AS_OF}T10:00:00+05:30` : null,
+    };
+    requests.set(normalized, entry);
+    return entry;
   };
 
   const stockOf = (symbol: string): StockData => {
@@ -112,23 +132,10 @@ export function createSampleSource(seed = 20261209): DataSource {
       );
     },
     trackingRequests: async () => [...requests.values()],
-    requestTracking: async (symbol) => {
-      const normalized = symbol.trim().toUpperCase();
-      const existing = requests.get(normalized);
-      if (existing) return existing;
-      const candidate = allCandidates().find((c) => c.symbol.toUpperCase() === normalized);
-      const tracked = get().stockBySymbol.has(normalized);
-      const entry: TrackingRequest = {
-        symbol: candidate?.symbol ?? normalized,
-        name: candidate?.name ?? normalized,
-        exchange: candidate?.exchange ?? 'NSE',
-        type: candidate?.type ?? 'EQUITY',
-        requested_at: `${SAMPLE_AS_OF}T10:00:00+05:30`,
-        configured: tracked,
-        configured_at: tracked ? `${SAMPLE_AS_OF}T10:00:00+05:30` : null,
-      };
-      requests.set(normalized, entry);
-      return entry;
-    },
+    requestTracking,
+    ...createSamplePortfolios(get, allCandidates, {
+      requested: (symbol) => requests.has(symbol),
+      request: requestTracking,
+    }),
   };
 }

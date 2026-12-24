@@ -48,6 +48,8 @@ export interface StockRow {
   symbol: string;
   ticker: string;
   name: string;
+  /** An https link to the company's logo. Null when none is known, absent on Data versions before it. */
+  logo_url?: string | null;
   /** Session of `close`. */
   date: string | null;
   close: number | null;
@@ -444,6 +446,138 @@ export interface TrackingRequest {
   configured_at: string | null;
   review_status?: TrackingReviewStatus | null;
   reviewed_at?: string | null;
+}
+
+// GET /api/me/portfolios
+export interface PortfolioItem {
+  id: string;
+  name: string;
+  /** Goes up with every change. A write names the version it was based on. */
+  version: number;
+  holdings: number;
+  updated_at: string;
+}
+
+export interface PortfoliosResponse {
+  portfolios: PortfolioItem[];
+  max_portfolios: number;
+  max_holdings: number;
+}
+
+export type InstrumentType = 'EQUITY' | 'ETF' | 'MUTUALFUND';
+/** `none`: never asked for. `configured`: tracked. The rest are the state of a request. */
+export type TrackingState = 'configured' | 'pending' | 'on_hold' | 'rejected' | 'none' | 'unknown';
+
+export interface PortfolioPoint {
+  date: string;
+  value: number | null;
+  /** The index's own close, not rebased. */
+  nifty: number | null;
+}
+
+export interface PortfolioHolding {
+  /** `EQ:<ISIN>`, `ETF:<ISIN>` or `MF:<AMFI code>`. */
+  key: string;
+  type: InstrumentType;
+  name: string;
+  /** Null for a fund. */
+  ticker: string | null;
+  symbol: string | null;
+  /** Null for a share or an ETF. */
+  scheme_code: string | null;
+  logo_url: string | null;
+  quantity: number;
+  /** Everything paid for it. Null when the file didn't say. */
+  cost: number | null;
+  average_cost: number | null;
+  /** The latest close or NAV, and its own date. */
+  price: number | null;
+  price_date: string | null;
+  value: number | null;
+  weight_pct: number | null;
+  day_change: number | null;
+  day_pct: number | null;
+  pnl: number | null;
+  pnl_pct: number | null;
+  spark_30: Spark;
+  tracking: TrackingState;
+  /** Why there is no price. */
+  reason: 'not_tracked' | 'waiting' | 'old_price' | null;
+}
+
+// GET /api/me/portfolios/{id}, where the id `all` adds every portfolio up
+export interface PortfolioOverview {
+  /** Latest stock market session in the warehouse. */
+  as_of: string | null;
+  stock_date: string | null;
+  fund_date: string | null;
+  holdings_total: number;
+  holdings_priced: number;
+  value: number | null;
+  /** Each holding's latest move. `counted` is how many had one. */
+  day: { change: number | null; pct: number | null; counted: number };
+  /** Only priced holdings with a known cost count, and `cost` is theirs alone. */
+  pnl: { amount: number | null; pct: number | null; cost: number | null; counted: number };
+  breadth: { up: number; down: number; unchanged: number; missing: number };
+  /** Today's holdings at past prices. Not the account's history. */
+  chart: { points: PortfolioPoint[]; counted: number; limited_by: string | null };
+  sentiment: OverviewSentiment | null;
+  /** Null when predictions are hidden for the signed-in user. */
+  model: OverviewModel | null;
+  /** Largest value first, unpriced ones last. */
+  holdings: PortfolioHolding[];
+}
+
+// POST /api/me/holdings/match
+export interface MatchQuery {
+  row: number;
+  isin?: string;
+  symbol?: string;
+  exchange?: string;
+  scheme_code?: string;
+  name?: string;
+}
+
+export interface MatchCandidate {
+  key: string;
+  type: InstrumentType;
+  name: string;
+  symbol: string | null;
+  scheme_code: string | null;
+  exchange: string;
+  tracking: TrackingState;
+}
+
+export type MatchReason = 'bad_isin' | 'foreign' | 'partly_paid' | 'bond' | 'not_listed' | 'name_only';
+
+export interface MatchedRow {
+  row: number;
+  /** `choose`: the person has to confirm which candidate it is. */
+  status: 'matched' | 'choose' | 'unmatched';
+  reason: MatchReason | null;
+  /** The first candidate, and only it, has exactly the words of the name asked for. */
+  exact: boolean;
+  candidates: MatchCandidate[];
+}
+
+export interface MatchResponse {
+  /** The day the instrument lists were loaded. */
+  lists_date: string | null;
+  rows: MatchedRow[];
+}
+
+// POST /api/me/holdings/track
+export interface TrackResult {
+  key: string;
+  status: TrackingState;
+  /** A new request was filed for it. */
+  created: boolean;
+}
+
+export interface HoldingInput {
+  key: string;
+  quantity: number;
+  cost: number | null;
 }
 
 // GET and PUT /api/me/state/{key}

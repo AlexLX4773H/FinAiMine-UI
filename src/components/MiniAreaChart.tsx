@@ -20,6 +20,8 @@ interface MiniAreaChartProps {
   formatTick?: (value: number) => string;
   /** Height of the plot in px. */
   height?: number;
+  /** A second line to read this one against, one value per point and in the same unit. Drawn in silver: it is the market. */
+  reference?: { label: string; values: ReadonlyArray<number | null> };
 }
 
 const DEFAULT_HEIGHT = 168;
@@ -88,13 +90,14 @@ function summary(label: string, first: Placed, last: Placed, formatValue: (v: nu
  * Gaps break the line. Drawn as a stretched SVG with non-scaling strokes, so it needs no measuring. Pointer hover reads
  * out one session; the summary in the accessible name carries the meaning for everyone else.
  */
-export function MiniAreaChart({ points, label, formatValue, formatDate, formatTick, height = DEFAULT_HEIGHT }: MiniAreaChartProps) {
+export function MiniAreaChart({ points, label, formatValue, formatDate, formatTick, height = DEFAULT_HEIGHT, reference }: MiniAreaChartProps) {
   const [hover, setHover] = useState<number | null>(null);
 
   const geometry = useMemo(() => {
     const usable = points.flatMap((p, index) => (p.value != null && Number.isFinite(p.value) ? [{ index, p, value: p.value }] : []));
     if (usable.length === 0) return null;
-    const values = usable.map((u) => u.value);
+    const against = (reference?.values ?? []).flatMap((value, index) => (value != null && Number.isFinite(value) ? [{ index, value }] : []));
+    const values = [...usable, ...against].map((u) => u.value);
     const lo = Math.min(...values);
     const hi = Math.max(...values);
     const pad = hi === lo ? Math.max(Math.abs(hi) * 0.01, 1) : (hi - lo) * DOMAIN_PAD;
@@ -108,10 +111,11 @@ export function MiniAreaChart({ points, label, formatValue, formatDate, formatTi
       placed,
       byIndex: new Map(placed.map((p) => [p.index, p])),
       line: groups.map(linePath).join(''),
+      reference: runs(against.map((u) => ({ ...u, date: points[u.index]?.date ?? '', x: xOf(u.index), y: yOf(u.value) }))).map(linePath).join(''),
       area: groups.map(areaPath).join(''),
       ticks: niceTicks(min, max, TICK_TARGET).map((value) => ({ value, y: yOf(value) })),
     };
-  }, [points]);
+  }, [points, reference]);
 
   if (!geometry) {
     return (
@@ -126,6 +130,10 @@ export function MiniAreaChart({ points, label, formatValue, formatDate, formatTi
   const last = placed[placed.length - 1];
   const hovered = hover == null ? null : byIndex.get(hover) ?? null;
   const tickText = formatTick ?? formatValue;
+  const known = (reference?.values ?? []).filter((v): v is number => v != null);
+  const referenceText = reference && known.length > 1 ? `. ${reference.label}: ${formatValue(known[0])} to ${formatValue(known[known.length - 1])}` : '';
+  const spoken = summary(label, first, last, formatValue, formatDate) + referenceText;
+  const hoveredReference = hovered && reference ? reference.values[hovered.index] ?? null : null;
 
   const readSession = (event: PointerEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -151,7 +159,7 @@ export function MiniAreaChart({ points, label, formatValue, formatDate, formatTi
         className={styles.plot}
         data-part="plot"
         role="img"
-        aria-label={summary(label, first, last, formatValue, formatDate)}
+        aria-label={spoken}
         onPointerMove={readSession}
         onPointerDown={readSession}
         onPointerLeave={() => setHover(null)}
@@ -162,6 +170,9 @@ export function MiniAreaChart({ points, label, formatValue, formatDate, formatTi
             <line key={t.value} className={styles.grid} x1={0} x2={BOX} y1={t.y} y2={t.y} vectorEffect="non-scaling-stroke" />
           ))}
           <path className={styles.area} data-part="area" d={geometry.area} />
+          {geometry.reference && (
+            <path className={styles.reference} data-part="reference" d={geometry.reference} fill="none" vectorEffect="non-scaling-stroke" />
+          )}
           <path className={styles.line} data-part="line" d={geometry.line} fill="none" vectorEffect="non-scaling-stroke" />
         </svg>
         <span className={styles.dot} style={{ left: `${last.x}%`, top: `${last.y}%` }} aria-hidden="true" />
@@ -172,6 +183,9 @@ export function MiniAreaChart({ points, label, formatValue, formatDate, formatTi
             <span className={styles.readout} style={{ left: `clamp(${READOUT_HALF_WIDTH}px, ${hovered.x}%, calc(100% - ${READOUT_HALF_WIDTH}px))` }} aria-hidden="true">
               <span className={styles.readoutDate}>{formatDate(hovered.date)}</span>
               <span className={styles.readoutValue}>{formatValue(hovered.value)}</span>
+              {hoveredReference !== null && (
+                <span className={styles.readoutReference}>{`${reference?.label} ${formatValue(hoveredReference)}`}</span>
+              )}
             </span>
           </>
         )}

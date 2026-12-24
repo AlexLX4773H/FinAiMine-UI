@@ -1,3 +1,4 @@
+import { CompanyLogo } from '../../components/CompanyLogo';
 import { Change } from '../../components/Change';
 import type { Column } from '../../components/DataTable';
 import { Missing } from '../../components/Missing';
@@ -154,10 +155,15 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
       return {
         id,
         header: 'Symbol',
-        cell: (r) => <span className={styles.symbol}>{r.symbol}</span>,
+        cell: (r) => (
+          <span className={styles.symbolCell}>
+            <CompanyLogo url={r.logo_url} name={r.name} size={18} />
+            <span className={styles.symbol}>{r.symbol}</span>
+          </span>
+        ),
         sortValue: (r) => r.symbol,
         sticky: true,
-        width: '112px',
+        width: '128px',
         truncate: true,
         title: (r) => r.symbol,
       };

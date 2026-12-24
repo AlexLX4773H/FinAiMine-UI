@@ -69,6 +69,13 @@ export function inr(v: number | null | undefined, dp = 2): string {
   return `${sign(s, false)}₹${s.text}`;
 }
 
+/** Rupees with an explicit sign, for a gain or a loss: `+₹1,240.00`. */
+export function inrSigned(v: number | null | undefined, dp = 2): string {
+  if (isMissing(v)) return MISSING;
+  const s = show(v, dp);
+  return `${sign(s, true)}₹${s.text}`;
+}
+
 function plainNumber(grouped: string): number {
   return Number(grouped.replace(/,/g, ''));
 }

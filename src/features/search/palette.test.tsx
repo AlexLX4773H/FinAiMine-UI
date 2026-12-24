@@ -297,7 +297,7 @@ describe('searching and going', () => {
     const desktop = await mount();
     await openWithKeys(desktop.user);
     const labels = () => screen.getAllByRole('option').map((o) => o.textContent);
-    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Tracking', 'Assistant']);
+    expect(labels()).toEqual(['Markets', 'My Portfolio', 'Stocks', 'Funds', 'News', 'Tracking', 'Assistant']);
     await desktop.user.click(await option('Assistant'));
     expect(pathname()).toBe('/assistant');
     desktop.unmount();
@@ -305,7 +305,7 @@ describe('searching and going', () => {
 
     const mobile = await mount({ width: 390 });
     await openWithKeys(mobile.user);
-    expect(labels()).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Tracking', 'Assistant', 'Watchlist']);
+    expect(labels()).toEqual(['Markets', 'My Portfolio', 'Stocks', 'Funds', 'News', 'Tracking', 'Assistant', 'Watchlist']);
   });
 
   it('the palette offers to ask and the ask entry sends', async () => {

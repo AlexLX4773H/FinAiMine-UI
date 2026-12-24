@@ -246,16 +246,16 @@ const barFits = (page: Page) =>
   });
 
 for (const width of [390, 320]) {
-  test(`the phone bottom bar has six whole cells at ${width}px, Assistant last`, async ({ page }, testInfo) => {
+  test(`the phone bottom bar has seven whole cells at ${width}px, Assistant last`, async ({ page }, testInfo) => {
     test.skip(!isMobile(testInfo.project.name), 'The bottom bar is a phone control.');
     await page.setViewportSize({ width, height: 700 });
     await page.goto('/watchlist');
     await expect(READY['/watchlist'](page)).toBeVisible();
 
     const cells = BAR(page).getByRole('link');
-    await expect(cells).toHaveText(['Markets', 'Stocks', 'Funds', 'News', 'Watchlist', 'Assistant']);
+    await expect(cells).toHaveText(['Markets', 'Portfolio', 'Stocks', 'Funds', 'News', 'Watchlist', 'Assistant']);
     const fit = await barFits(page);
-    expect(fit.count).toBe(6);
+    expect(fit.count).toBe(7);
     for (const cell of fit.cells) expect(cell, `${cell.name} at ${width}px`).toMatchObject({ fits: true, oneLine: true, overflowing: false });
     expect(fit.pageScrolls).toBe(false);
     expect(fit.barScrolls).toBe(false);

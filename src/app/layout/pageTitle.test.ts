@@ -4,6 +4,7 @@ import { pageTitle } from './pageTitle';
 describe('pageTitle', () => {
   it('names each page first, then the app', () => {
     expect(pageTitle('/')).toBe('Markets \u00B7 FinAiMine');
+    expect(pageTitle('/portfolio')).toBe('My Portfolio \u00B7 FinAiMine');
     expect(pageTitle('/stocks')).toBe('Stocks \u00B7 FinAiMine');
     expect(pageTitle('/funds/')).toBe('Funds \u00B7 FinAiMine');
     expect(pageTitle('/news')).toBe('News \u00B7 FinAiMine');

@@ -63,11 +63,13 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [react()],
+    // The file reader's worker imports its libraries as modules.
+    worker: { format: 'es' as const },
     build: {
       // The app ships as one script by the owner's decision: code-splitting would need a dynamic `import()`, which the
-      // imports rule forbids. The limit sits just above today's ~1,145 kB (the Assistant's markdown renderer added about
-      // 100 kB), so the warning comes back if the bundle grows.
-      chunkSizeWarningLimit: 1200,
+      // imports rule forbids. The limit sits just above today's ~1,282 kB, so the warning comes back if the bundle grows.
+      // The spreadsheet and PDF readers are not in it: they are in the file reader's worker, loaded when a file is picked.
+      chunkSizeWarningLimit: 1300,
     },
     server: {
       port: 5173,

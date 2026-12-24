@@ -6,6 +6,7 @@ const APP = 'FinAiMine';
 
 const NAMED: Record<string, string> = {
   '/': 'Markets',
+  '/portfolio': 'My Portfolio',
   '/stocks': 'Stocks',
   '/funds': 'Funds',
   '/news': 'News',

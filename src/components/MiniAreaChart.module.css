@@ -54,6 +54,14 @@
   stroke-linejoin: round;
 }
 
+/* The market, when the chart is read against it. */
+.reference {
+  stroke: var(--silver);
+  stroke-width: 1px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* An 8px marker with a ring in the surface colour, so it stays legible over the line. */
 .dot {
   position: absolute;
@@ -103,6 +111,10 @@
 .readoutValue {
   color: var(--platinum);
   font-weight: 600;
+}
+
+.readoutReference {
+  color: var(--silver);
 }
 
 .xAxis {

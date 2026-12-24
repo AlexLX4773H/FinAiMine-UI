@@ -8,20 +8,13 @@ import { Skeleton } from '../../components/Skeleton';
 import type { MarketOverview, NiftyOverview } from '../../data/contract';
 import { level, num, sessionDate } from '../../lib/format';
 import { Explain } from '../glossary/Explain';
-import { barsFor, isAvailable, RANGES, type RangeId } from './niftyRange';
+import { barsInRange, effectiveRange, isAvailable, RANGES, type RangeId } from './niftyRange';
 import styles from './NiftyPanel.module.css';
 import { OverviewPanel } from './Panel';
 
 const DEFAULT_RANGE: RangeId = '3M';
 const CHART_HEIGHT = 168;
 const SHORT_HISTORY = 'Longer ranges need more history than the warehouse has so far.';
-
-/** The range to draw: the one asked for if the history reaches back that far, else the longest that does, else all of it. */
-function effectiveRange(bars: NiftyOverview['bars_1y'], wanted: RangeId): RangeId | null {
-  const available = RANGES.filter((r) => isAvailable(bars, r.months));
-  if (available.some((r) => r.value === wanted)) return wanted;
-  return available.length > 0 ? available[available.length - 1].value : null;
-}
 
 function Figures({ nifty }: { nifty: NiftyOverview }) {
   return (
@@ -51,9 +44,7 @@ function Figures({ nifty }: { nifty: NiftyOverview }) {
 
 function NiftyBody({ nifty, range }: { nifty: NiftyOverview; range: RangeId }) {
   const points = useMemo(() => {
-    const months = RANGES.find((r) => r.value === effectiveRange(nifty.bars_1y, range))?.months;
-    const bars = months === undefined ? nifty.bars_1y : barsFor(nifty.bars_1y, months);
-    return bars.map((b) => ({ date: b.date, value: b.close }));
+    return barsInRange(nifty.bars_1y, range).map((b) => ({ date: b.date, value: b.close }));
   }, [nifty.bars_1y, range]);
   return (
     <div className={styles.body}>

@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AccessRequestBody, EmailUpdateBody, NewsQuery, TrackingRequest } from './contract';
+import type { AccessRequestBody, EmailUpdateBody, HoldingInput, MatchQuery, NewsQuery, TrackingRequest } from './contract';
 import { AccountChangedError, ActionError, AuthError, NotFoundError } from './errors';
 import { normaliseMe, reportAccountChanged, reportSessionExpired } from './session';
 import { dataSource } from './source';
@@ -174,5 +174,87 @@ export function useRequestTracking() {
       });
       void client.invalidateQueries({ queryKey: ['tracking', 'requests'] });
     },
+  });
+}
+
+/** The id that adds every portfolio up. */
+export const ALL_PORTFOLIOS = 'all';
+
+/** One person's own data: the user is in the key and in the request, so neither read can run, or be shown, for somebody else. */
+export function usePortfolios() {
+  const username = useMe().data?.username;
+  return useQuery({
+    queryKey: ['portfolios', username],
+    queryFn: () => dataSource.portfolios(username ?? ''),
+    enabled: Boolean(username),
+  });
+}
+
+export function usePortfolio(id: string | null) {
+  const username = useMe().data?.username;
+  return useQuery({
+    queryKey: ['portfolio', id, username],
+    queryFn: () => dataSource.portfolio(id ?? ALL_PORTFOLIOS, username ?? ''),
+    enabled: id !== null && Boolean(username),
+  });
+}
+
+/** Portfolios changed, or what they show did: both reads are asked again. */
+function usePortfoliosChanged() {
+  const client = useQueryClient();
+  return async () => {
+    await client.invalidateQueries({ queryKey: ['portfolios'] });
+    void client.invalidateQueries({ queryKey: ['portfolio'] });
+  };
+}
+
+export const useMatchHoldings = () =>
+  useMutation({ retry: false, mutationFn: (rows: MatchQuery[]) => dataSource.matchHoldings(rows) });
+
+export function useTrackHoldings() {
+  const client = useQueryClient();
+  const changed = usePortfoliosChanged();
+  return useMutation({
+    retry: false,
+    mutationFn: (keys: string[]) => dataSource.trackHoldings(keys),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['tracking', 'requests'] });
+      void changed();
+    },
+  });
+}
+
+export interface SavePortfolio {
+  /** The portfolio to replace, or null for a new one. */
+  replace: { id: string; version: number } | null;
+  name: string;
+  holdings: HoldingInput[];
+}
+
+export function useSavePortfolio() {
+  const changed = usePortfoliosChanged();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ replace, name, holdings }: SavePortfolio) =>
+      replace ? dataSource.replaceHoldings(replace.id, replace.version, holdings) : dataSource.createPortfolio(name, holdings),
+    onSuccess: changed,
+  });
+}
+
+export function useRenamePortfolio() {
+  const changed = usePortfoliosChanged();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ id, version, name }: { id: string; version: number; name: string }) => dataSource.renamePortfolio(id, version, name),
+    onSuccess: changed,
+  });
+}
+
+export function useDeletePortfolio() {
+  const changed = usePortfoliosChanged();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ id, version }: { id: string; version: number }) => dataSource.deletePortfolio(id, version),
+    onSuccess: changed,
   });
 }

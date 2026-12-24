@@ -698,6 +698,6 @@ describe('a panel that cannot draw', () => {
     window.removeEventListener('error', quiet);
     expect(within(screen.getByRole('region', { name: 'Breadth' })).getByRole('alert')).toBeInTheDocument();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
-    expect(log.mock.calls.some((c) => String(c[0]).includes('Markets panel "Breadth"'))).toBe(true);
+    expect(log.mock.calls.some((c) => String(c[0]).includes('Panel "Breadth"'))).toBe(true);
   });
 });

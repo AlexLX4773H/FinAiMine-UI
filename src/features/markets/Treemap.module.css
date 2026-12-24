@@ -88,6 +88,10 @@
 }
 
 .symbol {
+  /* A fund's name is longer than its tile. */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--t-sm);
   font-weight: 600;
   white-space: nowrap;

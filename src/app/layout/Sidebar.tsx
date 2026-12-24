@@ -10,6 +10,7 @@ import {
   NAV_ICON_SIZE,
   NAV_ICON_STROKE,
   NEWS,
+  PORTFOLIO,
   STOCKS,
   TRACKING,
   type NavItem,
@@ -22,7 +23,7 @@ interface SidebarProps {
   onToggle: () => void;
 }
 
-const EXPLORE: NavItem[] = [MARKETS, STOCKS, FUNDS, NEWS, TRACKING];
+const EXPLORE: NavItem[] = [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, TRACKING];
 
 const sideClass = (isActive: boolean, disabled = false) =>
   `${styles.item} ${isActive ? styles.active : ''} ${disabled ? styles.disabled : ''}`;

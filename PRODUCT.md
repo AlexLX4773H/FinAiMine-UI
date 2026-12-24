@@ -16,6 +16,7 @@ The place where FinAiMine's users look at what the warehouse knows and work with
 
 - browse the Nifty 50 stocks, the Nifty 50 index and a short list of Indian mutual funds;
 - read the news with its sentiment, on its own page;
+- upload a broker or fund holdings file and see their own portfolio the way the Nifty 50 is shown;
 - open a stock and study it on a TradingView-style chart, adding indicators, drawings, their own formulas and comparisons;
 - later (future scope), ask an AI assistant about stocks, funds, how to invest and what to watch out for.
 
@@ -41,7 +42,8 @@ Built on FinAiMine's own Delta warehouse, so it shows what most stock apps don't
 
 - Stack: the existing React 18 + Vite + TypeScript app in this repo.
 - Sign-in reuses the Data workspace accounts (roles reader < writer < contributor < admin). Any signed-in role may use this app.
-- Read-only on market data: no orders, no trading, no broker connection.
+- Read-only on market data: no orders, no trading, no broker connection. A portfolio comes from a file the person uploads. The browser reads it; only names, codes, confirmed quantities and costs reach the server.
+- A portfolio belongs to one account and is never shown to another dashboard user. Its chart is today's holdings at past prices and says so.
 - Missing data stays missing: never zero-filled, never invented. The UI says what is missing.
 - The model target is the next-session return. Show predicted return, baseline, `beats_baseline` and test direction accuracy; never a made-up confidence number.
 - Not financial advice. Model and AI output carries that, stated plainly.

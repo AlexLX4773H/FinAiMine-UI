@@ -423,4 +423,47 @@ describe('createHttpSource', () => {
       ),
     ).resolves.toBe(false);
   });
+
+  it('calls the portfolio endpoints with the UI scope, and writes as marked JSON', async () => {
+    const saved = json({ id: 'a1', name: 'Kite', version: 1, holdings: 1, updated_at: '2026-12-09T10:00:00Z' });
+    const rows = [{ row: 1, symbol: 'TCS' }];
+    const holdings = [{ key: 'EQ:TCS', quantity: '4', cost: null }];
+    const cases: Array<[Response, (s: ReturnType<typeof createHttpSource>) => Promise<unknown>, string, unknown]> = [
+      [json({ portfolios: [], max_portfolios: 10 }), (s) => s.portfolios('alice'), '/api/me/portfolios', undefined],
+      [json({ holdings: [] }), (s) => s.portfolio('all', 'alice'), '/api/me/portfolios/all', undefined],
+      [json({ rows: [] }), (s) => s.matchHoldings(rows as never), '/api/me/holdings/match', { rows }],
+      [json({ results: [] }), (s) => s.trackHoldings(['EQ:TCS']), '/api/me/holdings/track', { keys: ['EQ:TCS'] }],
+      [saved.clone(), (s) => s.createPortfolio('Kite', holdings as never), '/api/me/portfolios', { name: 'Kite', holdings }],
+      [saved.clone(), (s) => s.replaceHoldings('a1', 1, holdings as never), '/api/me/portfolios/a1/holdings', { version: 1, holdings }],
+      [json({ ok: true }), (s) => s.renamePortfolio('a1', 1, 'Main'), '/api/me/portfolios/a1/rename', { version: 1, name: 'Main' }],
+      [json({ ok: true }), (s) => s.deletePortfolio('a1', 2), '/api/me/portfolios/a1/delete', { version: 2 }],
+    ];
+    for (const [answer, call, path, body] of cases) {
+      const fn = stub(answer);
+      await call(createHttpSource(BASE, fn));
+      expect(calledUrl(fn)).toBe(`${BASE}${path}`);
+      const init = fn.mock.calls[0][1] as RequestInit;
+      const headers = new Headers(init.headers);
+      expect(init.method).toBe(body === undefined ? 'GET' : 'POST');
+      expect(init.cache).toBe('no-store');
+      expect(headers.get(UI_SESSION_SCOPE_HEADER)).toBe('ui');
+      expect(headers.get('X-Requested-With')).toBe(body === undefined ? null : 'FinAiMine');
+      if (body === undefined) expect(headers.get(EXPECTED_USER_HEADER)).toBe('alice');
+      expect(init.body === undefined ? undefined : JSON.parse(init.body as string)).toEqual(body);
+    }
+  });
+
+  it("shows Data's own sentence when a portfolio is refused, and tells a missing one from a Data without portfolios", async () => {
+    const refused = (status: number, detail: string) =>
+      createHttpSource(BASE, stub(json({ detail }, status)))
+        .portfolio('a1', 'alice')
+        .catch((e: unknown) => e);
+    const conflict = await refused(409, 'This portfolio changed in another tab. Open it again.');
+    expect(conflict).toBeInstanceOf(ActionError);
+    expect((conflict as ActionError).status).toBe(409);
+    expect((conflict as ActionError).message).toBe('This portfolio changed in another tab. Open it again.');
+    expect(await refused(404, "This portfolio doesn't exist.")).toBeInstanceOf(NotFoundError);
+    expect(await refused(404, 'Not Found')).toBeInstanceOf(UnavailableError);
+    expect(await refused(401, 'login required')).toBeInstanceOf(AuthError);
+  });
 });

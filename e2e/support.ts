@@ -17,6 +17,7 @@ export function watchErrors(page: Page): string[] {
  */
 export const READY: Readonly<Record<string, (page: Page) => Locator>> = {
   '/': (page) => page.getByText(/^Close of /),
+  '/portfolio': (page) => page.getByRole('row', { name: /RELIANCE/ }).first(),
   '/stocks': (page) => page.getByRole('row', { name: /ADANIENT/ }),
   '/stocks/RELIANCE': (page) => page.getByRole('group', { name: 'RELIANCE price chart' }),
   '/stocks/XYZ': (page) => page.getByText("FinAiMine doesn't track XYZ. It tracks the Nifty 50."),

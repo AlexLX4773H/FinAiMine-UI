@@ -68,7 +68,7 @@ export function Strip({ days, columns = 14 }: { days: readonly DayCounts[]; colu
   );
 }
 
-function SentimentBody({ sentiment }: { sentiment: OverviewSentiment }) {
+export function SentimentBody({ sentiment }: { sentiment: OverviewSentiment }) {
   const { last_session: last, daily_14: days, most_covered: covered } = sentiment;
   return (
     <div className={styles.body}>

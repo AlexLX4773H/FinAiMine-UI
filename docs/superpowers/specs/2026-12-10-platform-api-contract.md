@@ -41,6 +41,7 @@ type Spark = (number | null)[];            // 30 closes or NAVs, oldest first, o
 
 type StockRow = {
   symbol: string; ticker: string; name: string;
+  logo_url?: string | null;                // an https link; null or absent when no logo is confirmed
   date: string | null;                     // session of `close`
   close: number | null; change: number | null;
   ret_1d_pct: number | null; ret_1w_pct: number | null; ret_1m_pct: number | null; ret_1y_pct: number | null;
@@ -98,6 +99,27 @@ All new private responses and errors carry `Cache-Control: private, no-store` an
 | `POST /api/me/access-requests/{id}/withdraw` | `{}` | Own pending request only. `409 "This request is no longer pending."`. |
 
 Common account-route errors: `401 "login required"`, `412 "Account changed in another tab."`, `403 "Missing X-Requested-With."` / `"Origin not allowed."` / `"The admin account is managed outside the dashboard."`, `413 "Request too large."`, `415 "Send JSON."`, `422 "Invalid request."`.
+
+### Portfolio endpoints
+
+A signed-in user's own holdings, on Data. Same headers and private caching as the account routes above. There is no way to name another user. The uploaded file is read in the browser and never sent. The TypeScript shapes are in `src/data/contract.ts`.
+
+| Route | Body | Response / key errors |
+|---|---|---|
+| `GET /api/me/portfolios` | | `{ portfolios: PortfolioItem[], max_portfolios, max_holdings }` |
+| `GET /api/me/portfolios/{id}` | | `PortfolioOverview`. The id `all` adds every portfolio up. `404 "This portfolio doesn't exist."` |
+| `POST /api/me/holdings/match` | `{ rows: MatchQuery[] }` | `MatchResponse`: each row is `matched`, `choose` (the person confirms a candidate) or `unmatched` with a reason. A name alone never matches by itself |
+| `POST /api/me/holdings/track` | `{ keys: string[] }` | `{ results: { key, status, created }[] }`. Files a tracking request for what isn't tracked; the admin still approves it |
+| `POST /api/me/portfolios` | `{ name, holdings: { key, quantity, cost }[] }` | `PortfolioItem`. `cost` is everything paid, or `null` when unknown |
+| `POST /api/me/portfolios/{id}/holdings` | `{ version, holdings }` | `PortfolioItem`. Replaces every holding |
+| `POST /api/me/portfolios/{id}/rename` | `{ version, name }` | |
+| `POST /api/me/portfolios/{id}/delete` | `{ version }` | |
+
+- **Limits:** 10 portfolios, 500 holdings each, names up to 60 characters ("All portfolios" is reserved).
+- **Conflicts:** a write names the `version` it was based on, and an older one gives `409`.
+- **Prices:** a price more than 10 days old isn't used. A holding without one has `reason` `not_tracked`, `waiting` or `old_price`, and is left out of the totals.
+- **`chart.points`** apply today's holdings to past prices. They aren't the account's history.
+- **`model`** is `null` when predictions are hidden for the user.
 
 ### `GET /api/market/overview`
 

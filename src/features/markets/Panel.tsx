@@ -34,7 +34,7 @@ type Selected<T> = { ok: true; value: T } | { ok: false };
 
 /** In development the console says which panel failed and why. Nothing is reported from a production build: there is no telemetry yet. */
 function reportFailure(name: string, error: unknown) {
-  if (import.meta.env.DEV) console.error(`Markets panel "${name}" could not draw its data`, error);
+  if (import.meta.env.DEV) console.error(`Panel "${name}" could not draw its data`, error);
 }
 
 /** Catches a panel that cannot draw its data, so the rest of the page stays up. */
@@ -93,13 +93,42 @@ function Body<T>({ selected, failedRead, error, dataUpdatedAt, onRetry, isEmpty,
   return <>{ready()}</>;
 }
 
+interface FrameProps {
+  /** The panel's name as plain text, for the developer console when it fails to draw. */
+  name: string;
+  title: ReactNode;
+  action?: ReactNode;
+  className?: string;
+  describedBy?: string;
+  /** What Try again does when the panel could not be drawn. */
+  onRetry: () => void;
+  children: ReactNode;
+}
+
+/** The card itself: a heading, a control at its end, and a body that can fail without taking the page down. */
+export function PanelFrame({ name, title, action, className, describedBy, onRetry, children }: FrameProps) {
+  const headingId = useId();
+  return (
+    <section className={`${styles.panel} ${className ?? ''}`} aria-labelledby={headingId} aria-describedby={describedBy}>
+      <header className={styles.head}>
+        <h2 id={headingId} className={styles.title}>
+          {title}
+        </h2>
+        {action ? <div className={styles.action}>{action}</div> : null}
+      </header>
+      <PanelBoundary name={name} onRetry={onRetry}>
+        {children}
+      </PanelBoundary>
+    </section>
+  );
+}
+
 /**
  * One card on the Markets page. Every panel reads the same overview, but each loads, empties and fails on its own:
  * a bad slice or a render error in one never takes the page down. (A failed read is the page's to report once, when
  * it says so through `PageShowsReadErrors`.)
  */
 export function OverviewPanel<T>({ name, title, select, isEmpty, empty, skeleton, action, className, describedBy, children }: PanelProps<T>) {
-  const headingId = useId();
   const query = useOverview();
   const { data } = query;
   // Chosen once per read, so a slice that is an object or array stays the same between renders.
@@ -115,27 +144,26 @@ export function OverviewPanel<T>({ name, title, select, isEmpty, empty, skeleton
   const retry = () => void query.refetch();
   const showAction = selected?.ok && action && !isEmpty?.(selected.value);
   return (
-    <section className={`${styles.panel} ${className ?? ''}`} aria-labelledby={headingId} aria-describedby={describedBy}>
-      <header className={styles.head}>
-        <h2 id={headingId} className={styles.title}>
-          {title}
-        </h2>
-        {showAction ? <div className={styles.action}>{action(selected.value)}</div> : null}
-      </header>
-      <PanelBoundary name={name} onRetry={retry}>
-        <Body
-          selected={selected}
-          failedRead={query.isError}
-          error={query.error}
-          dataUpdatedAt={query.dataUpdatedAt}
-          onRetry={retry}
-          isEmpty={isEmpty}
-          empty={empty}
-          skeleton={skeleton}
-        >
-          {children}
-        </Body>
-      </PanelBoundary>
-    </section>
+    <PanelFrame
+      name={name}
+      title={title}
+      className={className}
+      describedBy={describedBy}
+      action={showAction ? action(selected.value) : undefined}
+      onRetry={retry}
+    >
+      <Body
+        selected={selected}
+        failedRead={query.isError}
+        error={query.error}
+        dataUpdatedAt={query.dataUpdatedAt}
+        onRetry={retry}
+        isEmpty={isEmpty}
+        empty={empty}
+        skeleton={skeleton}
+      >
+        {children}
+      </Body>
+    </PanelFrame>
   );
 }

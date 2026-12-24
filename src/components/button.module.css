@@ -1,0 +1,67 @@
+/* The three buttons a page or a dialog uses: the one gold action, an outlined tool, and a choice that destroys something. */
+.primary,
+.tool,
+.danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-btn);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease);
+}
+
+.primary {
+  background: var(--gold);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--gold-bright);
+}
+
+.tool {
+  background: none;
+  border-color: var(--border-control);
+  color: var(--platinum);
+}
+
+.tool:hover:not(:disabled),
+.tool[data-state='open'] {
+  background: var(--surface-2);
+}
+
+.danger {
+  background: none;
+  border-color: var(--down);
+  color: var(--down);
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.primary:disabled,
+.tool:disabled,
+.danger:disabled {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--silver-dim);
+  cursor: not-allowed;
+}
+
+@media (hover: none) {
+  .primary,
+  .tool,
+  .danger {
+    height: 40px;
+  }
+}

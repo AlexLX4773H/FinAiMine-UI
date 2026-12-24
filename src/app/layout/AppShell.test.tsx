@@ -362,7 +362,7 @@ describe('AppShell', () => {
   it('the phone bottom bar has an Assistant cell after Watchlist, current on a chat too', async () => {
     await mountShell(390, '/assistant/sample-chat-1');
     const cells = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
-    expect(cells.map((cell) => cell.textContent)).toEqual(['Markets', 'Stocks', 'Funds', 'News', 'Watchlist', 'Assistant']);
+    expect(cells.map((cell) => cell.textContent)).toEqual(['Markets', 'Portfolio', 'Stocks', 'Funds', 'News', 'Watchlist', 'Assistant']);
     expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('href', '/assistant');
     expect(screen.getByRole('link', { name: 'Assistant' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByTestId('assistant-working-mark')).toBeNull();

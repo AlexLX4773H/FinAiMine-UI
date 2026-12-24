@@ -3,12 +3,16 @@ import type {
   AccessRequestRole,
   AccessRequestStatus,
   DateRange,
+  MatchResponse,
   NewsQuery,
   OkResponse,
+  PortfolioItem,
+  PortfoliosResponse,
   Profile,
   Role,
   TrackingCandidate,
   TrackingRequest,
+  TrackResult,
 } from './contract';
 import { AccountChangedError, ActionError, AuthError, BusyError, NotFoundError, UnavailableError } from './errors';
 import { getActiveUiUser, normaliseMe, type RawMe } from './session';
@@ -101,6 +105,10 @@ function accountErrorFallback(status: number): string {
 }
 
 const ACCOUNT_ACTION_STATUSES = new Set([400, 403, 409, 413, 415, 422, 429]);
+
+/** Refusals whose sentence is written for the person. 503 is one: the instrument lists aren't loaded yet. */
+const PORTFOLIO_REFUSALS = new Set([400, 403, 404, 409, 413, 415, 422, 429, 503]);
+const PORTFOLIO_GONE = "This portfolio doesn't exist.";
 
 export function expectedUserHeaders(): Record<string, string> {
   const user = getActiveUiUser();
@@ -233,6 +241,29 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
     return { ok: true };
   }
 
+  /** A portfolio read or write. Both name the account they are for, so a switched account is never shown another's holdings. */
+  async function portfolioCall<T>(path: string, body?: unknown, expectedUser?: string): Promise<T> {
+    const res = await sendRequest(fetchFn, `${root}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+        [UI_SESSION_SCOPE_HEADER]: 'ui',
+        ...(expectedUser ? { [EXPECTED_USER_HEADER]: expectedUser } : expectedUserHeaders()),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Requested-With': X_REQUESTED_WITH_HEADER }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (PORTFOLIO_REFUSALS.has(res.status)) {
+      const detail = await readDetail(res);
+      if (res.status === 404 && detail === PORTFOLIO_GONE) throw new NotFoundError(detail);
+      // Without a sentence of its own the answer came from something else (a proxy, or a Data too old for portfolios).
+      if (detail !== null && detail !== 'Not Found') throw new ActionError(detail, res.status);
+    }
+    await assertOk(res);
+    return readJson<T>(res);
+  }
+
   return {
     me: async () => normaliseMe(await get<RawMe>('/api/me')),
     profile: async (expectedUser) => {
@@ -318,6 +349,23 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
         throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
       }
       return body as TrackingRequest;
+    },
+    portfolios: async (expectedUser) => {
+      const body = await portfolioCall<PortfoliosResponse>('/api/me/portfolios', undefined, expectedUser);
+      if (!isRecord(body) || !Array.isArray(body.portfolios)) throw new UnavailableError('FinAiMine sent an unreadable answer.', 200);
+      return body;
+    },
+    portfolio: (portfolioId, expectedUser) => portfolioCall(`/api/me/portfolios/${id(portfolioId)}`, undefined, expectedUser),
+    matchHoldings: (rows) => portfolioCall<MatchResponse>('/api/me/holdings/match', { rows }),
+    trackHoldings: async (keys) => (await portfolioCall<{ results: TrackResult[] }>('/api/me/holdings/track', { keys })).results,
+    createPortfolio: (name, holdings) => portfolioCall<PortfolioItem>('/api/me/portfolios', { name, holdings }),
+    replaceHoldings: (portfolioId, version, holdings) =>
+      portfolioCall<PortfolioItem>(`/api/me/portfolios/${id(portfolioId)}/holdings`, { version, holdings }),
+    renamePortfolio: async (portfolioId, version, name) => {
+      await portfolioCall(`/api/me/portfolios/${id(portfolioId)}/rename`, { version, name });
+    },
+    deletePortfolio: async (portfolioId, version) => {
+      await portfolioCall(`/api/me/portfolios/${id(portfolioId)}/delete`, { version });
     },
   };
 }

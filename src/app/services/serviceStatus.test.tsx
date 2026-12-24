@@ -140,7 +140,7 @@ describe('ServiceStatusProvider and ServiceBanner', () => {
     expect(screen.queryByRole('heading', { name: 'Markets private content' })).toBeNull();
     expect(screen.getByText(/Can't reach FinAiMine Data right now/)).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    for (const label of ['Markets', 'Stocks', 'Funds', 'News', 'Tracking', 'Assistant']) {
+    for (const label of ['Markets', 'My Portfolio', 'Stocks', 'Funds', 'News', 'Tracking', 'Assistant']) {
       expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('aria-disabled', 'true');
     }
     expect(screen.getByRole('button', { name: /^Search stocks & funds/ })).toBeDisabled();

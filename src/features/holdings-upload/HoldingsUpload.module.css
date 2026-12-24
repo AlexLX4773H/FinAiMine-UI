@@ -1,0 +1,401 @@
+.pick,
+.review,
+.password {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  border: 1px dashed var(--border-control);
+  border-radius: var(--radius-btn);
+  color: var(--silver);
+  transition: background-color var(--dur) var(--ease);
+}
+
+.drop[data-dragging] {
+  background: var(--surface-2);
+  border-color: var(--gold);
+}
+
+.dropText {
+  margin: 0;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+/* The button opens it. It stays in the page so the browser still offers its own picker. */
+.file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.help {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: 18px;
+}
+
+.help dt {
+  color: var(--platinum);
+  font-weight: 500;
+}
+
+.help dd {
+  margin: 0;
+}
+
+.error,
+.footError {
+  margin: 0;
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.error {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--gold-deep);
+  border-radius: var(--radius-input);
+  background: var(--bg);
+}
+
+.footError {
+  flex: 1 1 260px;
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.progress {
+  margin: 0;
+  padding: var(--space-6) 0;
+  color: var(--silver);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.password label {
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.password {
+  gap: var(--space-2);
+}
+
+.passwordActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.input,
+.select,
+.number {
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.select option {
+  background: var(--surface-2);
+}
+
+.input[aria-invalid],
+.number[aria-invalid] {
+  border-color: var(--down);
+  /* Two pixels, so the state doesn't rest on the colour alone. */
+  box-shadow: inset 0 0 0 1px var(--down);
+}
+
+.number {
+  width: 100%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.number:disabled {
+  border-color: var(--border);
+  color: var(--silver-dim);
+}
+
+.number::placeholder {
+  color: var(--silver-dim);
+}
+
+.from {
+  margin: 0;
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  overflow-wrap: anywhere;
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: calc(-1 * var(--space-2)) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: 18px;
+}
+
+.target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-4);
+}
+
+.field {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 320px;
+}
+
+.field label {
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+}
+
+.target > .meta {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.target > .meta:empty {
+  display: none;
+}
+
+.meta {
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: 18px;
+}
+
+.check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--gold);
+}
+
+/* One grid for the heading and every row, so the columns line up. */
+.listHead,
+.row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 112px 128px 88px;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.listHead[data-mode='tracking'],
+.rows[data-mode='tracking'] .row {
+  grid-template-columns: 16px minmax(0, 1fr) 88px;
+}
+
+.listHead {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+}
+
+.all {
+  grid-column: 1 / span 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.colFigure {
+  text-align: right;
+}
+
+.rows {
+  margin: calc(-1 * var(--space-4)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.row[data-off] .what {
+  opacity: 0.6;
+}
+
+.what {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.whatText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  color: var(--platinum);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.doubt {
+  color: var(--gold-bright);
+  font-size: var(--t-sm);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.whatText .select {
+  width: 100%;
+}
+
+.figure {
+  display: block;
+  min-width: 0;
+}
+
+.figureLabel {
+  display: none;
+}
+
+.state {
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.unmatched {
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+}
+
+.unmatched summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.unmatched ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unmatched li {
+  display: flex;
+  flex-direction: column;
+}
+
+.request {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  font-size: var(--t-base);
+  line-height: var(--t-base-lh);
+  cursor: pointer;
+}
+
+.request .check {
+  margin-top: 2px;
+}
+
+.request .meta {
+  display: block;
+}
+
+@media (max-width: 719px) {
+  .input,
+  .select,
+  .number {
+    height: 40px;
+    /* Under 16px a phone zooms the page when the field takes focus. */
+    font-size: var(--t-md);
+  }
+
+  .listHead,
+  .listHead[data-mode='tracking'] {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+
+  .colFigure,
+  .colState {
+    display: none;
+  }
+
+  /* Each holding becomes a small card: the name over its two figures. */
+  .row {
+    grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr);
+    row-gap: var(--space-2);
+    padding: var(--space-3) 0;
+  }
+
+  .what {
+    grid-column: 2 / -1;
+  }
+
+  .figure {
+    grid-column: 2;
+  }
+
+  .figure + .figure {
+    grid-column: 3;
+  }
+
+  .figureLabel {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--silver-dim);
+    font-size: var(--t-sm);
+    line-height: var(--t-sm-lh);
+  }
+
+  .state {
+    grid-column: 2 / -1;
+  }
+}

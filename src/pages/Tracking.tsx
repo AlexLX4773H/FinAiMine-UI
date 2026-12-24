@@ -1,12 +1,15 @@
+import { FileUp } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useServiceStatus } from '../app/services/serviceStatus';
+import button from '../components/button.module.css';
 import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import type { TrackingRequest } from '../data/contract';
 import { ActionError } from '../data/errors';
 import { useRequestTracking, useTrackingRequests, useTrackingSearch } from '../data/queries';
+import { HoldingsUpload } from '../features/holdings-upload/HoldingsUpload';
 import { fullDate, newsTime } from '../lib/format';
 import { useDebouncedValue } from '../lib/useDebouncedValue';
 import styles from './Tracking.module.css';
@@ -47,6 +50,7 @@ export default function Tracking() {
   const [announcement, setAnnouncement] = useState('');
   const [requestError, setRequestError] = useState<string | null>(null);
   const [pendingSymbol, setPendingSymbol] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const searchHeadingId = useId();
   const requestsHeadingId = useId();
@@ -118,9 +122,14 @@ export default function Tracking() {
         <div>
           <h1 className={styles.title}>Tracking</h1>
           <p className={styles.subtitle}>
-            Search symbols and request additions to FinAiMine&apos;s tracked universe.
+            Search symbols and request additions to FinAiMine&apos;s tracked universe, or upload a file to request many at once.
           </p>
         </div>
+        <button type="button" className={button.tool} disabled={dataUnavailable} onClick={() => setUploading(true)}>
+          <FileUp size={16} strokeWidth={1.5} aria-hidden="true" />
+          Upload a file
+        </button>
+        {uploading && <HoldingsUpload mode="tracking" onClose={() => setUploading(false)} />}
       </header>
 
       <section className={styles.section} aria-labelledby={searchHeadingId}>
