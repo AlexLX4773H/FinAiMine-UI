@@ -1,4 +1,4 @@
-// Portfolios in the sample world: one ready-made, and whatever is uploaded while the page is open. Kept in memory only.
+// Portfolios in the sample world: two ready-made, and whatever is uploaded while the page is open. Kept in memory only.
 
 import type {
   HoldingInput,
@@ -48,6 +48,13 @@ const READY_MADE: readonly [string, number, number | null][] = [
   ['HAL', 8, 0.9],
 ];
 
+const SECOND_PORTFOLIO: readonly [string, number, number | null][] = [
+  ['INFY', 20, 0.85],
+  ['TCS', 6, 0.92],
+  ['ITC', 100, 0.78],
+  ['900103', 500, 0.9],
+];
+
 const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
 
 export function createSamplePortfolios(get: () => World, candidates: () => TrackingCandidate[], tracking: Tracking): PortfolioMethods {
@@ -75,14 +82,21 @@ export function createSamplePortfolios(get: () => World, candidates: () => Track
   const priceOf = (key: string): number | null =>
     key.startsWith('MF:') ? get().fundByCode.get(key.slice(3))?.row.nav ?? null : get().stockBySymbol.get(key.slice(3))?.row.close ?? null;
 
+  const toInputs = (list: readonly [string, number, number | null][]): HoldingInput[] =>
+    list.map(([id, quantity, paid]) => {
+      const key = /^\d+$/.test(id) ? `MF:${id}` : keyOfStock(id);
+      return { key, quantity, cost: paid === null ? null : r2((priceOf(key) ?? 1000) * quantity * paid) };
+    });
+
   const store = () =>
     (saved ??= [
       {
         item: { id: 'sample-1', name: 'Sample portfolio', version: 1, holdings: READY_MADE.length, updated_at: UPDATED_AT },
-        holdings: READY_MADE.map(([id, quantity, paid]) => {
-          const key = /^\d+$/.test(id) ? `MF:${id}` : keyOfStock(id);
-          return { key, quantity, cost: paid === null ? null : r2((priceOf(key) ?? 1000) * quantity * paid) };
-        }),
+        holdings: toInputs(READY_MADE),
+      },
+      {
+        item: { id: 'sample-2', name: 'Long term', version: 1, holdings: SECOND_PORTFOLIO.length, updated_at: UPDATED_AT },
+        holdings: toInputs(SECOND_PORTFOLIO),
       },
     ]);
 

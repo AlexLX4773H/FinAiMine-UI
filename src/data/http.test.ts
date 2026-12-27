@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fetchUiSignupEnabled } from '../app/auth/uiAuth';
 import { urlOf } from '../test/urlOf';
 import { AccountChangedError, ActionError, AuthError, NotFoundError, UnavailableError } from './errors';
-import { createHttpSource, EXPECTED_USER_HEADER, UI_SESSION_SCOPE_HEADER } from './http';
+import { createHttpSource, EXPECTED_ACCOUNT_HEADER, EXPECTED_USER_HEADER, UI_SESSION_SCOPE_HEADER, UPDATE_DATA_MESSAGE } from './http';
 import { normaliseMe, resolveWorkspaceLinks } from './session';
 
 const BASE = 'http://api.test';
@@ -188,17 +188,23 @@ describe('createHttpSource', () => {
     };
 
     const searchFn = stub(json([candidate]));
-    await expect(createHttpSource(BASE, searchFn).trackingSearch(' tata power ')).resolves.toEqual([candidate]);
+    await expect(createHttpSource(BASE, searchFn).trackingSearch(' tata power ', 'alice', 'acc-1')).resolves.toEqual([candidate]);
     expect(calledUrl(searchFn)).toBe(`${BASE}/api/tracking/search?q=tata%20power`);
     expect(searchFn.mock.calls[0][1]?.credentials).toBe('include');
+    const searchHeaders = new Headers(searchFn.mock.calls[0][1]?.headers);
+    expect(searchHeaders.get(EXPECTED_USER_HEADER)).toBe('alice');
+    expect(searchHeaders.get(EXPECTED_ACCOUNT_HEADER)).toBe('acc-1');
 
     const listFn = stub(json([reqObj]));
-    await expect(createHttpSource(BASE, listFn).trackingRequests()).resolves.toEqual([reqObj]);
+    await expect(createHttpSource(BASE, listFn).trackingRequests('alice', 'acc-1')).resolves.toEqual([reqObj]);
     expect(calledUrl(listFn)).toBe(`${BASE}/api/tracking/requests`);
     expect(listFn.mock.calls[0][1]?.credentials).toBe('include');
+    const listHeaders = new Headers(listFn.mock.calls[0][1]?.headers);
+    expect(listHeaders.get(EXPECTED_USER_HEADER)).toBe('alice');
+    expect(listHeaders.get(EXPECTED_ACCOUNT_HEADER)).toBe('acc-1');
 
     const postFn = stub(json(reqObj, 201));
-    await expect(createHttpSource(BASE, postFn).requestTracking('TATAPOWER')).resolves.toEqual(reqObj);
+    await expect(createHttpSource(BASE, postFn).requestTracking('TATAPOWER', 'alice', 'acc-1')).resolves.toEqual(reqObj);
     expect(calledUrl(postFn)).toBe(`${BASE}/api/tracking/requests`);
     const init = postFn.mock.calls[0][1];
     expect(init?.method).toBe('POST');
@@ -207,6 +213,8 @@ describe('createHttpSource', () => {
     const headers = init?.headers as Record<string, string>;
     expect(headers['Content-Type']).toBe('application/json');
     expect(headers['X-Requested-With']).toBe('FinAiMine');
+    expect(headers[EXPECTED_USER_HEADER]).toBe('alice');
+    expect(headers[EXPECTED_ACCOUNT_HEADER]).toBe('acc-1');
   });
 
   it('maps tracking auth, validation, and malformed payload errors cleanly', async () => {
@@ -424,19 +432,19 @@ describe('createHttpSource', () => {
     ).resolves.toBe(false);
   });
 
-  it('calls the portfolio endpoints with the UI scope, and writes as marked JSON', async () => {
+  it('calls the portfolio endpoints with the UI scope, expected user, expected account, and writes as marked JSON', async () => {
     const saved = json({ id: 'a1', name: 'Kite', version: 1, holdings: 1, updated_at: '2026-12-09T10:00:00Z' });
     const rows = [{ row: 1, symbol: 'TCS' }];
     const holdings = [{ key: 'EQ:TCS', quantity: '4', cost: null }];
     const cases: Array<[Response, (s: ReturnType<typeof createHttpSource>) => Promise<unknown>, string, unknown]> = [
-      [json({ portfolios: [], max_portfolios: 10 }), (s) => s.portfolios('alice'), '/api/me/portfolios', undefined],
-      [json({ holdings: [] }), (s) => s.portfolio('all', 'alice'), '/api/me/portfolios/all', undefined],
-      [json({ rows: [] }), (s) => s.matchHoldings(rows as never), '/api/me/holdings/match', { rows }],
-      [json({ results: [] }), (s) => s.trackHoldings(['EQ:TCS']), '/api/me/holdings/track', { keys: ['EQ:TCS'] }],
-      [saved.clone(), (s) => s.createPortfolio('Kite', holdings as never), '/api/me/portfolios', { name: 'Kite', holdings }],
-      [saved.clone(), (s) => s.replaceHoldings('a1', 1, holdings as never), '/api/me/portfolios/a1/holdings', { version: 1, holdings }],
-      [json({ ok: true }), (s) => s.renamePortfolio('a1', 1, 'Main'), '/api/me/portfolios/a1/rename', { version: 1, name: 'Main' }],
-      [json({ ok: true }), (s) => s.deletePortfolio('a1', 2), '/api/me/portfolios/a1/delete', { version: 2 }],
+      [json({ portfolios: [], max_portfolios: 10 }), (s) => s.portfolios('alice', 'acc-1'), '/api/me/portfolios', undefined],
+      [json({ holdings: [] }), (s) => s.portfolio('all', 'alice', 'acc-1'), '/api/me/portfolios/all', undefined],
+      [json({ rows: [] }), (s) => s.matchHoldings(rows as never, 'alice', 'acc-1'), '/api/me/holdings/match', { rows }],
+      [json({ results: [] }), (s) => s.trackHoldings(['EQ:TCS'], 'alice', 'acc-1'), '/api/me/holdings/track', { keys: ['EQ:TCS'] }],
+      [saved.clone(), (s) => s.createPortfolio('Kite', holdings as never, 'alice', 'acc-1'), '/api/me/portfolios', { name: 'Kite', holdings }],
+      [saved.clone(), (s) => s.replaceHoldings('a1', 1, holdings as never, 'alice', 'acc-1'), '/api/me/portfolios/a1/holdings', { version: 1, holdings }],
+      [json({ ok: true }), (s) => s.renamePortfolio('a1', 1, 'Main', 'alice', 'acc-1'), '/api/me/portfolios/a1/rename', { version: 1, name: 'Main' }],
+      [json({ ok: true }), (s) => s.deletePortfolio('a1', 2, 'alice', 'acc-1'), '/api/me/portfolios/a1/delete', { version: 2 }],
     ];
     for (const [answer, call, path, body] of cases) {
       const fn = stub(answer);
@@ -448,15 +456,21 @@ describe('createHttpSource', () => {
       expect(init.cache).toBe('no-store');
       expect(headers.get(UI_SESSION_SCOPE_HEADER)).toBe('ui');
       expect(headers.get('X-Requested-With')).toBe(body === undefined ? null : 'FinAiMine');
-      if (body === undefined) expect(headers.get(EXPECTED_USER_HEADER)).toBe('alice');
+      expect(headers.get(EXPECTED_USER_HEADER)).toBe('alice');
+      expect(headers.get(EXPECTED_ACCOUNT_HEADER)).toBe('acc-1');
       expect(init.body === undefined ? undefined : JSON.parse(init.body as string)).toEqual(body);
     }
+
+    const unused = stub(json({}));
+    await expect(createHttpSource(BASE, unused).createPortfolio('Kite', [], '', 'acc-1')).rejects.toBeInstanceOf(AccountChangedError);
+    await expect(createHttpSource(BASE, unused).portfolios('alice', undefined)).rejects.toMatchObject({ message: UPDATE_DATA_MESSAGE });
+    expect(unused).not.toHaveBeenCalled();
   });
 
   it("shows Data's own sentence when a portfolio is refused, and tells a missing one from a Data without portfolios", async () => {
     const refused = (status: number, detail: string) =>
       createHttpSource(BASE, stub(json({ detail }, status)))
-        .portfolio('a1', 'alice')
+        .portfolio('a1', 'alice', 'acc-1')
         .catch((e: unknown) => e);
     const conflict = await refused(409, 'This portfolio changed in another tab. Open it again.');
     expect(conflict).toBeInstanceOf(ActionError);

@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AccessRequestBody, EmailUpdateBody, HoldingInput, MatchQuery, NewsQuery, TrackingRequest } from './contract';
+import type { AccessRequestBody, EmailUpdateBody, HoldingInput, MatchQuery, Me, NewsQuery, TrackingRequest } from './contract';
 import { AccountChangedError, ActionError, AuthError, NotFoundError } from './errors';
 import { normaliseMe, reportAccountChanged, reportSessionExpired } from './session';
 import { dataSource } from './source';
@@ -146,33 +146,41 @@ export const useSearch = (q: string) =>
     enabled: q.trim() !== '',
   });
 
-export const useTrackingSearch = (q: string, enabled = true) =>
-  useQuery({
-    queryKey: ['tracking', 'search', q.trim()],
-    queryFn: () => dataSource.trackingSearch(q.trim()),
+export const useTrackingSearch = (q: string, enabled = true) => {
+  const me = useMe().data;
+  return useQuery({
+    queryKey: ['tracking', 'search', me?.account_id ?? me?.username ?? '', q.trim()],
+    queryFn: () => dataSource.trackingSearch(q.trim(), me?.username, me?.account_id),
     enabled: enabled && q.trim() !== '',
   });
+};
 
-export const useTrackingRequests = (enabled = true) =>
-  useQuery({
-    queryKey: ['tracking', 'requests'],
-    queryFn: () => dataSource.trackingRequests(),
+export const useTrackingRequests = (enabled = true) => {
+  const me = useMe().data;
+  return useQuery({
+    queryKey: ['tracking', 'requests', me?.account_id ?? me?.username ?? ''],
+    queryFn: () => dataSource.trackingRequests(me?.username, me?.account_id),
     enabled,
   });
+};
 
 export function useRequestTracking() {
   const client = useQueryClient();
+  const me = useMe().data;
   return useMutation({
-    mutationFn: (symbol: string) => dataSource.requestTracking(symbol),
+    mutationFn: (symbol: string) => dataSource.requestTracking(symbol, me?.username, me?.account_id),
     onSuccess: (saved) => {
-      client.setQueryData<TrackingRequest[]>(['tracking', 'requests'], (prev) => {
+      const current = client.getQueryData<Me>(['me']);
+      const scope = me?.account_id ?? me?.username ?? '';
+      if (current && me && (current.username !== me.username || (current.account_id ?? '') !== (me.account_id ?? ''))) return;
+      client.setQueryData<TrackingRequest[]>(['tracking', 'requests', scope], (prev) => {
         if (!prev) return [saved];
         const key = saved.symbol.toUpperCase();
         const exists = prev.some((item) => item.symbol.toUpperCase() === key);
         if (exists) return prev.map((item) => (item.symbol.toUpperCase() === key ? saved : item));
         return [saved, ...prev];
       });
-      void client.invalidateQueries({ queryKey: ['tracking', 'requests'] });
+      void client.invalidateQueries({ queryKey: ['tracking', 'requests', scope] });
     },
   });
 }
@@ -180,51 +188,69 @@ export function useRequestTracking() {
 /** The id that adds every portfolio up. */
 export const ALL_PORTFOLIOS = 'all';
 
-/** One person's own data: the user is in the key and in the request, so neither read can run, or be shown, for somebody else. */
+/** One person's own data: the permanent account_id is in the key and both identity headers are in the request. */
 export function usePortfolios() {
-  const username = useMe().data?.username;
+  const me = useMe().data;
+  const username = me?.username;
+  const accountId = me?.account_id;
   return useQuery({
-    queryKey: ['portfolios', username],
-    queryFn: () => dataSource.portfolios(username ?? ''),
-    enabled: Boolean(username),
+    queryKey: ['portfolios', accountId],
+    queryFn: () => dataSource.portfolios(username ?? '', accountId),
+    enabled: Boolean(username) && Boolean(accountId),
   });
 }
 
 export function usePortfolio(id: string | null) {
-  const username = useMe().data?.username;
+  const me = useMe().data;
+  const username = me?.username;
+  const accountId = me?.account_id;
   return useQuery({
-    queryKey: ['portfolio', id, username],
-    queryFn: () => dataSource.portfolio(id ?? ALL_PORTFOLIOS, username ?? ''),
-    enabled: id !== null && Boolean(username),
+    queryKey: ['portfolio', id, accountId],
+    queryFn: () => dataSource.portfolio(id ?? ALL_PORTFOLIOS, username ?? '', accountId),
+    enabled: id !== null && Boolean(username) && Boolean(accountId),
   });
 }
 
-/** Portfolios changed, or what they show did: both reads are asked again. */
+/** Portfolios changed, or what they show did: both reads are asked again, scoped to the account_id that started the write. */
 function usePortfoliosChanged() {
   const client = useQueryClient();
-  return async () => {
-    await client.invalidateQueries({ queryKey: ['portfolios'] });
-    void client.invalidateQueries({ queryKey: ['portfolio'] });
+  return async (expectedAccountId: string, deletedId?: string) => {
+    const active = client.getQueryData<Me>(['me'])?.account_id;
+    if (active && active !== expectedAccountId) return;
+    await client.invalidateQueries({ queryKey: ['portfolios', expectedAccountId] });
+    void client.invalidateQueries({ queryKey: ['portfolio'], predicate: (q) => q.queryKey[2] === expectedAccountId && q.queryKey[1] !== deletedId });
   };
 }
 
+export interface ExpectedIdentity {
+  expectedUser: string;
+  expectedAccountId: string;
+}
+
 export const useMatchHoldings = () =>
-  useMutation({ retry: false, mutationFn: (rows: MatchQuery[]) => dataSource.matchHoldings(rows) });
+  useMutation({
+    retry: false,
+    mutationFn: ({ rows, expectedUser, expectedAccountId }: { rows: MatchQuery[] } & ExpectedIdentity) =>
+      dataSource.matchHoldings(rows, expectedUser, expectedAccountId),
+  });
 
 export function useTrackHoldings() {
   const client = useQueryClient();
   const changed = usePortfoliosChanged();
   return useMutation({
     retry: false,
-    mutationFn: (keys: string[]) => dataSource.trackHoldings(keys),
-    onSuccess: () => {
+    mutationFn: ({ keys, expectedUser, expectedAccountId }: { keys: string[] } & ExpectedIdentity) =>
+      dataSource.trackHoldings(keys, expectedUser, expectedAccountId),
+    onSuccess: (_results, { expectedAccountId }) => {
+      const active = client.getQueryData<Me>(['me'])?.account_id;
+      if (active && active !== expectedAccountId) return;
       void client.invalidateQueries({ queryKey: ['tracking', 'requests'] });
-      void changed();
+      void changed(expectedAccountId);
     },
   });
 }
 
-export interface SavePortfolio {
+export interface SavePortfolio extends ExpectedIdentity {
   /** The portfolio to replace, or null for a new one. */
   replace: { id: string; version: number } | null;
   name: string;
@@ -235,9 +261,11 @@ export function useSavePortfolio() {
   const changed = usePortfoliosChanged();
   return useMutation({
     retry: false,
-    mutationFn: ({ replace, name, holdings }: SavePortfolio) =>
-      replace ? dataSource.replaceHoldings(replace.id, replace.version, holdings) : dataSource.createPortfolio(name, holdings),
-    onSuccess: changed,
+    mutationFn: ({ replace, name, holdings, expectedUser, expectedAccountId }: SavePortfolio) =>
+      replace
+        ? dataSource.replaceHoldings(replace.id, replace.version, holdings, expectedUser, expectedAccountId)
+        : dataSource.createPortfolio(name, holdings, expectedUser, expectedAccountId),
+    onSuccess: (_saved, { expectedAccountId }) => changed(expectedAccountId),
   });
 }
 
@@ -245,8 +273,9 @@ export function useRenamePortfolio() {
   const changed = usePortfoliosChanged();
   return useMutation({
     retry: false,
-    mutationFn: ({ id, version, name }: { id: string; version: number; name: string }) => dataSource.renamePortfolio(id, version, name),
-    onSuccess: changed,
+    mutationFn: ({ id, version, name, expectedUser, expectedAccountId }: { id: string; version: number; name: string } & ExpectedIdentity) =>
+      dataSource.renamePortfolio(id, version, name, expectedUser, expectedAccountId),
+    onSuccess: (_data, { expectedAccountId }) => changed(expectedAccountId),
   });
 }
 
@@ -254,7 +283,9 @@ export function useDeletePortfolio() {
   const changed = usePortfoliosChanged();
   return useMutation({
     retry: false,
-    mutationFn: ({ id, version }: { id: string; version: number }) => dataSource.deletePortfolio(id, version),
-    onSuccess: changed,
+    mutationFn: ({ id, version, expectedUser, expectedAccountId }: { id: string; version: number } & ExpectedIdentity) =>
+      dataSource.deletePortfolio(id, version, expectedUser, expectedAccountId),
+    // The page can still have the deleted one open at this point, and asking for it again would only fail.
+    onSuccess: (_data, { id, expectedAccountId }) => changed(expectedAccountId, id),
   });
 }

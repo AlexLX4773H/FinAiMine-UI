@@ -3,6 +3,7 @@
 import type { HoldingInput, MatchCandidate, MatchQuery, MatchReason, MatchResponse, TrackingState } from '../../data/contract';
 import { readNumber } from '../holdings-file/numbers';
 import type { FileProblem, FileRow } from '../holdings-file/types';
+import { isSensibleQuantity, isValidIsin, looksLikeAccountId, looksLikeClientCode, MAX_SENSIBLE_QUANTITY, normaliseExchange } from './privacy';
 
 export type UploadMode = 'portfolio' | 'tracking';
 
@@ -55,16 +56,34 @@ export const TRACKING_LABELS: Record<TrackingState, string> = {
   unknown: 'Not known',
 };
 
-/** Only what is needed to identify each row leaves the browser: no quantity, no cost, and a name only when nothing better is there. */
+/**
+ * Only what is needed to identify each row leaves the browser: no quantity and no cost. A valid ISIN goes with its safe
+ * symbol (a split changes the ISIN, not the symbol), a scheme code goes alone, and a symbol goes with the name because
+ * some brokers use symbols of their own. A name is sent only from a row with a sensible quantity. An invalid ISIN marks the row locally as `bad_isin` and sends nothing for it.
+ * Exchange is limited to NSE/BSE. Any symbol or name that looks like an account identifier is dropped before sending.
+ */
 export function toQueries(rows: readonly FileRow[]): MatchQuery[] {
-  return rows.map((r) => ({
-    row: r.row,
-    ...(r.isin && { isin: r.isin }),
-    ...(r.symbol && { symbol: r.symbol }),
-    ...(r.exchange && { exchange: r.exchange }),
-    ...(r.schemeCode && { scheme_code: r.schemeCode }),
-    ...(r.name && !r.isin && !r.schemeCode && { name: r.name }),
-  }));
+  const out: MatchQuery[] = [];
+  for (const r of rows) {
+    if (r.isin && !isValidIsin(r.isin)) continue;
+    const isin = r.isin ? r.isin.trim().toUpperCase() : '';
+    if (!isin && r.schemeCode) {
+      out.push({ row: r.row, scheme_code: r.schemeCode });
+      continue;
+    }
+    const symbol = r.symbol && !looksLikeAccountId(r.symbol) && !looksLikeClientCode(r.symbol) ? r.symbol : '';
+    const exchange = symbol ? normaliseExchange(r.exchange) : '';
+    const name = !isin && r.name && !looksLikeAccountId(r.name) && isSensibleQuantity(r.quantity) ? r.name : '';
+    if (!isin && !symbol && !name) continue;
+    out.push({
+      row: r.row,
+      ...(isin && { isin }),
+      ...(symbol && { symbol }),
+      ...(exchange && { exchange }),
+      ...(name && { name }),
+    });
+  }
+  return out;
 }
 
 export function buildReview(rows: readonly FileRow[], answer: MatchResponse): { rows: ReviewRow[]; unmatched: UnmatchedRow[] } {
@@ -72,6 +91,10 @@ export function buildReview(rows: readonly FileRow[], answer: MatchResponse): { 
   const review: ReviewRow[] = [];
   const unmatched: UnmatchedRow[] = [];
   for (const file of rows) {
+    if (file.isin && !isValidIsin(file.isin)) {
+      unmatched.push({ file, reason: 'bad_isin' });
+      continue;
+    }
     const match = byRow.get(file.row);
     if (!match || match.status === 'unmatched' || match.candidates.length === 0) {
       unmatched.push({ file, reason: match?.reason ?? 'not_listed' });
@@ -97,9 +120,14 @@ export function buildReview(rows: readonly FileRow[], answer: MatchResponse): { 
 export const chosen = (row: ReviewRow): MatchCandidate | undefined => row.candidates.find((c) => c.key === row.key);
 export const isPicked = (row: ReviewRow): boolean => row.include && row.key !== '';
 
+export function quantityTooLarge(row: ReviewRow): boolean {
+  const value = readNumber(row.quantity);
+  return value !== null && value >= MAX_SENSIBLE_QUANTITY;
+}
+
 export function badQuantity(row: ReviewRow): boolean {
   const value = readNumber(row.quantity);
-  return value === null || value <= 0;
+  return value === null || value <= 0 || value >= MAX_SENSIBLE_QUANTITY;
 }
 
 export function badCost(row: ReviewRow): boolean {
@@ -138,13 +166,4 @@ export function repeatedKeys(rows: readonly ReviewRow[]): Set<string> {
 /** Picked instruments nobody has asked to track yet. */
 export function untracked(rows: readonly ReviewRow[]): string[] {
   return [...new Set(rows.filter((r) => isPicked(r) && chosen(r)?.tracking === 'none').map((r) => r.key))];
-}
-
-/** "My portfolio", then "Portfolio 2" and on, whichever is free. */
-export function freshName(taken: readonly string[]): string {
-  const used = new Set(taken.map((n) => n.toLowerCase()));
-  if (!used.has('my portfolio')) return 'My portfolio';
-  let n = 2;
-  while (used.has(`portfolio ${n}`)) n += 1;
-  return `Portfolio ${n}`;
 }

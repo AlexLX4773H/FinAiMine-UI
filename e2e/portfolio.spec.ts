@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { utils, write } from 'xlsx';
 import { READY, watchErrors } from './support';
 
 // These read real files through the real worker: a unit test calls the reader directly, so only here is the worker's own build exercised.
@@ -16,8 +17,8 @@ const STATEMENT = 'src/features/holdings-file/fixtures/fund-statement.pdf';
 const file = (page: Page) => page.getByLabel('Holdings file');
 
 async function pickCsv(page: Page) {
-  await file(page).setInputFiles({ name: 'holdings.csv', mimeType: 'text/csv', buffer: Buffer.from(KITE) });
-  await expect(page.getByText('3 holdings found in holdings.csv.')).toBeVisible();
+  await file(page).setInputFiles({ name: 'Test_Person_1234567890_holdings.csv', mimeType: 'text/csv', buffer: Buffer.from(KITE) });
+  await expect(page.getByText('3 holdings found in the file.')).toBeVisible();
 }
 
 async function expectNoBlockingViolations(page: Page) {
@@ -25,20 +26,95 @@ async function expectNoBlockingViolations(page: Page) {
   expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(' ')) }))).toEqual([]);
 }
 
-test('a broker file is read, checked and saved as a portfolio', async ({ page }) => {
+test('a broker file is read, checked, requires a name, and is saved as a new portfolio', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/portfolio');
   await expect(READY['/portfolio'](page)).toBeVisible();
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await expect(page.getByLabel('Portfolio name')).toHaveValue('');
   await expectNoBlockingViolations(page);
   await pickCsv(page);
   await expect(page.getByText("1 row can't be used")).toBeVisible();
+  await expect(page.getByText(/Test_Person_1234567890/)).toHaveCount(0);
   await expectNoBlockingViolations(page);
+
+  await page.getByRole('button', { name: 'Save 2 holdings' }).click();
+  await expect(page.getByRole('alert')).toContainText('Give this portfolio a name.');
+  await expect(page.getByLabel('Portfolio name')).toBeFocused();
+
   await page.getByLabel('Portfolio name').fill('Kite');
   await page.getByRole('button', { name: 'Save 2 holdings' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Portfolio' })).toContainText('Kite');
+  await expect(page.getByRole('button', { name: 'Portfolio: Kite' })).toBeVisible();
   await expect(page.getByText('Holdings · 2', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a Groww-style workbook is read in the worker without leaking holder details or the file name', async ({ page }) => {
+  const errors = watchErrors(page);
+  const requests: string[] = [];
+  const consoleLines: string[] = [];
+  page.on('request', (req) => requests.push(`${req.url()} ${req.postData() ?? ''}`));
+  page.on('console', (msg) => consoleLines.push(msg.text()));
+
+  const wb = utils.book_new();
+  const rows = [
+    ['Name', 'Test Person'],
+    ['Unique Client Code', '1234567890'],
+    [],
+    ['Holdings statement for stocks as on 26-12-2026'],
+    [],
+    ['Summary'],
+    ['Invested Value', 100000],
+    ['Closing Value', 112500],
+    ['Unrealised P&L', 12500],
+    [],
+    ['Stock Name', 'ISIN', 'Quantity', 'Average buy price', 'Buy value', 'Closing price', 'Closing value', 'Unrealised P&L'],
+    ['RELIANCE INDUSTRIES LTD', 'INE002A01018', 10, 1200, 12000, 1300, 13000, 1000],
+    ['NIPPON INDIA ETF NIFTY BEES', 'INF204KB14I2', 200, 300, 60000, 347.5, 69500, 9500],
+  ];
+  utils.book_append_sheet(wb, utils.aoa_to_sheet(rows), 'Holdings');
+  const buf = Buffer.from(write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer);
+  const filename = 'Test_Person_1234567890_holdings.xlsx';
+
+  await page.goto('/portfolio');
+  await expect(READY['/portfolio'](page)).toBeVisible();
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await file(page).setInputFiles({
+    name: filename,
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: buf,
+  });
+  await expect(page.getByText('2 holdings found in the file.')).toBeVisible();
+  await expect(page.getByText(/Test_Person_1234567890/)).toHaveCount(0);
+
+  const storage = await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }));
+  const all = `${requests.join('\n')}\n${storage}\n${consoleLines.join('\n')}\n${page.url()}`;
+  for (const secret of ['Test Person', '1234567890', filename]) {
+    expect(all).not.toContain(secret);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('the portfolio switcher switches with radio semantics, keeps ?p=, and remembers the choice', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'sidebar return flow runs on desktop');
+  const errors = watchErrors(page);
+  await page.goto('/portfolio');
+  await expect(READY['/portfolio'](page)).toBeVisible();
+
+  const trigger = page.getByRole('button', { name: 'Portfolio: All portfolios' });
+  await trigger.click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitemradio', { name: /All portfolios/ })).toHaveAttribute('aria-checked', 'true');
+  await menu.getByRole('menuitemradio', { name: /Long term/ }).click();
+  await expect(page).toHaveURL(/\?p=sample-2$/);
+  await expect(page.getByRole('button', { name: 'Portfolio: Long term' })).toBeVisible();
+
+  // Leave via sidebar and come back: remembered portfolio stays selected.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Markets' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'My Portfolio' }).click();
+  await expect(page.getByRole('button', { name: 'Portfolio: Long term' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -54,7 +130,7 @@ test('a protected PDF asks for its password, and says when it is wrong', async (
   await expect(password).toHaveAttribute('aria-invalid', 'true');
   await password.fill('TEST1234');
   await page.getByRole('button', { name: 'Open' }).click();
-  await expect(page.getByText('2 holdings found in fund-statement.pdf.')).toBeVisible();
+  await expect(page.getByText('2 holdings found in the file.')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -77,9 +153,63 @@ test('the holdings table at 1440px with the dock open shows every figure without
   expect(wide).toBeLessThanOrEqual(room);
 });
 
-test('no page of the portfolio scrolls sideways on a phone', async ({ page }, testInfo) => {
+test('no page or open switcher scrolls sideways at 360px wide', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'the mobile project covers the phone');
+  await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/portfolio');
   await expect(READY['/portfolio'](page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Portfolio: All portfolios' }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a second tab masks the page, open upload dialog portal and toasts during a sibling switch, and keeps the draft when confirmed', async ({ context }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'two-tab switch test runs on desktop');
+  const tab1 = await context.newPage();
+  const tab2 = await context.newPage();
+  const errors = watchErrors(tab1);
+  try {
+    await tab1.goto('/portfolio');
+    await expect(READY['/portfolio'](tab1)).toBeVisible();
+    await tab1.getByRole('button', { name: 'Upload', exact: true }).click();
+    await tab1.getByLabel('Portfolio name').fill('OpenDraft');
+    await pickCsv(tab1);
+
+    await tab2.goto('/portfolio');
+    await expect(READY['/portfolio'](tab2)).toBeVisible();
+
+    // Simulate Tab 2 starting Switch account / Sign out immediately.
+    await tab2.evaluate(() => {
+      const ch = new BroadcastChannel('finaimine:ui-auth');
+      ch.postMessage(`pending:${Date.now()}:test`);
+      ch.close();
+    });
+
+    await expect(tab1.locator('html')).toHaveAttribute('data-auth-masked', 'true');
+    const dialogHidden = await tab1.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      const root = document.getElementById('root');
+      return {
+        rootInert: root?.hasAttribute('inert') ?? false,
+        dialogInert: dialog?.closest('body > *')?.hasAttribute('inert') ?? false,
+        dialogVisibility: dialog ? getComputedStyle(dialog).visibility : 'missing',
+      };
+    });
+    expect(dialogHidden).toEqual({ rootInert: true, dialogInert: true, dialogVisibility: 'hidden' });
+
+    // Confirm same account completed: mask lifts and draft remains intact.
+    await tab2.evaluate(() => {
+      const ch = new BroadcastChannel('finaimine:ui-auth');
+      ch.postMessage(`changed:${Date.now()}:test`);
+      ch.close();
+    });
+    await expect(tab1.locator('html')).not.toHaveAttribute('data-auth-masked', 'true');
+    await expect(tab1.getByLabel('Portfolio name')).toHaveValue('OpenDraft');
+    await expect(tab1.getByRole('dialog')).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await tab1.close();
+    await tab2.close();
+  }
 });

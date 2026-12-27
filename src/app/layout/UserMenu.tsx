@@ -11,12 +11,15 @@ import {
   ACCOUNT_CHANGED_MESSAGE,
   clearUiSessionCaches,
   notifyUiAuthChanged,
+  notifyUiAuthPending,
   resolveWorkspaceLinks,
+  setActiveUiAccountId,
   setActiveUiUser,
 } from '../../data/session';
 import { env } from '../../env';
 import { resetChatRuns } from '../../features/assistant/ChatRunProvider';
 import { clearPendingDraft } from '../../features/assistant/pendingDraft';
+import { clearAllLastPortfolioIds } from '../../features/portfolio/lastPortfolio';
 import type { PrefsState } from '../../lib/prefs/schema';
 import { usePref, usePrefsFlush } from '../../lib/prefs/usePref';
 import {
@@ -101,8 +104,11 @@ export function UserMenu({ initial }: { initial: boolean }) {
   const switchAccount = async () => {
     if (dataUnavailable || leaving.current) return;
     leaving.current = true;
+    toast.dismiss();
+    notifyUiAuthPending();
     await waitForSaves(flush);
     clearPendingDraft();
+    clearAllLastPortfolioIds();
     window.location.assign(uiSwitchAccountUrl(env.workspaceUrl, window.location.href));
   };
 
@@ -110,6 +116,8 @@ export function UserMenu({ initial }: { initial: boolean }) {
   const signOut = async () => {
     if (dataUnavailable || leaving.current) return;
     leaving.current = true;
+    toast.dismiss();
+    notifyUiAuthPending();
     await waitForSaves(flush);
     const currentGen = getUiCsrfGeneration();
     const pending = csrfPendingRef.current;
@@ -124,10 +132,13 @@ export function UserMenu({ initial }: { initial: boolean }) {
       cachedCsrf: cached,
     });
     if (result === 'signed-out') {
+      toast.dismiss();
       clearCachedUiCsrf();
       clearPendingDraft();
+      clearAllLastPortfolioIds();
       resetChatRuns();
       setActiveUiUser(null);
+      setActiveUiAccountId(null);
       notifyUiAuthChanged();
       await queryClient.cancelQueries({ queryKey: ['me'] });
       clearUiSessionCaches(queryClient);
@@ -144,6 +155,7 @@ export function UserMenu({ initial }: { initial: boolean }) {
       return;
     }
     leaving.current = false;
+    notifyUiAuthChanged();
     if (result === 'account-changed') {
       clearCachedUiCsrf();
       toast.error(ACCOUNT_CHANGED_MESSAGE);

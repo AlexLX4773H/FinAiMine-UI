@@ -104,6 +104,8 @@ export interface MostCovered {
 // GET /api/me
 export interface Me {
   username: string;
+  /** Opaque, permanent account identifier. A recreated account with the same name gets a new one. */
+  account_id?: string;
   role: Role;
   predictions: boolean;
   /**

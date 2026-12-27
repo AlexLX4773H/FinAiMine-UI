@@ -42,8 +42,8 @@ Built on FinAiMine's own Delta warehouse, so it shows what most stock apps don't
 
 - Stack: the existing React 18 + Vite + TypeScript app in this repo.
 - Sign-in reuses the Data workspace accounts (roles reader < writer < contributor < admin). Any signed-in role may use this app.
-- Read-only on market data: no orders, no trading, no broker connection. A portfolio comes from a file the person uploads. The browser reads it; only names, codes, confirmed quantities and costs reach the server.
-- A portfolio belongs to one account and is never shown to another dashboard user. Its chart is today's holdings at past prices and says so.
+- Read-only on market data: no orders, no trading, no broker connection. A portfolio comes from a file the person uploads and names (never prefilled and never suggested from the file name). The browser reads the file in a worker; labelled identity lines stay local, ISINs and exchanges are validated, and only identifying fields (and confirmed quantities and costs) reach the server, where Data encrypts stored portfolios with a key only its web app has. Tracking request names are visible to the admin and workspace users, not who asked or how much is held. A portfolio switcher appears from the first portfolio.
+- A portfolio belongs to one permanent `account_id` (a recreated account with the same name gets a new one) and is never shown to another account. Every portfolio and tracking call carries `X-FinAiMine-Expected-User` and `X-FinAiMine-Expected-Account`. Signing out clears the remembered portfolio id from this device. Its chart is today's holdings at past prices and says so.
 - Missing data stays missing: never zero-filled, never invented. The UI says what is missing.
 - The model target is the next-session return. Show predicted return, baseline, `beats_baseline` and test direction accuracy; never a made-up confidence number.
 - Not financial advice. Model and AI output carries that, stated plainly.

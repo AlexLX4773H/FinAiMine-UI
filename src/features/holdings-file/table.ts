@@ -8,6 +8,16 @@ export const MAX_ROWS = 500;
 const ISIN = /\b[A-Z]{2}[A-Z0-9]{9}\d\b/;
 const SYMBOL_LIKE = /^[A-Z0-9][A-Z0-9&.-]{0,23}$/;
 const TOTAL_ROW = /^(?:grand |sub |net )?-?\s*total\b/i;
+const IDENTITY_LABEL_SOURCE =
+  '(?:client\\s*(?:id|code|name)|ucc|dp\\s*id|bo\\s*id|demat(?:\\s*(?:id|no|number|a\\/?c|account))?|folio(?:\\s*(?:no|number))?|account(?:\\s*(?:id|no|number|name))?|a\\/?c(?:\\s*(?:no|number))?|holder(?:\\s+name)?|name\\s+of\\s+(?:the\\s+)?holder|name|pan(?:\\s*(?:no|number))?|aadha?ar(?:\\s*(?:no|number))?|mobile(?:\\s*(?:no|number))?|phone(?:\\s*(?:no|number))?|e-?mail(?:\\s+id)?|address|nominee|broker)';
+const EXACT_IDENTITY_LABEL = new RegExp(`^${IDENTITY_LABEL_SOURCE}$`, 'i');
+const SEPARATED_IDENTITY_LABEL = new RegExp(`^${IDENTITY_LABEL_SOURCE}\\s*[:\\u2013\\u2014#=.-]`, 'i');
+const PAN_LABEL_WITH_VALUE = /^pan\s+[A-Za-z]{5}\d{4}[A-Za-z]\b/i;
+
+function isIdentityCell(text: string): boolean {
+  if (!text) return false;
+  return EXACT_IDENTITY_LABEL.test(text) || SEPARATED_IDENTITY_LABEL.test(text) || PAN_LABEL_WITH_VALUE.test(text);
+}
 const COMBINED_SHEET = /\bcombined\b/i;
 /** A bare list counts as one when this share of its lines look like a symbol or an ISIN. */
 const LIST_SHARE = 0.8;
@@ -45,18 +55,16 @@ export function readRow(row: readonly Cell[], c: Columns, where: string, out: Ex
   const at = (index: number | undefined) => (index === undefined ? '' : words(row[index]));
   let symbol = at(c.symbol).toUpperCase();
   let name = at(c.name);
-  const isin = findIsin(c.isin === undefined ? row.map(words).join(' ') : at(c.isin));
+  const rawSymbol = at(c.symbol);
+  const rawName = at(c.name);
+  const rawIsin = c.isin === undefined ? '' : at(c.isin);
+  // Skip rows where any identifying cell is an identity label (exact, or label + separator + value, or PAN + PAN value),
+  // even when the row has a quantity. Real companies starting like a label (e.g. "Pan India Corporation Ltd") are kept.
+  if (isIdentityCell(rawName) || isIdentityCell(rawSymbol) || isIdentityCell(rawIsin)) return;
+
+  const isin = findIsin(c.isin === undefined ? row.map(words).join(' ') : rawIsin);
   const code = at(c.schemeCode);
   const schemeCode = /^\d{5,6}$/.test(code) ? code : '';
-  // Some files put a fund's name under "Symbol", and others a symbol under "Stock".
-  if (symbol.includes(' ')) {
-    name = name || at(c.symbol);
-    symbol = '';
-  } else if (!symbol && name === name.toUpperCase() && SYMBOL_LIKE.test(name)) {
-    symbol = name;
-  }
-  if (!isin && !symbol && !schemeCode && !name) return;
-  if (!isin && (TOTAL_ROW.test(name) || TOTAL_ROW.test(symbol))) return;
 
   const total = c.quantity === undefined ? null : readNumber(row[c.quantity]);
   let held = total;
@@ -67,6 +75,17 @@ export function readRow(row: readonly Cell[], c: Columns, where: string, out: Ex
     if (pledged > 0) out.pledgedAdded += 1;
     else if (c.pledged.length === 0) out.availableOnly = true;
   }
+
+  // Some files put a fund's name under "Symbol", and others a symbol under "Stock".
+  if (symbol.includes(' ')) {
+    name = name || at(c.symbol);
+    symbol = '';
+  } else if (!symbol && name === name.toUpperCase() && SYMBOL_LIKE.test(name)) {
+    symbol = name;
+  }
+  if (!isin && !symbol && !schemeCode && !name) return;
+  if (!isin && (TOTAL_ROW.test(name) || TOTAL_ROW.test(symbol))) return;
+
   if (hasQuantity(c)) {
     // A line with no figure under the quantity heading is a caption or a wrapped name, unless an ISIN says otherwise.
     if (held === null && !isin) return;

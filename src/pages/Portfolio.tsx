@@ -1,6 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, FileUp } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import button from '../components/button.module.css';
 import { EmptyState } from '../components/EmptyState';
@@ -8,6 +8,7 @@ import menu from '../components/menu.module.css';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import type { PortfolioItem, PortfolioOverview } from '../data/contract';
+import { UPDATE_DATA_MESSAGE } from '../data/http';
 import { ALL_PORTFOLIOS, useMe, usePortfolio, usePortfolios } from '../data/queries';
 import { canSeePredictions } from '../data/session';
 import { Explain } from '../features/glossary/Explain';
@@ -19,21 +20,37 @@ import { HoldingsBreadth } from '../features/portfolio/HoldingsBreadth';
 import { HoldingsMap } from '../features/portfolio/HoldingsMap';
 import { HoldingsMovers } from '../features/portfolio/HoldingsMovers';
 import { HoldingsTable } from '../features/portfolio/HoldingsTable';
+import { clearLastPortfolioId, pruneOtherAccountPortfolioIds, readLastPortfolioId, writeLastPortfolioId } from '../features/portfolio/lastPortfolio';
 import styles from '../features/portfolio/Portfolio.module.css';
 import { DeleteDialog, RenameDialog } from '../features/portfolio/PortfolioDialogs';
+import { PortfolioSwitcher } from '../features/portfolio/PortfolioSwitcher';
 import { TrackingNotice } from '../features/portfolio/TrackingNotice';
 import { ValuePanel } from '../features/portfolio/ValuePanel';
 import { sessionDate, shortDate } from '../lib/format';
 import page from './Markets.module.css';
 
 /** A dialog keeps the portfolio it was opened for: the list can change under it while it saves. */
-type Dialog = { kind: 'upload' } | { kind: 'replace' | 'rename' | 'delete'; portfolio: PortfolioItem };
+type Dialog =
+  | { kind: 'upload'; from: 'upload' | 'picker' | 'start' }
+  | { kind: 'replace' | 'rename' | 'delete'; portfolio: PortfolioItem };
 
 function asOf(data: PortfolioOverview): string | null {
   const { stock_date: stocks, fund_date: funds } = data;
   if (stocks && funds && funds !== stocks) return `Close of ${sessionDate(stocks)}, fund NAVs of ${shortDate(funds)}`;
   if (stocks) return `Close of ${sessionDate(stocks)}`;
   return funds ? `NAVs of ${sessionDate(funds)}` : null;
+}
+
+function resolveSelected(portfolios: readonly PortfolioItem[], asked: string | null, remembered: string | null): string | null {
+  if (portfolios.length === 0) return null;
+  if (portfolios.length === 1) return portfolios[0].id;
+  if (asked) {
+    if (asked === ALL_PORTFOLIOS) return ALL_PORTFOLIOS;
+    return portfolios.some((p) => p.id === asked) ? asked : ALL_PORTFOLIOS;
+  }
+  if (remembered === ALL_PORTFOLIOS) return ALL_PORTFOLIOS;
+  if (remembered && portfolios.some((p) => p.id === remembered)) return remembered;
+  return ALL_PORTFOLIOS;
 }
 
 function Panels({ data, title, showModel, onRetry }: { data: PortfolioOverview; title: string; showModel: boolean; onRetry: () => void }) {
@@ -107,23 +124,85 @@ function PanelsSkeleton() {
 
 /** The signed-in person's own holdings, laid out like Markets. Only they can see them on the dashboard. */
 export default function Portfolio() {
-  const showModel = canSeePredictions(useMe().data);
+  const me = useMe().data;
+  const username = me?.username;
+  const accountId = me?.account_id;
+  const missingAccountId = me !== undefined && !accountId;
+  const showModel = canSeePredictions(me);
   const [params, setParams] = useSearchParams();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const manage = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLButtonElement>(null);
+  const uploadButton = useRef<HTMLButtonElement>(null);
+  const openingFromManage = useRef(false);
+  const openingFromPicker = useRef(false);
+  const limitId = useId();
   const list = usePortfolios();
-  const portfolios = list.data?.portfolios ?? [];
+  const portfolios = useMemo(() => list.data?.portfolios ?? [], [list.data?.portfolios]);
+  const maxPortfolios = list.data?.max_portfolios ?? 10;
+  const full = list.data !== undefined && portfolios.length >= maxPortfolios;
 
   const asked = params.get('p');
-  const several = portfolios.length > 1;
-  const current: PortfolioItem | undefined = several ? portfolios.find((p) => p.id === asked) : portfolios[0];
-  const selected = portfolios.length === 0 ? null : current?.id ?? ALL_PORTFOLIOS;
+  // Read on every render: choosing a portfolio writes it just before the address changes.
+  const remembered = readLastPortfolioId(username, accountId);
+  const selected = list.data ? resolveSelected(portfolios, asked, remembered) : null;
+  const current: PortfolioItem | undefined =
+    selected && selected !== ALL_PORTFOLIOS ? portfolios.find((p) => p.id === selected) : undefined;
+  const selectedLabel = current?.name ?? 'All portfolios';
   const overview = usePortfolio(selected);
   const { data } = overview;
-  const select = (id: string) => setParams(id === ALL_PORTFOLIOS ? {} : { p: id }, { replace: true });
+
+  // Drop stored portfolio ids from older account_ids for this username.
+  useEffect(() => {
+    if (username && accountId) pruneOtherAccountPortfolioIds(username, accountId);
+  }, [username, accountId]);
+
+  // Drop a remembered id that no longer belongs to this account's portfolios.
+  useEffect(() => {
+    if (!list.data || !username || !accountId) return;
+    if (portfolios.length === 0) {
+      if (remembered !== null) clearLastPortfolioId(username, accountId);
+      return;
+    }
+    if (
+      asked === null &&
+      remembered !== null &&
+      remembered !== ALL_PORTFOLIOS &&
+      !portfolios.some((p) => p.id === remembered)
+    ) {
+      clearLastPortfolioId(username, accountId);
+    }
+  }, [list.data, username, accountId, portfolios, asked, remembered]);
+
+  const select = (id: string) => {
+    writeLastPortfolioId(username, accountId, id);
+    setParams(id === ALL_PORTFOLIOS ? {} : { p: id }, { replace: true });
+  };
+
+  const openFromManage = (next: { kind: 'replace' | 'rename' | 'delete'; portfolio: PortfolioItem }) => {
+    openingFromManage.current = true;
+    setDialog(next);
+  };
+
+  const openAddFromPicker = () => {
+    if (full) return;
+    openingFromPicker.current = true;
+    setDialog({ kind: 'upload', from: 'picker' });
+  };
+
   const close = () => setDialog(null);
   const retry = () => void overview.refetch();
   const dated = data ? asOf(data) : null;
+  const limitReason = `You have the maximum of ${maxPortfolios} portfolios. Delete one to add another.`;
+
+  const restoreTo =
+    dialog?.kind === 'upload'
+      ? dialog.from === 'picker'
+        ? picker
+        : dialog.from === 'upload'
+          ? uploadButton
+          : undefined
+      : manage;
 
   return (
     <div className={page.page}>
@@ -132,18 +211,19 @@ export default function Portfolio() {
           <h1 className={page.title}>My Portfolio</h1>
           {selected && (dated ? <p className={page.asOf}>{dated}</p> : !data && !overview.isError && <Skeleton width={152} height={16} />)}
         </div>
-        {portfolios.length > 0 && (
+        {portfolios.length > 0 && selected && (
           <div className={styles.controls}>
-            {several && (
-              <select className={styles.picker} aria-label="Portfolio" value={selected ?? ALL_PORTFOLIOS} onChange={(e) => select(e.target.value)}>
-                <option value={ALL_PORTFOLIOS}>All portfolios</option>
-                {portfolios.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            )}
+            <PortfolioSwitcher
+              portfolios={portfolios}
+              selected={selected}
+              label={selectedLabel}
+              full={full}
+              maxPortfolios={maxPortfolios}
+              triggerRef={picker}
+              openingDialogRef={openingFromPicker}
+              onSelect={select}
+              onAdd={openAddFromPicker}
+            />
             {current && (
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger ref={manage} className={button.tool}>
@@ -152,29 +232,57 @@ export default function Portfolio() {
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                   {/* The dialog an item opens takes focus, and gives it back to the button when it closes. */}
-                  <DropdownMenu.Content className={menu.menu} align="end" sideOffset={4} onCloseAutoFocus={(e) => dialog && e.preventDefault()}>
-                    <DropdownMenu.Item className={menu.item} onSelect={() => setDialog({ kind: 'replace', portfolio: current })}>
+                  <DropdownMenu.Content
+                    className={menu.menu}
+                    align="end"
+                    sideOffset={4}
+                    onCloseAutoFocus={(e) => {
+                      if (openingFromManage.current) {
+                        openingFromManage.current = false;
+                        e.preventDefault();
+                      }
+                    }}
+                  >
+                    <DropdownMenu.Item className={menu.item} onSelect={() => openFromManage({ kind: 'replace', portfolio: current })}>
                       Replace from a file
                     </DropdownMenu.Item>
-                    <DropdownMenu.Item className={menu.item} onSelect={() => setDialog({ kind: 'rename', portfolio: current })}>
+                    <DropdownMenu.Item className={menu.item} onSelect={() => openFromManage({ kind: 'rename', portfolio: current })}>
                       Rename
                     </DropdownMenu.Item>
-                    <DropdownMenu.Item className={menu.item} onSelect={() => setDialog({ kind: 'delete', portfolio: current })}>
+                    <DropdownMenu.Item className={menu.item} onSelect={() => openFromManage({ kind: 'delete', portfolio: current })}>
                       Delete
                     </DropdownMenu.Item>
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
               </DropdownMenu.Root>
             )}
-            <button type="button" className={button.primary} onClick={() => setDialog({ kind: 'upload' })}>
+            <button
+              ref={uploadButton}
+              type="button"
+              className={button.primary}
+              disabled={full}
+              aria-describedby={full ? limitId : undefined}
+              title={full ? limitReason : undefined}
+              onClick={() => setDialog({ kind: 'upload', from: 'upload' })}
+            >
               <FileUp size={16} strokeWidth={1.5} aria-hidden="true" />
               Upload
             </button>
+            {full && (
+              <p id={limitId} className={styles.limitNote}>
+                {limitReason}
+              </p>
+            )}
           </div>
         )}
       </header>
 
-      {list.isError && !list.data ? (
+      {missingAccountId ? (
+        <section className={styles.start} aria-labelledby="portfolio-upgrade">
+          <h2 id="portfolio-upgrade">Portfolios need a newer Data server</h2>
+          <p role="alert">{UPDATE_DATA_MESSAGE}</p>
+        </section>
+      ) : list.isError && !list.data ? (
         <div className={page.failure}>
           <PanelError error={list.error} onRetry={() => void list.refetch()} />
         </div>
@@ -188,7 +296,7 @@ export default function Portfolio() {
             change, profit or loss and news, the way Markets shows the Nifty 50.
           </p>
           <p>Stocks and funds FinAiMine doesn&apos;t track yet are requested for you. Other dashboard users can&apos;t see your portfolio.</p>
-          <button type="button" className={button.primary} onClick={() => setDialog({ kind: 'upload' })}>
+          <button type="button" className={button.primary} onClick={() => setDialog({ kind: 'upload', from: 'start' })}>
             <FileUp size={16} strokeWidth={1.5} aria-hidden="true" />
             Upload holdings
           </button>
@@ -196,11 +304,11 @@ export default function Portfolio() {
       ) : overview.isError ? (
         <div className={data ? undefined : page.failure}>
           <PanelError error={overview.error} onRetry={retry} dataUpdatedAt={overview.dataUpdatedAt}>
-            {data && <Panels data={data} title={current?.name ?? 'All portfolios'} showModel={showModel} onRetry={retry} />}
+            {data && <Panels data={data} title={selectedLabel} showModel={showModel} onRetry={retry} />}
           </PanelError>
         </div>
       ) : data ? (
-        <Panels data={data} title={current?.name ?? 'All portfolios'} showModel={showModel} onRetry={retry} />
+        <Panels data={data} title={selectedLabel} showModel={showModel} onRetry={retry} />
       ) : (
         <PanelsSkeleton />
       )}
@@ -210,13 +318,15 @@ export default function Portfolio() {
           mode="portfolio"
           portfolios={portfolios}
           target={dialog.kind === 'replace' ? dialog.portfolio : undefined}
-          maxPortfolios={list.data?.max_portfolios}
-          restoreTo={dialog.kind === 'replace' ? manage : undefined}
+          maxPortfolios={maxPortfolios}
+          restoreTo={restoreTo}
           onClose={close}
           onSaved={(saved) => select(saved.id)}
         />
       )}
-      {dialog?.kind === 'rename' && <RenameDialog portfolio={dialog.portfolio} restoreTo={manage} onClose={close} />}
+      {dialog?.kind === 'rename' && (
+        <RenameDialog portfolio={dialog.portfolio} portfolios={portfolios} restoreTo={manage} onClose={close} />
+      )}
       {dialog?.kind === 'delete' && (
         <DeleteDialog
           portfolio={dialog.portfolio}
@@ -224,7 +334,15 @@ export default function Portfolio() {
           onClose={close}
           onDeleted={() => {
             close();
-            select(ALL_PORTFOLIOS);
+            const remaining = portfolios.filter((p) => p.id !== dialog.portfolio.id);
+            if (remaining.length === 0) {
+              clearLastPortfolioId(username, accountId);
+              setParams({}, { replace: true });
+            } else if (remaining.length === 1) {
+              select(remaining[0].id);
+            } else {
+              select(ALL_PORTFOLIOS);
+            }
           }}
         />
       )}

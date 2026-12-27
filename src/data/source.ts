@@ -7,7 +7,7 @@ import type { DataSource } from './types';
 
 export type { DataSource } from './types';
 
-export const DEV_USER: Me = { username: 'dev', role: 'admin', predictions: true, workspace_url: null };
+export const DEV_USER: Me = { username: 'dev', account_id: 'dev-account', role: 'admin', predictions: true, workspace_url: null };
 
 const DEV_ACCOUNT_DISABLED = 'Account changes are disabled in dev mode.';
 

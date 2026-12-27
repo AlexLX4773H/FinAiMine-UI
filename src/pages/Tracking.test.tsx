@@ -30,7 +30,7 @@ const EXISTING: TrackingRequest = {
 };
 
 beforeEach(() => {
-  source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'reader', predictions: true });
+  source.me.mockReset().mockResolvedValue({ username: 'alex', account_id: 'alex-acc', role: 'reader', predictions: true });
   source.trackingSearch.mockReset().mockResolvedValue([]);
   source.trackingRequests.mockReset().mockResolvedValue([EXISTING]);
   source.requestTracking.mockReset();
@@ -138,7 +138,7 @@ describe('Tracking page', () => {
     await user.type(input, 'tata');
     await user.click(screen.getByRole('button', { name: 'Search' }));
 
-    await waitFor(() => expect(source.trackingSearch).toHaveBeenCalledWith('tata'));
+    await waitFor(() => expect(source.trackingSearch).toHaveBeenCalledWith('tata', 'alex', 'alex-acc'));
     const tataRow = (await screen.findByText('TATAPOWER')).closest('tr')!;
     const trentRow = screen.getAllByText('TRENT')[0].closest('tr')!;
     expect(within(trentRow).getByText('Configured')).toBeInTheDocument();
@@ -147,7 +147,7 @@ describe('Tracking page', () => {
     // Update mock so post-success invalidation keeps the new request in the list.
     source.trackingRequests.mockResolvedValue([created, EXISTING]);
     await user.click(within(tataRow).getByRole('button', { name: 'Request' }));
-    await waitFor(() => expect(source.requestTracking).toHaveBeenCalledWith('TATAPOWER'));
+    await waitFor(() => expect(source.requestTracking).toHaveBeenCalledWith('TATAPOWER', 'alex', 'alex-acc'));
     expect(await screen.findByText('Requested tracking for TATAPOWER.')).toBeInTheDocument();
     expect(within(tataRow).getByText('Requested')).toBeInTheDocument();
   });

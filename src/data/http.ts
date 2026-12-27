@@ -15,7 +15,7 @@ import type {
   TrackResult,
 } from './contract';
 import { AccountChangedError, ActionError, AuthError, BusyError, NotFoundError, UnavailableError } from './errors';
-import { getActiveUiUser, normaliseMe, type RawMe } from './session';
+import { getActiveUiAccountId, getActiveUiUser, normaliseMe, type RawMe } from './session';
 import type { DataSource } from './types';
 
 /** How the API's own 404 for an unknown symbol or code begins (contract, "404s"). */
@@ -23,6 +23,8 @@ const NOT_TRACKED = "FinAiMine doesn't track";
 const X_REQUESTED_WITH_HEADER = 'FinAiMine';
 export const UI_SESSION_SCOPE_HEADER = 'X-FinAiMine-Session-Scope';
 export const EXPECTED_USER_HEADER = 'X-FinAiMine-Expected-User';
+export const EXPECTED_ACCOUNT_HEADER = 'X-FinAiMine-Expected-Account';
+export const UPDATE_DATA_MESSAGE = 'Update FinAiMine-Data to use portfolios.';
 
 const ROLES: readonly Role[] = ['viewer', 'reader', 'writer', 'contributor', 'admin'];
 const ACCESS_REQUEST_ROLES: readonly AccessRequestRole[] = ['reader', 'writer', 'contributor'];
@@ -110,9 +112,13 @@ const ACCOUNT_ACTION_STATUSES = new Set([400, 403, 409, 413, 415, 422, 429]);
 const PORTFOLIO_REFUSALS = new Set([400, 403, 404, 409, 413, 415, 422, 429, 503]);
 const PORTFOLIO_GONE = "This portfolio doesn't exist.";
 
-export function expectedUserHeaders(): Record<string, string> {
-  const user = getActiveUiUser();
-  return user ? { [EXPECTED_USER_HEADER]: user } : {};
+export function expectedUserHeaders(expectedUser?: string, expectedAccountId?: string): Record<string, string> {
+  const user = expectedUser ?? getActiveUiUser();
+  const accountId = expectedAccountId ?? getActiveUiAccountId();
+  return {
+    ...(user ? { [EXPECTED_USER_HEADER]: user } : {}),
+    ...(accountId ? { [EXPECTED_ACCOUNT_HEADER]: accountId } : {}),
+  };
 }
 
 export type QueryParam = string | number | string[] | undefined;
@@ -241,15 +247,18 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
     return { ok: true };
   }
 
-  /** A portfolio read or write. Both name the account they are for, so a switched account is never shown another's holdings. */
-  async function portfolioCall<T>(path: string, body?: unknown, expectedUser?: string): Promise<T> {
+  /** A portfolio read or write. Both name the account they were started for, so a switched or recreated account never mixes holdings. */
+  async function portfolioCall<T>(path: string, expectedUser: string, expectedAccountId: string | undefined, body?: unknown): Promise<T> {
+    if (!expectedUser) throw new AccountChangedError();
+    if (!expectedAccountId) throw new ActionError(UPDATE_DATA_MESSAGE, 503);
     const res = await sendRequest(fetchFn, `${root}${path}`, {
       method: body === undefined ? 'GET' : 'POST',
       cache: 'no-store',
       headers: {
         Accept: 'application/json',
         [UI_SESSION_SCOPE_HEADER]: 'ui',
-        ...(expectedUser ? { [EXPECTED_USER_HEADER]: expectedUser } : expectedUserHeaders()),
+        [EXPECTED_USER_HEADER]: expectedUser,
+        [EXPECTED_ACCOUNT_HEADER]: expectedAccountId,
         ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Requested-With': X_REQUESTED_WITH_HEADER }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -304,25 +313,25 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
         ])}`,
       ),
     search: (q) => get(`/api/search${query([['q', q.trim() === '' ? undefined : q]])}`),
-    trackingSearch: async (q) => {
+    trackingSearch: async (q, expectedUser, expectedAccountId) => {
       const res = await sendRequest(fetchFn, `${root}/api/tracking/search${query([['q', q.trim()]])}`, {
-        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
+        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedUserHeaders(expectedUser, expectedAccountId) },
       });
       await assertOk(res);
       const body = await readJson<unknown>(res);
       if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
       return body as TrackingCandidate[];
     },
-    trackingRequests: async () => {
+    trackingRequests: async (expectedUser, expectedAccountId) => {
       const res = await sendRequest(fetchFn, `${root}/api/tracking/requests`, {
-        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
+        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedUserHeaders(expectedUser, expectedAccountId) },
       });
       await assertOk(res);
       const body = await readJson<unknown>(res);
       if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
       return body as TrackingRequest[];
     },
-    requestTracking: async (symbol) => {
+    requestTracking: async (symbol, expectedUser, expectedAccountId) => {
       const res = await sendRequest(fetchFn, `${root}/api/tracking/requests`, {
         method: 'POST',
         headers: {
@@ -330,7 +339,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
           Accept: 'application/json',
           'X-Requested-With': X_REQUESTED_WITH_HEADER,
           [UI_SESSION_SCOPE_HEADER]: 'ui',
-          ...expectedUserHeaders(),
+          ...expectedUserHeaders(expectedUser, expectedAccountId),
         },
         body: JSON.stringify({ symbol }),
       });
@@ -350,22 +359,26 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
       }
       return body as TrackingRequest;
     },
-    portfolios: async (expectedUser) => {
-      const body = await portfolioCall<PortfoliosResponse>('/api/me/portfolios', undefined, expectedUser);
+    portfolios: async (expectedUser, expectedAccountId) => {
+      const body = await portfolioCall<PortfoliosResponse>('/api/me/portfolios', expectedUser, expectedAccountId);
       if (!isRecord(body) || !Array.isArray(body.portfolios)) throw new UnavailableError('FinAiMine sent an unreadable answer.', 200);
       return body;
     },
-    portfolio: (portfolioId, expectedUser) => portfolioCall(`/api/me/portfolios/${id(portfolioId)}`, undefined, expectedUser),
-    matchHoldings: (rows) => portfolioCall<MatchResponse>('/api/me/holdings/match', { rows }),
-    trackHoldings: async (keys) => (await portfolioCall<{ results: TrackResult[] }>('/api/me/holdings/track', { keys })).results,
-    createPortfolio: (name, holdings) => portfolioCall<PortfolioItem>('/api/me/portfolios', { name, holdings }),
-    replaceHoldings: (portfolioId, version, holdings) =>
-      portfolioCall<PortfolioItem>(`/api/me/portfolios/${id(portfolioId)}/holdings`, { version, holdings }),
-    renamePortfolio: async (portfolioId, version, name) => {
-      await portfolioCall(`/api/me/portfolios/${id(portfolioId)}/rename`, { version, name });
+    portfolio: (portfolioId, expectedUser, expectedAccountId) =>
+      portfolioCall(`/api/me/portfolios/${id(portfolioId)}`, expectedUser, expectedAccountId),
+    matchHoldings: (rows, expectedUser, expectedAccountId) =>
+      portfolioCall<MatchResponse>('/api/me/holdings/match', expectedUser, expectedAccountId, { rows }),
+    trackHoldings: async (keys, expectedUser, expectedAccountId) =>
+      (await portfolioCall<{ results: TrackResult[] }>('/api/me/holdings/track', expectedUser, expectedAccountId, { keys })).results,
+    createPortfolio: (name, holdings, expectedUser, expectedAccountId) =>
+      portfolioCall<PortfolioItem>('/api/me/portfolios', expectedUser, expectedAccountId, { name, holdings }),
+    replaceHoldings: (portfolioId, version, holdings, expectedUser, expectedAccountId) =>
+      portfolioCall<PortfolioItem>(`/api/me/portfolios/${id(portfolioId)}/holdings`, expectedUser, expectedAccountId, { version, holdings }),
+    renamePortfolio: async (portfolioId, version, name, expectedUser, expectedAccountId) => {
+      await portfolioCall(`/api/me/portfolios/${id(portfolioId)}/rename`, expectedUser, expectedAccountId, { version, name });
     },
-    deletePortfolio: async (portfolioId, version) => {
-      await portfolioCall(`/api/me/portfolios/${id(portfolioId)}/delete`, { version });
+    deletePortfolio: async (portfolioId, version, expectedUser, expectedAccountId) => {
+      await portfolioCall(`/api/me/portfolios/${id(portfolioId)}/delete`, expectedUser, expectedAccountId, { version });
     },
   };
 }

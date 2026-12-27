@@ -169,7 +169,7 @@ describe('Profile page', () => {
     await waitFor(() => {
       expect(getCachedUiCsrf('maya')).toEqual({ csrfToken: 'rotated-csrf-2', username: 'maya' });
     });
-    expect(window.localStorage.getItem(UI_AUTH_EVENT_KEY)).toMatch(/^\d+$/);
+    expect(window.localStorage.getItem(UI_AUTH_EVENT_KEY)).toMatch(/^changed:\d+:[a-z0-9]+:[a-z0-9]+$/);
     // No password variables persisted in React Query mutation cache.
     expect(client.getMutationCache().getAll()).toHaveLength(0);
 

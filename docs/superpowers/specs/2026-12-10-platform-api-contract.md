@@ -75,7 +75,9 @@ type DayCounts = { date: string; bullish: number; bearish: number; neutral: numb
 
 ### `GET /api/me`
 
-`{ username: string, role: "viewer" | "reader" | "writer" | "contributor" | "admin", predictions: boolean, workspace_url: string | null }`
+`{ username: string, account_id: string, role: "viewer" | "reader" | "writer" | "contributor" | "admin", predictions: boolean, workspace_url: string | null }`
+
+- `account_id` is an opaque, permanent account identifier (a deleted account recreated with the same username gets a new `account_id`). Clients send `X-FinAiMine-Expected-Account: <account_id>` alongside `X-FinAiMine-Expected-User` on every `/api/me/portfolios*`, `/api/me/holdings/*`, and `/api/tracking/*` call (`412` on missing or mismatched value). Older Data versions without `account_id` fail closed on portfolio calls with an update message.
 
 - `viewer` sits below `reader`: it can use the dashboard, saved state, search, tracking requests and the dashboard assistant, but not Data workspace pages/APIs or wiki links.
 - `predictions` is decided by the server (`role !== "viewer"` unless the server enables predictions for viewers). Clients reading a response from an older Data version where `predictions` is missing or not a boolean treat it as `role !== "viewer"`.
@@ -102,7 +104,7 @@ Common account-route errors: `401 "login required"`, `412 "Account changed in an
 
 ### Portfolio endpoints
 
-A signed-in user's own holdings, on Data. Same headers and private caching as the account routes above. There is no way to name another user. The uploaded file is read in the browser and never sent. The TypeScript shapes are in `src/data/contract.ts`.
+A signed-in user's own holdings, on Data. Same headers (`X-FinAiMine-Session-Scope: ui`, `X-FinAiMine-Expected-User: <displayed username>`, and `X-FinAiMine-Expected-Account: <account_id>` on every read **and** write) and private caching as the account routes above. There is no way to name another user. The uploaded file is read in a browser worker and never sent; the client skips labelled identity/footer lines, validates ISIN shape + check digit (invalid ISINs stay local as `bad_isin` and are not sent), restricts `exchange` to `NSE` or `BSE`, sends a name-only row only when the table has a quantity column with a sensible quantity, and drops any `symbol` or `name` matching a PAN, an e-mail address, 9+ digits (after removing spaces and hyphens), or a labelled identifier (`Client ID: AB1234`, `Demat IN12345678`). Data encrypts stored portfolios with a key only its web app has. The TypeScript shapes are in `src/data/contract.ts`.
 
 | Route | Body | Response / key errors |
 |---|---|---|
@@ -115,7 +117,7 @@ A signed-in user's own holdings, on Data. Same headers and private caching as th
 | `POST /api/me/portfolios/{id}/rename` | `{ version, name }` | |
 | `POST /api/me/portfolios/{id}/delete` | `{ version }` | |
 
-- **Limits:** 10 portfolios, 500 holdings each, names up to 60 characters ("All portfolios" is reserved).
+- **Limits & name rules:** 10 portfolios, 500 holdings each. Names are required, up to 60 characters, unique per user (case-insensitive), `"All portfolios"` is reserved, and names containing a PAN (5 letters, 4 digits, 1 letter as a word), an e-mail address, 9+ digits once spaces and hyphens are removed, or a labelled identifier (`Client ID`, `Client Code`, `UCC`, `PAN`, `Demat`, `DP ID`, `BO ID`, `Folio`, `Account No/Number`, `A/C` followed by digits) are refused with `400 "Leave account numbers, PAN and e-mail addresses out of the name."`. The UI runs the same checks before sending in Upload and Rename.
 - **Conflicts:** a write names the `version` it was based on, and an older one gives `409`.
 - **Prices:** a price more than 10 days old isn't used. A holding without one has `reason` `not_tracked`, `waiting` or `old_price`, and is left out of the totals.
 - **`chart.points`** apply today's holdings to past prices. They aren't the account's history.

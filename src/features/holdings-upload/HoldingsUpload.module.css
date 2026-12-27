@@ -180,10 +180,22 @@
   max-width: 320px;
 }
 
+/* .pick is a column, where the 220px basis above would be a height. */
+.pick > .field {
+  flex: none;
+}
+
 .field label {
   font-size: var(--t-sm);
   line-height: var(--t-sm-lh);
   font-weight: 500;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--down);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
 }
 
 .target > .meta {

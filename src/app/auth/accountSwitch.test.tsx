@@ -1,13 +1,15 @@
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { createHttpChatSource } from '../../data/chat/http';
 import { AccountChangedError } from '../../data/errors';
 import { createHttpSource, EXPECTED_USER_HEADER, UI_SESSION_SCOPE_HEADER } from '../../data/http';
 import { useOverview } from '../../data/queries';
-import { getActiveUiUser, setActiveUiUser, UI_AUTH_EVENT_KEY } from '../../data/session';
+import { getActiveUiAccountId, getActiveUiUser, setActiveUiAccountId, setActiveUiUser, UI_AUTH_EVENT_KEY } from '../../data/session';
 import { env } from '../../env';
 import { savePendingDraft, takePendingDraft, PENDING_DRAFT_KEY, PENDING_DRAFT_OWNER_KEY } from '../../features/assistant/pendingDraft';
+import { readLastPortfolioId, writeLastPortfolioId } from '../../features/portfolio/lastPortfolio';
 import { createPrefsController } from '../../lib/prefs/controller';
 import { createServerStore } from '../../lib/prefs/store';
 import { createTestClient, renderApp } from '../../test/harness';
@@ -34,6 +36,7 @@ afterEach(() => {
 describe('scoped UI auth and multi-tab switching', () => {
   it('sends UI session scope and expected user headers and maps HTTP 412 to AccountChangedError', async () => {
     setActiveUiUser('alice');
+    setActiveUiAccountId('acc-1');
     const fetchFn = vi.fn<typeof fetch>(async () =>
       new Response(JSON.stringify({ detail: 'Account changed in another tab.' }), {
         status: 412,
@@ -46,6 +49,7 @@ describe('scoped UI auth and multi-tab switching', () => {
     const trackingHeaders = new Headers(fetchFn.mock.calls[0][1]?.headers);
     expect(trackingHeaders.get(UI_SESSION_SCOPE_HEADER)).toBe('ui');
     expect(trackingHeaders.get(EXPECTED_USER_HEADER)).toBe('alice');
+    expect(trackingHeaders.get('X-FinAiMine-Expected-Account')).toBe('acc-1');
 
     const chat = createHttpChatSource('http://ai.test', fetchFn);
     await expect(chat.createSession(null)).rejects.toBeInstanceOf(AccountChangedError);
@@ -120,6 +124,11 @@ describe('scoped UI auth and multi-tab switching', () => {
     );
     await vi.waitFor(() => expect(getActiveUiUser()).toBe('alice'));
     const initialMounts = mountCount;
+    client.getMutationCache().build(client, {
+      mutationKey: ['match'],
+      mutationFn: async () => ({ secret: 'alice-only' }),
+    });
+    expect(client.getMutationCache().getAll().length).toBeGreaterThan(0);
 
     source.me.mockResolvedValue({ username: 'bob', role: 'writer', predictions: true });
     await act(async () => {
@@ -131,7 +140,179 @@ describe('scoped UI auth and multi-tab switching', () => {
     expect(mountCount).toBeGreaterThan(initialMounts);
     expect(client.getQueryData(['tracking', 'requests'])).toBeUndefined();
     expect(client.getQueryData(['chat', 'sessions'])).toBeUndefined();
+    expect(client.getMutationCache().getAll()).toHaveLength(0);
     expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
+  });
+
+  it('treats the same username with a new account_id as a full account switch', async () => {
+    source.me.mockResolvedValue({ username: 'alice', account_id: 'acc-1', role: 'reader', predictions: true });
+    const client = createTestClient();
+    client.setQueryData(['portfolios', 'acc-1'], { portfolios: [{ id: 'p1', name: 'Old' }] });
+    writeLastPortfolioId('alice', 'acc-1', 'p1');
+    savePendingDraft({ sessionId: null, text: 'Old alice draft', context: null }, 'alice');
+
+    let mountCount = 0;
+    function Shell() {
+      mountCount += 1;
+      return <div data-testid="mounted">{mountCount}</div>;
+    }
+
+    await renderApp(
+      <AuthGate>
+        <Shell />
+      </AuthGate>,
+      { client },
+    );
+    await vi.waitFor(() => expect(getActiveUiAccountId()).toBe('acc-1'));
+    const initialMounts = mountCount;
+    client.getMutationCache().build(client, { mutationKey: ['save'], mutationFn: async () => 'old' });
+
+    source.me.mockResolvedValue({ username: 'alice', account_id: 'acc-2', role: 'reader', predictions: true });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['me'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    await vi.waitFor(() => expect(getActiveUiAccountId()).toBe('acc-2'));
+    expect(mountCount).toBeGreaterThan(initialMounts);
+    expect(client.getQueryData(['portfolios', 'acc-1'])).toBeUndefined();
+    expect(client.getMutationCache().getAll()).toHaveLength(0);
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
+    expect(readLastPortfolioId('alice', 'acc-1')).toBeNull();
+  });
+
+  it('clears remembered portfolio ids on sign-out', async () => {
+    const user = userEvent.setup();
+    source.me.mockResolvedValue({ username: 'alice', account_id: 'acc-1', role: 'reader', predictions: true });
+    writeLastPortfolioId('alice', 'acc-1', 'p1');
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = urlOf(input);
+      if (url === `${env.workspaceUrl}/ui/csrf`) {
+        return new Response(JSON.stringify({ csrf_token: 'alice-csrf', username: 'alice' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === `${env.workspaceUrl}/ui/logout`) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await renderApp(<TopBar />);
+    await user.click(screen.getByRole('button', { name: /alice/ }));
+    await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Sign out' }));
+    await vi.waitFor(() => expect(readLastPortfolioId('alice', 'acc-1')).toBeNull());
+  });
+
+  it('masks content and dismisses toasts on pending switch, restores same-account draft when confirmed, and clears on switch', async () => {
+    const dismissSpy = vi.spyOn(toast, 'dismiss');
+    let resolveMe!: (value: unknown) => void;
+    source.me.mockResolvedValue({ username: 'alice', account_id: 'acc-1', role: 'reader', predictions: true });
+    const client = createTestClient();
+
+    await renderApp(
+      <AuthGate>
+        <input aria-label="Draft" defaultValue="Keep me" />
+      </AuthGate>,
+      { client },
+    );
+    expect(await screen.findByLabelText('Draft')).toHaveValue('Keep me');
+
+    // Broadcast a pending switch from a sibling tab.
+    source.me.mockImplementation(() => new Promise((resolve) => { resolveMe = resolve; }));
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: UI_AUTH_EVENT_KEY, newValue: `pending:${Date.now()}` }));
+    });
+    expect(document.documentElement.dataset.authMasked).toBe('true');
+    expect(document.getElementById('root') ?? document.body.firstElementChild).toHaveAttribute('inert');
+    expect(dismissSpy).toHaveBeenCalled();
+
+    // Confirm same account from sibling tab: mask lifts and open draft remains intact.
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: UI_AUTH_EVENT_KEY, newValue: `changed:${Date.now()}:sibling` }));
+    });
+    await act(async () => {
+      resolveMe({ username: 'alice', account_id: 'acc-1', role: 'reader', predictions: true });
+    });
+    await vi.waitFor(() => expect(document.documentElement.dataset.authMasked).toBeUndefined());
+    expect(screen.getByLabelText('Draft')).toHaveValue('Keep me');
+    dismissSpy.mockRestore();
+  });
+
+  it('stays masked and asks again when nobody could be confirmed after a pending switch', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      source.me.mockResolvedValue({ username: 'alice', account_id: 'acc-1', role: 'reader', predictions: true });
+      const client = createTestClient();
+      await renderApp(
+        <AuthGate>
+          <div>Alice private data</div>
+        </AuthGate>,
+        { client },
+      );
+      await vi.waitFor(() => expect(screen.getByText('Alice private data')).toBeInTheDocument());
+
+      source.me.mockRejectedValue(new Error('Data is unreachable'));
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent('storage', { key: UI_AUTH_EVENT_KEY, newValue: `pending:${Date.now()}` }));
+        window.dispatchEvent(new Event('focus'));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(client.getQueryState(['me'])?.status).toBe('error');
+      expect(document.documentElement.dataset.authMasked).toBe('true');
+
+      source.me.mockResolvedValue({ username: 'bob', account_id: 'acc-2', role: 'reader', predictions: true });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      await vi.waitFor(() => expect(document.documentElement.dataset.authMasked).toBeUndefined());
+      expect(client.getQueryData<{ username: string }>(['me'])?.username).toBe('bob');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not flicker on fast focus recheck, but masks after a second while /api/me is still pending', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let resolveMe!: (value: unknown) => void;
+      source.me.mockResolvedValue({ username: 'alice', account_id: 'acc-1', role: 'reader', predictions: true });
+      const client = createTestClient();
+
+      await renderApp(
+        <AuthGate>
+          <div>Alice private data</div>
+        </AuthGate>,
+        { client },
+      );
+      await vi.waitFor(() => expect(screen.getByText('Alice private data')).toBeInTheDocument());
+
+      source.me.mockImplementation(() => new Promise((resolve) => { resolveMe = resolve; }));
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(800);
+      });
+      expect(document.documentElement.dataset.authMasked).toBeUndefined();
+
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(document.documentElement.dataset.authMasked).toBe('true');
+
+      await act(async () => {
+        resolveMe({ username: 'alice', account_id: 'acc-1', role: 'reader', predictions: true });
+      });
+      await vi.waitFor(() => expect(document.documentElement.dataset.authMasked).toBeUndefined());
+      expect(screen.getByText('Alice private data')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('clears inactive prediction caches and refetches active overview when predictions flips for the same user', async () => {

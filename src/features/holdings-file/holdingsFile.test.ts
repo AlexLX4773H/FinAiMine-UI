@@ -102,6 +102,122 @@ describe('spreadsheets and CSV', () => {
     expect(brief(outcome)).toEqual([['INE154A01025', 50, 20000]]);
   });
 
+  it('reads a Groww-style workbook with stocks and an ETF without leaking holder details or the file name', async () => {
+    const wb = utils.book_new();
+    const rows: Cell[][] = [
+      ['Name', 'Test Person'],
+      ['Unique Client Code', '1234567890'],
+      [],
+      ['Holdings statement for stocks as on 26-12-2026'],
+      [],
+      ['Summary'],
+      ['Invested Value', 100000],
+      ['Closing Value', 112500],
+      ['Unrealised P&L', 12500],
+      [],
+      ['Stock Name', 'ISIN', 'Quantity', 'Average buy price', 'Buy value', 'Closing price', 'Closing value', 'Unrealised P&L'],
+      ['RELIANCE INDUSTRIES LTD', 'INE002A01018', 10, 1200, 12000, 1300, 13000, 1000],
+      ['INFOSYS LTD', 'INE009A01021', 20, 1400, 28000, 1500, 30000, 2000],
+      ['NIPPON INDIA ETF NIFTY BEES', 'INF204KB14I2', 200, 300, 60000, 347.5, 69500, 9500],
+      ['Total', null, 230, null, 100000, null, 112500, 12500],
+    ];
+    utils.book_append_sheet(wb, utils.aoa_to_sheet(rows), 'Holdings');
+    const bytes = write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const filename = 'Test_Person_1234567890_holdings.xlsx';
+    const outcome = await readFile({ name: filename, bytes });
+    expect(brief(outcome)).toEqual([
+      ['INE002A01018', 10, 12000],
+      ['INE009A01021', 20, 28000],
+      ['INF204KB14I2', 200, 60000],
+    ]);
+    const serialised = JSON.stringify(outcome);
+    expect(serialised).not.toContain('Test Person');
+    expect(serialised).not.toContain('1234567890');
+    expect(serialised).not.toContain(filename);
+  });
+
+  it('skips labelled identity and footer lines while keeping real holdings like PAN India Corp', async () => {
+    const twoCol = await text(
+      [
+        'Stock Name,ISIN',
+        'RELIANCE INDUSTRIES,INE002A01018',
+        'Client ID: AB1234,',
+        'Holder: Test Person,',
+        'Address: 1 Test Lane,',
+        'Name: Test Person,',
+      ].join('\n'),
+    );
+    expect(brief(twoCol)).toEqual([['INE002A01018', null, null]]);
+
+    const fourCol = await text(
+      [
+        'Stock Name,ISIN,Exchange,Quantity',
+        'PAN India Corp,INE154A01025,NSE,10',
+        'Infosys,INE009A01021,ABCDE1234F,5',
+        'Bad Demat,IN3012345678,NSE,2',
+        'Client ID: AB1234,,,',
+        'Holder: Test Person,,,',
+        'Address: 1 Test Lane,,,',
+      ].join('\n'),
+    );
+    expect(brief(fourCol)).toEqual([
+      ['INE154A01025', 10, null],
+      ['INE009A01021', 5, null],
+      ['IN3012345678', 2, null],
+    ]);
+  });
+
+  it('skips identity labels across symbol and name columns even with quantity, while keeping real companies starting like labels', async () => {
+    const splitLabels = await text(
+      [
+        'Symbol,Stock Name',
+        'TCS,Tata Consultancy Services',
+        'PANINDIAC,Pan India Corporation Ltd',
+        'HOLDERTECH,Holder Technologies Ltd',
+        'ADDRINFO,Address Infotech Ltd',
+        'MOBTEL,Mobile Telecommunications Ltd',
+        'ACCFIN,Account Capital Finance Ltd',
+        'UCC,AZ394821',
+        'HOLDER,Astra Canarini',
+        'CLIENTID,AB1234',
+        'DPID,IN302456',
+        'BOID,12345678',
+      ].join('\n'),
+    );
+    expect(brief(splitLabels)).toEqual([
+      ['TCS', null, null],
+      ['PANINDIAC', null, null],
+      ['HOLDERTECH', null, null],
+      ['ADDRINFO', null, null],
+      ['MOBTEL', null, null],
+      ['ACCFIN', null, null],
+    ]);
+
+    const nameFirstNoQty = await text(
+      [
+        'Stock Name,Symbol',
+        'Pan India Corporation Ltd,PANINDIAC',
+        'Tata Consultancy Services,TCS',
+      ].join('\n'),
+    );
+    expect(brief(nameFirstNoQty)).toEqual([
+      ['PANINDIAC', null, null],
+      ['TCS', null, null],
+    ]);
+
+    const withQty = await text(
+      [
+        'Stock Name,Quantity',
+        'Tata Consultancy Services,4',
+        'Holder - Astra Canarini,7',
+        'Demat ID: AB1234,10',
+        'PAN ABCDE1234F,2',
+        'Aadhaar: 1234 5678 9012,1',
+      ].join('\n'),
+    );
+    expect(brief(withQty)).toEqual([['Tata Consultancy Services', 4, null]]);
+  });
+
   it('reads Groww funds by name, keeping a folio out of the result', async () => {
     const outcome = await book({
       Holdings: [

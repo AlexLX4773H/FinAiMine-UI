@@ -1,8 +1,9 @@
+import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import button from '../../components/button.module.css';
 import type { PortfolioHolding, TrackingState } from '../../data/contract';
 import { ActionError } from '../../data/errors';
-import { useTrackHoldings } from '../../data/queries';
+import { useMe, useTrackHoldings } from '../../data/queries';
 import { plural, shortName } from './holdings';
 import styles from './Portfolio.module.css';
 
@@ -15,6 +16,35 @@ function names(holdings: readonly PortfolioHolding[]): string {
 
 /** Why some holdings have no price, and the one thing the person can do about it. Nothing when all of them do. */
 export function TrackingNotice({ holdings }: { holdings: readonly PortfolioHolding[] }) {
+  const me = useMe().data;
+  const currentUser = me?.username;
+  const currentAccountId = me?.account_id;
+  const ownerRef = useRef<{ username: string; accountId: string } | null>(
+    currentUser && currentAccountId ? { username: currentUser, accountId: currentAccountId } : null,
+  );
+  if (ownerRef.current === null && currentUser && currentAccountId) {
+    ownerRef.current = { username: currentUser, accountId: currentAccountId };
+  }
+  const currentIdentityRef = useRef({ username: currentUser, accountId: currentAccountId });
+  currentIdentityRef.current = { username: currentUser, accountId: currentAccountId };
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const isOwnerActive = () => {
+    const owner = ownerRef.current;
+    const active = currentIdentityRef.current;
+    return (
+      mountedRef.current &&
+      owner !== null &&
+      (active.username === undefined || active.username === owner.username) &&
+      (active.accountId === undefined || active.accountId === owner.accountId)
+    );
+  };
+
   const track = useTrackHoldings();
   const unpriced = holdings.filter((h) => h.price === null);
   const by = (...states: TrackingState[]) => unpriced.filter((h) => h.reason === 'not_tracked' && states.includes(h.tracking));
@@ -29,14 +59,21 @@ export function TrackingNotice({ holdings }: { holdings: readonly PortfolioHoldi
   ];
   if (unpriced.length === 0) return null;
 
-  const request = () =>
+  const request = () => {
+    const owner = ownerRef.current;
+    if (!owner || !isOwnerActive()) return;
     track.mutate(
-      never.map((h) => h.key),
+      { keys: never.map((h) => h.key), expectedUser: owner.username, expectedAccountId: owner.accountId },
       {
-        onSuccess: (results) => toast.success(`Requested tracking for ${plural(results.filter((r) => r.created).length, 'holding', 'holdings')}.`),
-        onError: (error) => toast.error(error instanceof ActionError ? error.message : "Tracking couldn't be requested. Try again in a moment."),
+        onSuccess: (results) => {
+          if (isOwnerActive()) toast.success(`Requested tracking for ${plural(results.filter((r) => r.created).length, 'holding', 'holdings')}.`);
+        },
+        onError: (error) => {
+          if (isOwnerActive()) toast.error(error instanceof ActionError ? error.message : "Tracking couldn't be requested. Try again in a moment.");
+        },
       },
     );
+  };
 
   return (
     <section className={styles.notice} aria-label="Holdings without a price">

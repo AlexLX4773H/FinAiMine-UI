@@ -40,11 +40,11 @@ You can't place orders here, and nothing it shows is financial advice.
 ## Your portfolio
 
 1. Export your **holdings** report from your broker or fund app. A trade book or order book won't work, because it lists trades and not what you hold.
-2. On **My Portfolio**, choose **Upload** and pick the file.
-3. Check what was found. You can correct a quantity or cost, choose between similar names, or leave a row out.
-4. Save it as a new portfolio, or replace one you saved earlier. You can keep up to 10, and **All portfolios** adds them up.
+2. On **My Portfolio**, choose **Upload** (or **Add a portfolio** in the portfolio switcher), give the portfolio a name, and pick the file. Leave account numbers, PANs and e-mail addresses out of the name.
+3. Check what was found. You can correct a quantity or cost, choose between similar names, edit the portfolio name, or leave a row out.
+4. Save it as a new portfolio. To replace an existing portfolio from a file, open it and choose **Manage → Replace from a file**. You can keep up to 10; the portfolio switcher shows as soon as you have one, and **All portfolios** adds them up when you have two or more.
 
-Anything FinAiMine doesn't track yet is requested for you unless you untick that box. It shows a price after the admin approves the request and the next daily refresh has run. Until then the page lists it and leaves it out of the totals.
+Anything FinAiMine doesn't track yet is requested for you unless you untick that box (the upload dialog notes that the names are visible to the admin and to people with workspace access, not who asked or how much is held). It shows a price after the admin approves the request and the next daily refresh has run. Until then the page lists it and leaves it out of the totals.
 
 | File | What is read |
 |---|---|
@@ -55,11 +55,11 @@ The column names used by Zerodha, Groww, Upstox, Angel One and other apps are re
 
 Limits are 10 MB, 500 holdings and 60 PDF pages. Government and corporate bonds, gold bonds, foreign shares and partly paid shares can't be used, and the review list says so.
 
-**What leaves your device.** The browser reads the file itself. The file and any PDF password are never sent. Names and codes go to your FinAiMine-Data server to be matched, then the quantities and costs you confirm are saved there under your account. Other dashboard users can't see them. Someone with access to the server can, including Contributors, who can run code on it.
+**What leaves your device.** The browser reads the file itself in a worker. The file, its name, lines above or below the holdings table (such as your name, client code, PAN, address or demat number) and any PDF password are never sent. Labelled identity/footer lines are skipped locally, ISINs are checked for shape and check digit (invalid ones stay local as `bad_isin`), `exchange` is sent only when it is `NSE` or `BSE`, and a name-only row is sent only when the table has a quantity column with a sensible quantity. Symbols and names that look like a PAN, an e-mail address, 9+ digits or a labelled identifier (`Client ID: AB1234`, `Demat IN12345678`) are dropped before sending. The quantities and costs you confirm are then saved on FinAiMine-Data under your account's permanent `account_id`, encrypted with a key only its web app has. Other dashboard users can't see them. Signing out removes your remembered portfolio id from this device. Someone with access to the server's web app or key can read stored portfolios, including Contributors who can run code on it.
 
 **What the figures mean.** Stocks use the latest close and funds their latest NAV, with the dates shown. Profit or loss counts only holdings whose cost is known. The chart applies today's holdings to past prices, so it isn't your account's history.
 
-**Logos** are links to Wikimedia, found by FinAiMine-Data. Your browser loads each picture from there, so Wikimedia sees your IP address but not the page you were on. A company without a confirmed logo shows its initials.
+**Logos** are links to Wikimedia or company websites, found by FinAiMine-Data. Your browser loads each picture directly from that host with `referrerPolicy="no-referrer"`, so the host sees your IP address but not the page you were on. A company without a confirmed logo shows its initials.
 
 ## When a service is missing
 
@@ -262,7 +262,7 @@ docker compose -f deploy/docker-compose.yml build --no-cache
 docker compose -f deploy/docker-compose.yml up -d --wait
 ```
 
-This container stores nothing, so there is no data to delete here. Watchlists and layouts are saved by Data, and chats by AI. To wipe those, use the clean reset in the [Data](https://github.com/AlexLX4773H/FinAiMine-Data#clean-reset) and [AI](https://github.com/AlexLX4773H/FinAiMine-AI#clean-reset) READMEs. Clearing this site's data in your browser removes what is stored locally.
+This container stores nothing, so there is no data to delete here. Watchlists, layouts and encrypted portfolios (encrypted with a key only the Data web app holds) are saved by Data, and chats by AI. To wipe those, use the clean reset in the [Data](https://github.com/AlexLX4773H/FinAiMine-Data#clean-reset) and [AI](https://github.com/AlexLX4773H/FinAiMine-AI#clean-reset) READMEs. Clearing this site's data in your browser removes what is stored locally (including your last chosen portfolio id per account).
 
 ## Troubleshooting
 
@@ -272,7 +272,7 @@ This container stores nothing, so there is no data to delete here. Watchlists an
 | Signing in doesn't bring you back to the dashboard, or chat is refused | Add the exact address you use to `JOBRUNNER_RETURN_ORIGINS` on Data and `UI_ORIGINS` on AI |
 | Pages load but are empty | Run the full pipeline once in the Data workspace |
 | An upload says the instrument lists aren't loaded, or every row is unmatched | Run **Instrument lists (NSE, BSE, AMFI)** once in the Data workspace |
-| Every stock shows initials instead of a logo | Run **Company logos (Wikidata, Wikipedia)** once in the Data workspace |
+| Every stock shows initials instead of a logo | Run **Company logos** (Wikimedia and company websites) once in the Data workspace |
 | The build stops at `npm ci` with a `cdn.sheetjs.com` error | Allow that address through your firewall or proxy, then build again |
 | Port 5173 is already in use | Change `UI_PORT` |
 

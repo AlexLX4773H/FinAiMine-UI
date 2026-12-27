@@ -82,3 +82,9 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
+
+/* Hide the page, every portal (dialogs, menus) and toasts during an account switch without shifting layout. */
+html[data-auth-masked='true'] body > * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}

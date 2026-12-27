@@ -1,58 +1,88 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { utils, write } from 'xlsx';
 import { AuthGate } from '../app/auth/AuthGate';
 import { ActionError, UnavailableError } from '../data/errors';
+import { UPDATE_DATA_MESSAGE } from '../data/http';
 import { createSampleSource } from '../data/sample/generate';
+import { UI_AUTH_EVENT_KEY } from '../data/session';
 import type { DataSource } from '../data/types';
-import type { FileRow, ReadOutcome } from '../features/holdings-file/types';
+import { readFile } from '../features/holdings-file/readFile';
+import type { Cell, FileRow, ReadOutcome } from '../features/holdings-file/types';
+import { ACCOUNT_ID_MESSAGE, EMPTY_NAME_MESSAGE, LONG_NAME_MESSAGE, RESERVED_NAME_MESSAGE } from '../features/holdings-upload/privacy';
+import { readLastPortfolioId, writeLastPortfolioId } from '../features/portfolio/lastPortfolio';
 import { rebasedNifty } from '../features/portfolio/ValuePanel';
-import { renderApp, setWidth } from '../test/harness';
+import { createTestClient, renderApp, setWidth } from '../test/harness';
 import Portfolio from './Portfolio';
 import Tracking from './Tracking';
 
 const holder = vi.hoisted(() => ({ source: {} as Record<string, unknown> }));
 const reader = vi.hoisted(() => ({ read: vi.fn() }));
-const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock('../data/source', () => ({ dataSource: holder.source }));
 vi.mock('sonner', () => ({ toast: toasts }));
-vi.mock('../features/holdings-file/readHoldingsFile', () => ({ ACCEPTED: '.csv', readHoldingsFile: reader.read }));
+vi.mock('../features/holdings-file/readHoldingsFile', () => ({ ACCEPTED: '.csv,.xlsx', readHoldingsFile: reader.read }));
 
+const SAMPLE_ACCOUNT = 'sample-account';
 const row = (n: number, patch: Partial<FileRow>): FileRow => ({
   row: n, where: `Row ${n + 1}`, isin: '', symbol: '', exchange: '', schemeCode: '', name: '', quantity: 10, cost: 1000, ...patch,
 });
 const ok = (...rows: FileRow[]): ReadOutcome => ({ status: 'ok', holdings: { rows, notes: ['Pledged shares were added to 1 holding.'] } });
-const FILE = new File(['x'], 'holdings.csv', { type: 'text/csv' });
+const FILE = new File(['x'], 'Test_Person_1234567890_holdings.csv', { type: 'text/csv' });
 
 let source: DataSource;
 
 beforeEach(() => {
   setWidth(1500);
+  window.localStorage.clear();
+  window.sessionStorage.clear();
   for (const key of Object.keys(holder.source)) delete holder.source[key];
   source = createSampleSource();
   Object.assign(holder.source, source);
-  for (const key of ['matchHoldings', 'trackHoldings', 'createPortfolio', 'replaceHoldings', 'portfolio', 'portfolios'] as const) {
+  for (const key of [
+    'matchHoldings',
+    'trackHoldings',
+    'createPortfolio',
+    'replaceHoldings',
+    'renamePortfolio',
+    'deletePortfolio',
+    'portfolio',
+    'portfolios',
+  ] as const) {
     holder.source[key] = vi.fn(source[key] as (...args: unknown[]) => unknown);
   }
   reader.read.mockReset();
   toasts.success.mockReset();
   toasts.error.mockReset();
+  toasts.dismiss.mockReset();
 });
 
 const empty = async () => {
-  await source.deletePortfolio('sample-1', 1);
+  await source.deletePortfolio('sample-1', 1, 'sample', SAMPLE_ACCOUNT);
+  await source.deletePortfolio('sample-2', 1, 'sample', SAMPLE_ACCOUNT);
 };
 
-async function choose(outcome: ReadOutcome) {
+const onlyOne = async () => {
+  await source.deletePortfolio('sample-2', 1, 'sample', SAMPLE_ACCOUNT);
+};
+
+async function choose(outcome: ReadOutcome, file = FILE) {
   const user = userEvent.setup();
   reader.read.mockResolvedValueOnce(outcome);
-  await user.upload(screen.getByLabelText('Holdings file'), FILE);
+  await user.upload(screen.getByLabelText('Holdings file'), file);
   return user;
 }
 
 describe('My Portfolio', () => {
-  it('names the signed-in user in its first reads, which run before the gate has recorded who that is', async () => {
-    holder.source.me = vi.fn(async () => ({ username: 'alice', role: 'viewer', predictions: false, workspace_url: null }));
+  it('names the signed-in user and account_id in its first reads', async () => {
+    holder.source.me = vi.fn(async () => ({
+      username: 'alice',
+      account_id: 'alice-acc-1',
+      role: 'viewer',
+      predictions: false,
+      workspace_url: null,
+    }));
     await renderApp(
       <AuthGate>
         <Portfolio />
@@ -60,14 +90,40 @@ describe('My Portfolio', () => {
       { path: '/portfolio' },
     );
     expect(await screen.findByText(/^Close of /)).toBeInTheDocument();
-    expect(holder.source.portfolios).toHaveBeenCalledWith('alice');
-    expect(holder.source.portfolio).toHaveBeenCalledWith('sample-1', 'alice');
+    expect(holder.source.portfolios).toHaveBeenCalledWith('alice', 'alice-acc-1');
+    expect(holder.source.portfolio).toHaveBeenCalledWith('all', 'alice', 'alice-acc-1');
   });
 
-  it('shows the value, the holdings and why one has no price', async () => {
+  it('shows an upgrade notice and makes no portfolio calls when /api/me lacks account_id', async () => {
+    holder.source.me = vi.fn(async () => ({ username: 'alice', role: 'viewer', predictions: false, workspace_url: null }));
+    await renderApp(
+      <AuthGate>
+        <Portfolio />
+      </AuthGate>,
+      { path: '/portfolio' },
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(UPDATE_DATA_MESSAGE);
+    expect(holder.source.portfolios).not.toHaveBeenCalled();
+    expect(holder.source.portfolio).not.toHaveBeenCalled();
+  });
+
+  it('starts sample mode with two portfolios and shows the switcher dropdown with radio semantics', async () => {
+    const user = userEvent.setup();
     await renderApp(<Portfolio />, { path: '/portfolio' });
-    expect(await screen.findByText(/^Close of /)).toBeInTheDocument();
-    const value = screen.getByRole('region', { name: 'Sample portfolio' });
+    const trigger = await screen.findByRole('button', { name: 'Portfolio: All portfolios' });
+    await user.click(trigger);
+    const menu = await screen.findByRole('menu');
+    const items = within(menu).getAllByRole('menuitemradio');
+    expect(items.map((el) => el.textContent)).toEqual([
+      'All portfolios',
+      'Sample portfolio12 holdings',
+      'Long term4 holdings',
+    ]);
+    expect(items[0]).toHaveAttribute('aria-checked', 'true');
+    expect(within(menu).getByRole('menuitem', { name: 'Add a portfolio' })).toBeInTheDocument();
+
+    await user.click(items[1]);
+    const value = await screen.findByRole('region', { name: 'Sample portfolio' });
     expect(within(value).getByText('11 of 12 holdings priced')).toBeInTheDocument();
     expect(within(value).getByRole('img', { name: /^Your holdings, .* Nifty 50, same start: / })).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Holdings' });
@@ -75,35 +131,131 @@ describe('My Portfolio', () => {
     expect(within(table).getByRole('link', { name: 'RELIANCE' })).toHaveAttribute('href', '/stocks/RELIANCE');
     expect(within(table).queryByRole('link', { name: 'HAL' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Holdings without a price' })).toHaveTextContent('1 not tracked yet: HAL');
+    expect(readLastPortfolioId('sample', SAMPLE_ACCOUNT)).toBe('sample-1');
   });
 
-  it('requests tracking from the notice, which then says it is waiting', async () => {
+  it('shows the switcher dropdown even when there is only one portfolio, without All portfolios', async () => {
+    await onlyOne();
+    const user = userEvent.setup();
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    const trigger = await screen.findByRole('button', { name: 'Portfolio: Sample portfolio' });
+    await user.click(trigger);
+    const menu = await screen.findByRole('menu');
+    const radios = within(menu).getAllByRole('menuitemradio');
+    expect(radios).toHaveLength(1);
+    expect(radios[0]).toHaveTextContent('Sample portfolio12 holdings');
+    expect(radios[0]).toHaveAttribute('aria-checked', 'true');
+    expect(within(menu).queryByText('All portfolios')).toBeNull();
+    expect(within(menu).getByRole('menuitem', { name: 'Add a portfolio' })).toBeInTheDocument();
+  });
+
+  it('remembers the last portfolio per account_id and drops stored choices from older account_ids', async () => {
+    writeLastPortfolioId('alice', 'alice-old', 'sample-1');
+    writeLastPortfolioId('alice', 'alice-new', 'sample-2');
+    writeLastPortfolioId('bob', 'bob-acc', 'missing-id');
+
+    holder.source.me = vi.fn(async () => ({
+      username: 'alice',
+      account_id: 'alice-new',
+      role: 'viewer',
+      predictions: false,
+      workspace_url: null,
+    }));
+    const aliceView = await renderApp(<Portfolio />, { path: '/portfolio' });
+    expect(await screen.findByRole('button', { name: 'Portfolio: Long term' })).toBeInTheDocument();
+    expect(holder.source.portfolio).toHaveBeenCalledWith('sample-2', 'alice', 'alice-new');
+    await waitFor(() => expect(readLastPortfolioId('alice', 'alice-old')).toBeNull());
+    aliceView.unmount();
+
+    holder.source.me = vi.fn(async () => ({
+      username: 'bob',
+      account_id: 'bob-acc',
+      role: 'viewer',
+      predictions: false,
+      workspace_url: null,
+    }));
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    expect(await screen.findByRole('button', { name: 'Portfolio: All portfolios' })).toBeInTheDocument();
+    expect(holder.source.portfolio).toHaveBeenCalledWith('all', 'bob', 'bob-acc');
+    await waitFor(() => expect(readLastPortfolioId('bob', 'bob-acc')).toBeNull());
+    expect(readLastPortfolioId('alice', 'alice-new')).toBe('sample-2');
+  });
+
+  it('requests tracking from the notice with expected user and account_id, then says it is waiting', async () => {
     const user = userEvent.setup();
     await renderApp(<Portfolio />, { path: '/portfolio' });
     await user.click(await screen.findByRole('button', { name: 'Request tracking' }));
-    expect(holder.source.trackHoldings).toHaveBeenCalledWith(['EQ:HAL']);
+    expect(holder.source.trackHoldings).toHaveBeenCalledWith(['EQ:HAL'], 'sample', SAMPLE_ACCOUNT);
     expect(await screen.findByText(/waiting for the admin's approval: HAL/)).toBeInTheDocument();
   });
 
   it('hides the model from someone who may not see predictions', async () => {
-    holder.source.me = async () => ({ username: 'v', role: 'viewer', predictions: false });
+    holder.source.me = async () => ({ username: 'v', account_id: 'v-acc', role: 'viewer', predictions: false });
     await renderApp(<Portfolio />, { path: '/portfolio' });
     await screen.findByRole('table', { name: 'Holdings' });
     expect(screen.queryByRole('region', { name: /Model/ })).toBeNull();
   });
 
-  it('starts with an invitation, and saves a file as a new portfolio with its tracking requests', async () => {
+  it('asks for an empty name on the pick step, carries it to review, validates before saving, shows tracking visibility note, and never prints the file name', async () => {
     await empty();
     await renderApp(<Portfolio />, { path: '/portfolio' });
     const start = await screen.findByRole('button', { name: 'Upload holdings' });
     await userEvent.click(start);
-    const user = await choose(ok(row(1, { symbol: 'TCS', quantity: 4, cost: 12000 }), row(2, { symbol: 'ZOMATO' }), row(3, { isin: 'IN0020200013' })));
+
     const dialog = await screen.findByRole('dialog', { name: 'Upload holdings' });
-    expect(await within(dialog).findByText('3 holdings found in holdings.csv.')).toBeInTheDocument();
+    const pickName = within(dialog).getByLabelText('Portfolio name');
+    expect(pickName).toHaveValue('');
+    expect(pickName).toHaveAttribute('placeholder', 'Groww, long term');
+    expect(within(dialog).queryByLabelText('Save as')).toBeNull();
+
+    // Choosing a file works without entering a name first.
+    const user = await choose(ok(row(1, { symbol: 'TCS', quantity: 4, cost: 12000 }), row(2, { symbol: 'ZOMATO' }), row(3, { isin: 'IN0020200013' })));
+    expect(await within(dialog).findByText('3 holdings found in the file.')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Test_Person_1234567890/)).toBeNull();
     expect(within(dialog).getByText('Pledged shares were added to 1 holding.')).toBeInTheDocument();
     expect(within(dialog).getByText("1 row can't be used")).toBeInTheDocument();
 
+    // Tracking request stays checked by default with visibility disclosure underneath.
+    const trackingBox = within(dialog).getByRole('checkbox', { name: /Request tracking for 1 holding/ });
+    expect(trackingBox).toBeChecked();
+    expect(
+      within(dialog).getByText('The names are visible to the admin and to people with workspace access, not who asked or how much is held.'),
+    ).toBeInTheDocument();
+
+    const reviewName = within(dialog).getByLabelText('Portfolio name');
+    expect(reviewName).toHaveValue('');
+    await user.click(within(dialog).getByRole('button', { name: 'Save 2 holdings' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(EMPTY_NAME_MESSAGE);
+    expect(reviewName).toHaveFocus();
+    expect(holder.source.createPortfolio).not.toHaveBeenCalled();
+
+    // Rejects reserved name, >60 chars, PAN, email, 9+ digits, and labelled identifiers.
+    for (const [bad, msg] of [
+      ['All portfolios', RESERVED_NAME_MESSAGE],
+      ['x'.repeat(61), LONG_NAME_MESSAGE],
+      ['Groww ABCDE1234F', ACCOUNT_ID_MESSAGE],
+      ['me@example.com', ACCOUNT_ID_MESSAGE],
+      ['UCC 12345-67890', ACCOUNT_ID_MESSAGE],
+      ['Client ID: AB1234', ACCOUNT_ID_MESSAGE],
+      ['Demat IN12345678', ACCOUNT_ID_MESSAGE],
+    ] as const) {
+      await user.clear(reviewName);
+      await user.type(reviewName, bad);
+      await user.click(within(dialog).getByRole('button', { name: 'Save 2 holdings' }));
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(msg);
+      expect(reviewName).toHaveFocus();
+      expect(holder.source.createPortfolio).not.toHaveBeenCalled();
+    }
+
+    // Valid date in the name passes.
+    await user.clear(reviewName);
+    await user.type(reviewName, 'Groww 2026-12-26');
     const quantity = within(dialog).getByRole('textbox', { name: 'Quantity of Tata Consultancy Services' });
+    await user.clear(quantity);
+    await user.type(quantity, '1234567890');
+    expect(quantity).toHaveAttribute('aria-invalid', 'true');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('1 row has a quantity that looks like an account number.');
+    expect(within(dialog).getByRole('button', { name: 'Save 2 holdings' })).toBeDisabled();
     await user.clear(quantity);
     await user.type(quantity, 'five');
     expect(within(dialog).getByRole('alert')).toHaveTextContent("1 row has a quantity or cost that isn't a number.");
@@ -113,24 +265,166 @@ describe('My Portfolio', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save 2 holdings' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(holder.source.createPortfolio).toHaveBeenCalledWith('My portfolio', [
-      { key: 'EQ:TCS', quantity: 5, cost: 12000 },
-      { key: 'EQ:ZOMATO', quantity: 10, cost: 1000 },
-    ]);
-    expect(holder.source.trackHoldings).toHaveBeenCalledWith(['EQ:ZOMATO']);
-    expect(toasts.success).toHaveBeenCalledWith('Saved 2 holdings in My portfolio. Requested tracking for 1 holding.');
-    expect(await screen.findByRole('region', { name: 'My portfolio' })).toBeInTheDocument();
+    expect(holder.source.matchHoldings).toHaveBeenCalledWith(expect.any(Array), 'sample', SAMPLE_ACCOUNT);
+    expect(holder.source.createPortfolio).toHaveBeenCalledWith(
+      'Groww 2026-12-26',
+      [
+        { key: 'EQ:TCS', quantity: 5, cost: 12000 },
+        { key: 'EQ:ZOMATO', quantity: 10, cost: 1000 },
+      ],
+      'sample',
+      SAMPLE_ACCOUNT,
+    );
+    expect(holder.source.trackHoldings).toHaveBeenCalledWith(['EQ:ZOMATO'], 'sample', SAMPLE_ACCOUNT);
+    expect(toasts.success).toHaveBeenCalledWith('Saved 2 holdings in Groww 2026-12-26. Requested tracking for 1 holding.');
+    expect(await screen.findByRole('region', { name: 'Groww 2026-12-26' })).toBeInTheDocument();
+  }, 15_000);
+
+  it('carries a name typed on the pick step onto the review step', async () => {
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Upload' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Upload holdings' });
+    await user.type(within(dialog).getByLabelText('Portfolio name'), 'Broker Alpha');
+    reader.read.mockResolvedValueOnce(ok(row(1, { symbol: 'TCS' })));
+    await user.upload(within(dialog).getByLabelText('Holdings file'), FILE);
+    expect(await within(dialog).findByLabelText('Portfolio name')).toHaveValue('Broker Alpha');
+  });
+
+  it('disables add actions with the reason shown when at the maximum number of portfolios', async () => {
+    for (let i = 3; i <= 10; i += 1) {
+      await source.createPortfolio(`Extra ${i}`, [{ key: 'EQ:ITC', quantity: 1, cost: null }], 'sample', SAMPLE_ACCOUNT);
+    }
+    const user = userEvent.setup();
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    const uploadBtn = await screen.findByRole('button', { name: 'Upload' });
+    expect(uploadBtn).toBeDisabled();
+    expect(screen.getByText('You have the maximum of 10 portfolios. Delete one to add another.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Portfolio: All portfolios' }));
+    const addItem = within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Add a portfolio/ });
+    expect(addItem).toHaveAttribute('aria-disabled', 'true');
+    expect(addItem).toHaveTextContent('You have the maximum of 10 portfolios. Delete one to add another.');
   });
 
   it('keeps the saved portfolio when only the tracking request fails', async () => {
     await empty();
     holder.source.trackHoldings = vi.fn().mockRejectedValue(new ActionError('Too many uploads in a short time.', 429));
+    const user = userEvent.setup();
     await renderApp(<Portfolio />, { path: '/portfolio' });
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload holdings' }));
-    const user = await choose(ok(row(1, { symbol: 'ZOMATO' })));
+    await user.click(await screen.findByRole('button', { name: 'Upload holdings' }));
+    await user.type(screen.getByLabelText('Portfolio name'), 'Core');
+    await choose(ok(row(1, { symbol: 'ZOMATO' })));
     await user.click(await screen.findByRole('button', { name: 'Save 1 holding' }));
-    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("Saved 1 holding in My portfolio. Tracking couldn't be requested: Too many uploads in a short time."));
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith("Saved 1 holding in Core. Tracking couldn't be requested: Too many uploads in a short time."),
+    );
     expect(await screen.findByRole('region', { name: 'Holdings without a price' })).toBeInTheDocument();
+  });
+
+  it('reads a Groww-style workbook without leaking holder name, client code or file name into requests, storage, cache or console', async () => {
+    const wb = utils.book_new();
+    const rows: Cell[][] = [
+      ['Name', 'Test Person'],
+      ['Unique Client Code', '1234567890'],
+      [],
+      ['Holdings statement for stocks as on 26-12-2026'],
+      [],
+      ['Summary'],
+      ['Invested Value', 100000],
+      ['Closing Value', 112500],
+      ['Unrealised P&L', 12500],
+      [],
+      ['Stock Name', 'ISIN', 'Quantity', 'Average buy price', 'Buy value', 'Closing price', 'Closing value', 'Unrealised P&L'],
+      ['RELIANCE INDUSTRIES LTD', 'INE002A01018', 10, 1200, 12000, 1300, 13000, 1000],
+      ['NIPPON INDIA ETF NIFTY BEES', 'INF204KB14I2', 200, 300, 60000, 347.5, 69500, 9500],
+    ];
+    utils.book_append_sheet(wb, utils.aoa_to_sheet(rows), 'Holdings');
+    const bytes = write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const filename = 'Test_Person_1234567890_holdings.xlsx';
+    const workbookFile = new File([bytes], filename, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+
+    reader.read.mockImplementationOnce(async () => readFile({ name: filename, bytes }));
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const client = createTestClient();
+      const user = userEvent.setup();
+      await renderApp(<Portfolio />, { path: '/portfolio', client });
+      await user.click(await screen.findByRole('button', { name: 'Upload' }));
+      await user.upload(screen.getByLabelText('Holdings file'), workbookFile);
+      expect(await screen.findByText('2 holdings found in the file.')).toBeInTheDocument();
+
+      const matchCalls = JSON.stringify((holder.source.matchHoldings as ReturnType<typeof vi.fn>).mock.calls);
+      const localDump = JSON.stringify({ ...window.localStorage });
+      const sessionDump = JSON.stringify({ ...window.sessionStorage });
+      const cacheDump = JSON.stringify({
+        queries: client.getQueryCache().getAll().map((q) => ({ k: q.queryKey, d: q.state.data })),
+        mutations: client.getMutationCache().getAll().map((m) => ({ v: m.state.variables, d: m.state.data })),
+      });
+      const consoleDump = JSON.stringify([...consoleSpy.mock.calls, ...warnSpy.mock.calls, ...errorSpy.mock.calls]);
+
+      for (const secret of ['Test Person', '1234567890', filename]) {
+        expect(matchCalls).not.toContain(secret);
+        expect(localDump).not.toContain(secret);
+        expect(sessionDump).not.toContain(secret);
+        expect(cacheDump).not.toContain(secret);
+        expect(consoleDump).not.toContain(secret);
+        expect(window.location.href).not.toContain(secret);
+      }
+      expect(screen.queryByText(new RegExp(filename))).toBeNull();
+    } finally {
+      consoleSpy.mockRestore();
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('keeps footer lines, PAN in Exchange, and invalid demat-like ISINs out of match requests for CSV exports', async () => {
+    const csvTwo = [
+      'Stock Name,ISIN',
+      'RELIANCE INDUSTRIES,INE002A01018',
+      'Client ID: AB1234,',
+      'Holder: Test Person,',
+      'Address: 1 Test Lane,',
+    ].join('\n');
+    const csvFour = [
+      'Stock Name,ISIN,Exchange,Quantity',
+      'PAN India Corp,INE154A01025,NSE,10',
+      'Infosys,INE009A01021,ABCDE1234F,5',
+      'Bad Demat,IN3012345678,NSE,2',
+      'Client ID: AB1234,,,',
+      'Holder: Test Person,,,',
+      'Address: 1 Test Lane,,,',
+    ].join('\n');
+
+    const user = userEvent.setup();
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    await user.click(await screen.findByRole('button', { name: 'Upload' }));
+
+    reader.read.mockImplementationOnce(async () =>
+      readFile({ name: 'two.csv', bytes: new TextEncoder().encode(csvTwo).buffer }),
+    );
+    await user.upload(screen.getByLabelText('Holdings file'), new File([csvTwo], 'two.csv', { type: 'text/csv' }));
+    expect(await screen.findByText('1 holding found in the file.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Choose another file' }));
+    reader.read.mockImplementationOnce(async () =>
+      readFile({ name: 'four.csv', bytes: new TextEncoder().encode(csvFour).buffer }),
+    );
+    await user.upload(screen.getByLabelText('Holdings file'), new File([csvFour], 'four.csv', { type: 'text/csv' }));
+    expect(await screen.findByText('3 holdings found in the file.')).toBeInTheDocument();
+    expect(screen.getByText("Its ISIN is not valid. It may be cut off in the file. (Row 4)")).toBeInTheDocument();
+
+    const sent = JSON.stringify((holder.source.matchHoldings as ReturnType<typeof vi.fn>).mock.calls);
+    for (const secret of ['Client ID: AB1234', 'Holder: Test Person', 'Address: 1 Test Lane', 'ABCDE1234F', 'IN3012345678']) {
+      expect(sent).not.toContain(secret);
+    }
+    expect(sent).toContain('INE154A01025');
+    expect(sent).toContain('INE009A01021');
   });
 
   it('asks for a password, says when it is wrong, and passes it only to the reader', async () => {
@@ -138,7 +432,7 @@ describe('My Portfolio', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
     const user = await choose({ status: 'password', wrong: false });
     reader.read.mockResolvedValueOnce({ status: 'password', wrong: true });
-    await user.type(await screen.findByLabelText('holdings.csv needs its password'), 'ABCDE1234F');
+    await user.type(await screen.findByLabelText(`${FILE.name} needs its password`), 'ABCDE1234F');
     await user.click(screen.getByRole('button', { name: 'Open' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("That password didn't open it.");
     expect(reader.read).toHaveBeenLastCalledWith(FILE, 'ABCDE1234F', expect.anything());
@@ -155,47 +449,166 @@ describe('My Portfolio', () => {
     expect(await screen.findByText("The instrument lists aren't loaded yet.")).toBeInTheDocument();
   });
 
-  it('replaces, renames and deletes the portfolio that was chosen', async () => {
-    await source.createPortfolio('Second', [{ key: 'EQ:ITC', quantity: 1, cost: null }]);
-    const { container } = await renderApp(<Portfolio />, { path: '/portfolio' });
+  it('replaces, renames with validation, and deletes the portfolio that was chosen', async () => {
+    await renderApp(<Portfolio />, { path: '/portfolio' });
     const user = userEvent.setup();
-    const picker = await screen.findByRole('combobox', { name: 'Portfolio' });
-    expect(picker).toHaveValue('all');
+    const picker = await screen.findByRole('button', { name: 'Portfolio: All portfolios' });
     expect(screen.queryByRole('button', { name: 'Manage' })).toBeNull();
-    await user.selectOptions(picker, 'Second');
+    await user.click(picker);
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: /Long term/ }));
 
     await user.click(await screen.findByRole('button', { name: 'Manage' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Replace from a file' }));
+    const replaceDialog = await screen.findByRole('dialog', { name: 'Replace Long term' });
+    expect(within(replaceDialog).queryByLabelText('Portfolio name')).toBeNull();
     await choose(ok(row(1, { symbol: 'TCS' })));
     await user.click(await screen.findByRole('button', { name: 'Replace with 1 holding' }));
-    await waitFor(() => expect(holder.source.replaceHoldings).toHaveBeenCalledWith('sample-new-1', 1, [{ key: 'EQ:TCS', quantity: 10, cost: 1000 }]));
+    await waitFor(() =>
+      expect(holder.source.replaceHoldings).toHaveBeenCalledWith('sample-2', 1, [{ key: 'EQ:TCS', quantity: 10, cost: 1000 }], 'sample', SAMPLE_ACCOUNT),
+    );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     await user.click(screen.getByRole('button', { name: 'Manage' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     const name = await screen.findByRole('textbox', { name: 'Name' });
     await user.clear(name);
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(EMPTY_NAME_MESSAGE);
+    expect(name).toHaveFocus();
+
     await user.type(name, 'sample PORTFOLIO');
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('You already have a portfolio with this name.');
+    expect(holder.source.renamePortfolio).not.toHaveBeenCalled();
+
     await user.clear(name);
-    await user.type(name, 'Long term');
+    await user.type(name, 'Groww ABCDE1234F');
     await user.click(screen.getByRole('button', { name: 'Rename' }));
-    expect(await screen.findByRole('region', { name: 'Long term' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(ACCOUNT_ID_MESSAGE);
+    expect(holder.source.renamePortfolio).not.toHaveBeenCalled();
+
+    await user.clear(name);
+    await user.type(name, 'Retirement');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    expect(holder.source.renamePortfolio).toHaveBeenCalledWith('sample-2', 2, 'Retirement', 'sample', SAMPLE_ACCOUNT);
+    expect(await screen.findByRole('region', { name: 'Retirement' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Manage' })).toHaveFocus());
 
     await user.click(screen.getByRole('button', { name: 'Manage' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     await user.click(await screen.findByRole('button', { name: 'Delete portfolio' }));
-    // Only one is left, and no dialog moves on to it.
+    expect(holder.source.deletePortfolio).toHaveBeenCalledWith('sample-2', 3, 'sample', SAMPLE_ACCOUNT);
     expect(await screen.findByRole('region', { name: 'Sample portfolio' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect((await source.portfolios('dev')).portfolios.map((p) => p.name)).toEqual(['Sample portfolio']);
-    expect(container.querySelector('select')).toBeNull();
+    expect((await source.portfolios('sample', SAMPLE_ACCOUNT)).portfolios.map((p) => p.name)).toEqual(['Sample portfolio']);
+    // Switcher stays visible even when only one portfolio remains.
+    expect(screen.getByRole('button', { name: 'Portfolio: Sample portfolio' })).toBeInTheDocument();
+  }, 15_000);
+
+  it('closes an open review dialog and drops old holdings when /api/me returns the same username with a new account_id', async () => {
+    holder.source.me = vi.fn(async () => ({
+      username: 'alice',
+      account_id: 'alice-old',
+      role: 'viewer',
+      predictions: false,
+      workspace_url: null,
+    }));
+    holder.source.portfolios = vi.fn(async (_user: string, acc?: string) => ({
+      portfolios: acc === 'alice-old' ? [{ id: 'old-p', name: 'Old Alice Seed', version: 1, holdings: 1, updated_at: '2026-12-09T10:00:00Z' }] : [],
+      max_portfolios: 10,
+      max_holdings: 500,
+    }));
+    const client = createTestClient();
+    const user = userEvent.setup();
+    await renderApp(
+      <AuthGate>
+        <Portfolio />
+      </AuthGate>,
+      { path: '/portfolio', client },
+    );
+    expect(await screen.findByRole('button', { name: 'Portfolio: Old Alice Seed' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    await user.type(screen.getByLabelText('Portfolio name'), 'OldDraft');
+    await choose(ok(row(1, { symbol: 'ZOMATO' })));
+    expect(await screen.findByRole('dialog', { name: 'Upload holdings' })).toBeInTheDocument();
+
+    // Recreate account under the same username with a new account_id.
+    holder.source.me = vi.fn(async () => ({
+      username: 'alice',
+      account_id: 'alice-new',
+      role: 'viewer',
+      predictions: false,
+      workspace_url: null,
+    }));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['me'] });
+    });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByRole('heading', { name: 'See your own holdings here' })).toBeInTheDocument();
+    expect(screen.queryByText(/Old Alice Seed/)).toBeNull();
+    expect(screen.queryByDisplayValue('OldDraft')).toBeNull();
+    expect(holder.source.createPortfolio).not.toHaveBeenCalled();
+    expect(readLastPortfolioId('alice', 'alice-old')).toBeNull();
+  });
+
+  it('drops an in-flight upload save result if the account switches mid-flight', async () => {
+    let resolveSave!: (value: unknown) => void;
+    holder.source.me = vi.fn(async () => ({
+      username: 'alice',
+      account_id: 'alice-acc',
+      role: 'viewer',
+      predictions: false,
+      workspace_url: null,
+    }));
+    holder.source.createPortfolio = vi.fn(
+      () => new Promise((resolve) => { resolveSave = resolve; }),
+    );
+    const client = createTestClient();
+    const user = userEvent.setup();
+    await renderApp(
+      <AuthGate>
+        <Portfolio />
+      </AuthGate>,
+      { path: '/portfolio', client },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Upload' }));
+    await user.type(screen.getByLabelText('Portfolio name'), 'Alice Kite');
+    await choose(ok(row(1, { symbol: 'ZOMATO' })));
+    await user.click(await screen.findByRole('button', { name: 'Save 1 holding' }));
+    expect(holder.source.createPortfolio).toHaveBeenCalledWith(
+      'Alice Kite',
+      [{ key: 'EQ:ZOMATO', quantity: 10, cost: 1000 }],
+      'alice',
+      'alice-acc',
+    );
+
+    // Switch to bob before alice's save finishes.
+    holder.source.me = vi.fn(async () => ({
+      username: 'bob',
+      account_id: 'bob-acc',
+      role: 'viewer',
+      predictions: false,
+      workspace_url: null,
+    }));
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: UI_AUTH_EVENT_KEY, newValue: String(Date.now()) }));
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await act(async () => {
+      resolveSave({ id: 'alice-new', name: 'Alice Kite', version: 1, holdings: 1, updated_at: '2026-12-09T10:00:00Z' });
+    });
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(holder.source.trackHoldings).not.toHaveBeenCalled();
+    expect(readLastPortfolioId('bob', 'bob-acc')).toBeNull();
   });
 
   it('shows one error with a retry when the portfolios cannot be read', async () => {
-    holder.source.portfolios = vi.fn().mockRejectedValueOnce(new UnavailableError()).mockImplementation(() => source.portfolios('dev'));
+    holder.source.portfolios = vi
+      .fn()
+      .mockRejectedValueOnce(new UnavailableError())
+      .mockImplementation(() => source.portfolios('sample', SAMPLE_ACCOUNT));
     await renderApp(<Portfolio />, { path: '/portfolio' });
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('table', { name: 'Holdings' })).toBeInTheDocument();
@@ -224,7 +637,7 @@ describe('rebasedNifty', () => {
 });
 
 describe('uploading on the Tracking page', () => {
-  it('selects only what is not tracked yet and requests it', async () => {
+  it('selects only what is not tracked yet and requests it with the expected user and account_id', async () => {
     await renderApp(<Tracking />, { path: '/tracking' });
     await userEvent.click(await screen.findByRole('button', { name: 'Upload a file' }));
     const user = await choose(ok(row(1, { symbol: 'TCS', quantity: null }), row(2, { symbol: 'ZOMATO', quantity: null }), row(3, { symbol: 'HAL', quantity: null })));
@@ -234,7 +647,7 @@ describe('uploading on the Tracking page', () => {
     expect(within(dialog).queryByRole('textbox')).toBeNull();
     await user.click(within(dialog).getByRole('checkbox', { name: /^Include Hindustan Aeronautics/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Request tracking for 1' }));
-    await waitFor(() => expect(holder.source.trackHoldings).toHaveBeenCalledWith(['EQ:ZOMATO']));
+    await waitFor(() => expect(holder.source.trackHoldings).toHaveBeenCalledWith(['EQ:ZOMATO'], 'sample', SAMPLE_ACCOUNT));
     await act(async () => undefined);
     expect(await screen.findByRole('cell', { name: 'ZOMATO' })).toBeInTheDocument();
   });

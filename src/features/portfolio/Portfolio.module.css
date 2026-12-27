@@ -3,22 +3,88 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
+  max-width: 100%;
+  min-width: 0;
 }
 
-.picker {
-  max-width: 260px;
-  height: 32px;
-  padding: 0 var(--space-2);
-  background: var(--surface);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-btn);
-  color: var(--platinum);
-  font-size: var(--t-base);
-  line-height: var(--t-base-lh);
+.switcher {
+  max-width: min(260px, 100%);
+  min-width: 0;
 }
 
-.picker option {
-  background: var(--surface-2);
+.switcherName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.switcherMenu {
+  --menu-min: min(260px, calc(100vw - 2 * var(--space-4)));
+  max-width: min(360px, calc(100vw - 2 * var(--space-4)));
+}
+
+.switcherItem {
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.switcherItemMain {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex: 1;
+  min-width: 0;
+}
+
+.switcherItemName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.switcherCount {
+  flex: none;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.switcherMark {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.switcherAdd {
+  align-items: flex-start;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+
+.switcherAdd svg {
+  margin-top: 2px;
+}
+
+.switcherLimit {
+  display: block;
+  margin-top: 2px;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: 16px;
+}
+
+.limitNote {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
 }
 
 .titles {
@@ -214,10 +280,8 @@ a.holdingLink:hover {
 }
 
 @media (max-width: 959px) {
-  .picker {
-    height: 40px;
-    /* Under 16px a phone zooms the page when the field takes focus. */
-    font-size: var(--t-md);
+  .switcher {
+    max-width: min(220px, 100%);
   }
 
   .start {

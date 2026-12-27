@@ -5,16 +5,17 @@ import button from '../../components/button.module.css';
 import { Modal } from '../../components/Modal';
 import type { PortfolioItem } from '../../data/contract';
 import { ActionError } from '../../data/errors';
-import { useMatchHoldings, useSavePortfolio, useTrackHoldings } from '../../data/queries';
+import { useMatchHoldings, useMe, useSavePortfolio, useTrackHoldings } from '../../data/queries';
 import { ACCEPTED, readHoldingsFile } from '../holdings-file/readHoldingsFile';
 import styles from './HoldingsUpload.module.css';
+import { normalisePortfolioName, validatePortfolioName } from './privacy';
 import {
   badCost,
   badQuantity,
   buildReview,
-  freshName,
   isPicked,
   PROBLEMS,
+  quantityTooLarge,
   repeatedKeys,
   toHoldings,
   toQueries,
@@ -25,22 +26,20 @@ import {
 } from './review';
 import { ReviewList } from './ReviewList';
 
-const NEW = 'new';
-const MAX_NAME = 60;
 const UNREACHABLE = "FinAiMine can't be reached right now. Try again in a moment.";
 
 type Step =
   | { name: 'pick'; error?: string }
-  | { name: 'reading'; file: string }
+  | { name: 'reading' }
   | { name: 'password'; file: File; wrong: boolean }
-  | { name: 'matching'; file: string }
-  | { name: 'review'; file: string; notes: string[]; unmatched: UnmatchedRow[] };
+  | { name: 'matching' }
+  | { name: 'review'; notes: string[]; unmatched: UnmatchedRow[] };
 
 interface HoldingsUploadProps {
   mode: UploadMode;
-  /** The person's portfolios, to name a new one or replace one. Not used when tracking. */
+  /** The person's portfolios, to check a new portfolio's name is free. Not used when tracking. */
   portfolios?: readonly PortfolioItem[];
-  /** The portfolio this upload is to replace. */
+  /** The portfolio this upload is to replace. When omitted in portfolio mode, the upload always creates a new portfolio. */
   target?: PortfolioItem;
   maxPortfolios?: number;
   restoreTo?: RefObject<HTMLElement | null>;
@@ -58,33 +57,71 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
  */
 export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = Infinity, restoreTo, onClose, onSaved }: HoldingsUploadProps) {
   const tracking = mode === 'tracking';
+  const asksName = !tracking && !target;
+  const full = asksName && portfolios.length >= maxPortfolios;
+  const me = useMe().data;
+  const currentUser = me?.username;
+  const currentAccountId = me?.account_id;
+  const ownerRef = useRef<{ username: string; accountId: string } | null>(
+    currentUser && currentAccountId ? { username: currentUser, accountId: currentAccountId } : null,
+  );
+  if (ownerRef.current === null && currentUser && currentAccountId) {
+    ownerRef.current = { username: currentUser, accountId: currentAccountId };
+  }
+  const currentIdentityRef = useRef({ username: currentUser, accountId: currentAccountId });
+  currentIdentityRef.current = { username: currentUser, accountId: currentAccountId };
+  const mountedRef = useRef(true);
+
   const [step, setStep] = useState<Step>({ name: 'pick' });
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [password, setPassword] = useState('');
   const [dragging, setDragging] = useState(false);
-  const full = portfolios.length >= maxPortfolios;
-  const [into, setInto] = useState(target?.id ?? (full ? portfolios[0]?.id ?? NEW : NEW));
-  const [name, setName] = useState(() => freshName(portfolios.map((p) => p.name)));
+  const [name, setName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [request, setRequest] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const picker = useRef<HTMLInputElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   const run = useRef<AbortController | null>(null);
-  const ids = { password: useId(), into: useId(), name: useId() };
+  const ids = { password: useId(), name: useId() };
   const match = useMatchHoldings();
   const save = useSavePortfolio();
   const track = useTrackHoldings();
-  useEffect(() => () => run.current?.abort(), []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      run.current?.abort();
+    };
+  }, []);
+
+  const isOwnerActive = () => {
+    const owner = ownerRef.current;
+    const active = currentIdentityRef.current;
+    return (
+      mountedRef.current &&
+      owner !== null &&
+      (active.username === undefined || active.username === owner.username) &&
+      (active.accountId === undefined || active.accountId === owner.accountId)
+    );
+  };
 
   const start = async (file: File, secret?: string) => {
+    const owner = ownerRef.current;
+    if (!owner) {
+      setStep({ name: 'pick', error: UNREACHABLE });
+      return;
+    }
     run.current?.abort();
     const current = new AbortController();
     run.current = current;
     setSaveError(null);
-    setStep({ name: 'reading', file: file.name });
+    setStep({ name: 'reading' });
     const outcome = await readHoldingsFile(file, secret, current.signal);
-    if (current.signal.aborted) return;
+    if (current.signal.aborted || !isOwnerActive()) return;
     if (outcome.status === 'password') {
       setStep({ name: 'password', file, wrong: outcome.wrong });
       return;
@@ -99,18 +136,22 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
       setStep({ name: 'pick', error: 'Every holding in that file has a quantity of zero.' });
       return;
     }
-    setStep({ name: 'matching', file: file.name });
+    setStep({ name: 'matching' });
     try {
-      const answer = await match.mutateAsync(toQueries(found));
-      if (current.signal.aborted) return;
+      const queries = toQueries(found);
+      const answer =
+        queries.length === 0
+          ? { lists_date: null, rows: [] }
+          : await match.mutateAsync({ rows: queries, expectedUser: owner.username, expectedAccountId: owner.accountId });
+      if (current.signal.aborted || !isOwnerActive()) return;
       const review = buildReview(found, answer);
       setRows(
         // To track, only what isn't tracked yet starts out selected.
         tracking ? review.rows.map((r) => ({ ...r, include: r.candidates.find((c) => c.key === r.key)?.tracking === 'none' })) : review.rows,
       );
-      setStep({ name: 'review', file: file.name, notes: tracking ? [] : notes, unmatched: review.unmatched });
+      setStep({ name: 'review', notes: tracking ? [] : notes, unmatched: review.unmatched });
     } catch (error) {
-      if (!current.signal.aborted) setStep({ name: 'pick', error: messageOf(error) });
+      if (!current.signal.aborted && isOwnerActive()) setStep({ name: 'pick', error: messageOf(error) });
     }
   };
 
@@ -128,52 +169,116 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
 
   const picked = rows.filter(isPicked);
   const wanted = untracked(rows);
+  const tooLarge = tracking ? 0 : picked.filter(quantityTooLarge).length;
   const wrong = tracking ? 0 : picked.filter((r) => badQuantity(r) || badCost(r)).length;
-  const replaced = portfolios.find((p) => p.id === into);
-  const cleanName = name.trim().replace(/\s+/g, ' ');
-  const canSave = tracking ? wanted.length > 0 : picked.length > 0 && wrong === 0 && (replaced !== undefined || cleanName !== '');
+  const rowError =
+    tooLarge > 0 && wrong === tooLarge
+      ? `${count(tooLarge, 'row has', 'rows have')} a quantity that looks like an account number.`
+      : tooLarge > 0
+        ? `${count(tooLarge, 'row has', 'rows have')} a quantity that looks like an account number, and ${count(wrong - tooLarge, 'other row has', 'other rows have')} a quantity or cost that isn't a number.`
+        : wrong > 0
+          ? `${count(wrong, 'row has', 'rows have')} a quantity or cost that isn't a number.`
+          : null;
+  const cleanName = normalisePortfolioName(name);
+  const canSave = tracking ? wanted.length > 0 : picked.length > 0 && wrong === 0 && !full;
 
-  const requestAll = async (keys: string[]): Promise<string> => {
-    const created = (await track.mutateAsync(keys)).filter((r) => r.created).length;
+  const requestAll = async (keys: string[], owner: { username: string; accountId: string }): Promise<string> => {
+    const created = (
+      await track.mutateAsync({ keys, expectedUser: owner.username, expectedAccountId: owner.accountId })
+    ).filter((r) => r.created).length;
     return created > 0 ? `Requested tracking for ${count(created, 'holding', 'holdings')}.` : 'Everything was already requested.';
   };
 
   const submit = async () => {
     if (!canSave || saving) return;
+    if (asksName) {
+      const problem = validatePortfolioName(
+        name,
+        portfolios.map((p) => p.name),
+      );
+      if (problem) {
+        setNameError(problem);
+        nameInput.current?.focus();
+        return;
+      }
+    }
+    const owner = ownerRef.current;
+    if (!owner || !isOwnerActive()) return;
     setSaving(true);
     setSaveError(null);
+    setNameError(null);
     try {
       if (tracking) {
-        toast.success(await requestAll(wanted));
+        const message = await requestAll(wanted, owner);
+        if (!isOwnerActive()) return;
+        toast.success(message);
         onClose();
         return;
       }
       const holdings = toHoldings(rows);
       const saved = await save.mutateAsync({
-        replace: replaced ? { id: replaced.id, version: replaced.version } : null,
+        replace: target ? { id: target.id, version: target.version } : null,
         name: cleanName,
         holdings,
+        expectedUser: owner.username,
+        expectedAccountId: owner.accountId,
       });
+      if (!isOwnerActive()) return;
       const done = `Saved ${count(holdings.length, 'holding', 'holdings')} in ${saved.name}.`;
       try {
-        toast.success(request && wanted.length > 0 ? `${done} ${await requestAll(wanted)}` : done);
+        if (request && wanted.length > 0) {
+          const requested = await requestAll(wanted, owner);
+          if (!isOwnerActive()) return;
+          toast.success(`${done} ${requested}`);
+        } else {
+          toast.success(done);
+        }
       } catch (error) {
+        if (!isOwnerActive()) return;
         // The portfolio is safe; the page keeps offering the request.
         toast.error(`${done} Tracking couldn't be requested: ${messageOf(error)}`);
       }
       onSaved?.(saved);
       onClose();
     } catch (error) {
+      if (!isOwnerActive()) return;
       setSaveError(messageOf(error));
       setSaving(false);
     }
   };
 
+  const nameField = asksName ? (
+    <div className={styles.field}>
+      <label htmlFor={ids.name}>Portfolio name</label>
+      <input
+        ref={nameInput}
+        id={ids.name}
+        className={styles.input}
+        value={name}
+        placeholder="Groww, long term"
+        autoComplete="off"
+        disabled={saving}
+        required
+        aria-invalid={nameError !== null || undefined}
+        aria-describedby={nameError ? `${ids.name}-error` : undefined}
+        onChange={(e) => {
+          setName(e.target.value);
+          if (nameError) setNameError(null);
+        }}
+      />
+      {nameError && (
+        <p id={`${ids.name}-error`} className={styles.fieldError} role="alert">
+          {nameError}
+        </p>
+      )}
+    </div>
+  ) : null;
+
   const title = tracking ? 'Track from a file' : target ? `Replace ${target.name}` : 'Upload holdings';
   const review = step.name === 'review';
   const action = tracking
     ? `Request tracking for ${wanted.length}`
-    : replaced
+    : target
       ? `Replace with ${count(toHoldings(rows).length, 'holding', 'holdings')}`
       : `Save ${count(toHoldings(rows).length, 'holding', 'holdings')}`;
 
@@ -187,9 +292,9 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
       footer={
         review ? (
           <>
-            {(saveError ?? (wrong > 0 ? `${count(wrong, 'row has', 'rows have')} a quantity or cost that isn't a number.` : null)) && (
+            {(saveError ?? rowError) && (
               <p className={styles.footError} role="alert">
-                {saveError ?? `${count(wrong, 'row has', 'rows have')} a quantity or cost that isn't a number.`}
+                {saveError ?? rowError}
               </p>
             )}
             <button type="button" className={button.tool} disabled={saving} onClick={() => setStep({ name: 'pick' })}>
@@ -204,6 +309,12 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
     >
       {step.name === 'pick' && (
         <div className={styles.pick}>
+          {nameField}
+          {full && (
+            <p className={styles.error} role="alert">
+              {`You can keep up to ${maxPortfolios} portfolios. Delete one to add another.`}
+            </p>
+          )}
           {step.error && (
             <p className={styles.error} role="alert">
               {step.error}
@@ -249,8 +360,8 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
             <dt>What is sent</dt>
             <dd>
               {tracking
-                ? 'The file is read in this browser and stays on this device. FinAiMine gets only the names and codes in it.'
-                : "The file is read in this browser and stays on this device. FinAiMine gets the names and codes in it, then the quantities and costs you confirm. Other dashboard users can't see them."}
+                ? 'The file is read in this browser and stays on this device. FinAiMine gets only the identifying codes and names from the holdings rows.'
+                : "The file is read in this browser and stays on this device. FinAiMine gets only the identifying codes and names from the holdings rows, then the quantities and costs you confirm. Other dashboard users can't see them."}
             </dd>
           </dl>
         </div>
@@ -258,7 +369,7 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
 
       {(step.name === 'reading' || step.name === 'matching') && (
         <p className={styles.progress} role="status">
-          {step.name === 'reading' ? `Reading ${step.file}…` : 'Matching the holdings with the NSE, BSE and AMFI lists…'}
+          {step.name === 'reading' ? 'Reading the file…' : 'Matching the holdings with the NSE, BSE and AMFI lists…'}
         </p>
       )}
 
@@ -297,8 +408,19 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
 
       {step.name === 'review' && (
         <div className={styles.review}>
+          {asksName && (
+            <div className={styles.target}>
+              {nameField}
+              {portfolios.length > 0 && (
+                <p className={styles.meta}>All portfolios are added up in the total, so the same account saved twice counts twice.</p>
+              )}
+            </div>
+          )}
+          {!tracking && target && rows.length > 0 && (
+            <p className={styles.meta}>{`Everything in ${target.name} is replaced by the holdings selected here.`}</p>
+          )}
           <p className={styles.from} role="status">
-            {`${count(rows.length + step.unmatched.length, 'holding', 'holdings')} found in ${step.file}.`}
+            {`${count(rows.length + step.unmatched.length, 'holding', 'holdings')} found in the file.`}
           </p>
           {step.notes.length > 0 && (
             <ul className={styles.notes}>
@@ -306,41 +428,6 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
                 <li key={note}>{note}</li>
               ))}
             </ul>
-          )}
-          {!tracking && rows.length > 0 && (
-            <div className={styles.target}>
-              {portfolios.length > 0 && (
-                <div className={styles.field}>
-                  <label htmlFor={ids.into}>Save as</label>
-                  <select id={ids.into} className={styles.select} value={into} disabled={saving} onChange={(e) => setInto(e.target.value)}>
-                    {!full && <option value={NEW}>A new portfolio</option>}
-                    {portfolios.map((p) => (
-                      <option key={p.id} value={p.id}>{`Replace ${p.name}`}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              {!replaced && (
-                <div className={styles.field}>
-                  <label htmlFor={ids.name}>Portfolio name</label>
-                  <input
-                    id={ids.name}
-                    className={styles.input}
-                    value={name}
-                    maxLength={MAX_NAME}
-                    disabled={saving}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </div>
-              )}
-              <p className={styles.meta}>
-                {replaced
-                  ? `Everything in ${replaced.name} is replaced by the holdings selected here.`
-                  : portfolios.length > 0
-                    ? 'All portfolios are added up in the total, so the same account saved twice counts twice.'
-                    : ''}
-              </p>
-            </div>
           )}
           <ReviewList
             rows={rows}
@@ -355,7 +442,9 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
               <input type="checkbox" className={styles.check} checked={request} disabled={saving} onChange={(e) => setRequest(e.target.checked)} />
               <span>
                 {`Request tracking for ${count(wanted.length, "holding that isn't", "holdings that aren't")} tracked yet`}
-                <span className={styles.meta}>They show a price once the admin approves the request and the next daily refresh has run.</span>
+                <span className={styles.meta}>
+                  The names are visible to the admin and to people with workspace access, not who asked or how much is held.
+                </span>
               </span>
             </label>
           )}

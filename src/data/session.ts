@@ -3,8 +3,9 @@ import { toast } from 'sonner';
 import type { Me, Role } from './contract';
 import { AuthError } from './errors';
 
-/** Raw `GET /api/me` body from older Data versions where `predictions` or `workspace_url` may be absent. */
-export type RawMe = Omit<Me, 'predictions' | 'workspace_url'> & {
+/** Raw `GET /api/me` body from older Data versions where `account_id`, `predictions` or `workspace_url` may be absent. */
+export type RawMe = Omit<Me, 'account_id' | 'predictions' | 'workspace_url'> & {
+  account_id?: unknown;
   predictions?: unknown;
   workspace_url?: unknown;
 };
@@ -53,6 +54,9 @@ export function normaliseMe(raw: RawMe): Me {
     role: raw.role,
     predictions: resolvePredictions(raw),
   };
+  if (typeof raw.account_id === 'string' && raw.account_id.trim() !== '') {
+    base.account_id = raw.account_id.trim();
+  }
   const workspaceUrl = normaliseWorkspaceUrl(raw.workspace_url);
   if (workspaceUrl !== undefined) {
     base.workspace_url = workspaceUrl;
@@ -107,15 +111,25 @@ export const UI_AUTH_EVENT_KEY = 'finaimine:ui-auth-event';
 export const ACCOUNT_CHANGED_MESSAGE = 'Your account changed in another tab.';
 
 let activeUiUser: string | null = null;
+let activeUiAccountId: string | null = null;
 let lastAccountChangedToastAt = 0;
 const ACCOUNT_CHANGED_TOAST_COOLDOWN_MS = 2000;
 
 export function setActiveUiUser(username: string | null): void {
   activeUiUser = username;
+  if (username === null) activeUiAccountId = null;
 }
 
 export function getActiveUiUser(): string | null {
   return activeUiUser;
+}
+
+export function setActiveUiAccountId(accountId: string | null): void {
+  activeUiAccountId = accountId;
+}
+
+export function getActiveUiAccountId(): string | null {
+  return activeUiAccountId;
 }
 
 /**
@@ -127,6 +141,7 @@ export function getActiveUiUser(): string | null {
 export function reportSessionExpired(client: QueryClient): void {
   // Already known to be signed out: asking again would only make another refusal, and so another report.
   if (client.getQueryState(['me'])?.error instanceof AuthError) return;
+  toast.dismiss();
   void client.invalidateQueries({ queryKey: ['me'] });
 }
 
@@ -135,6 +150,7 @@ export function reportSessionExpired(client: QueryClient): void {
  * Re-fetch `/api/me` so AuthGate tears down the previous user's state and switches cleanly.
  */
 export function reportAccountChanged(client: QueryClient): void {
+  toast.dismiss();
   const now = Date.now();
   if (now - lastAccountChangedToastAt > ACCOUNT_CHANGED_TOAST_COOLDOWN_MS) {
     lastAccountChangedToastAt = now;
@@ -143,10 +159,11 @@ export function reportAccountChanged(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: ['me'] });
 }
 
-/** Cancel in-flight requests and drop all cached data except `['me']` (so stale responses cannot cross users). */
+/** Cancel in-flight requests and drop all cached data and mutations except `['me']` (so stale responses cannot cross users). */
 export function clearUiSessionCaches(client: QueryClient): void {
   void client.cancelQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
+  client.getMutationCache().clear();
 }
 
 /**
@@ -165,30 +182,58 @@ export function refreshUiPermissionCaches(client: QueryClient, includeAll: boole
   void client.resetQueries({ predicate, type: 'active' });
 }
 
-/** Broadcast an auth transition to sibling dashboard tabs (timestamp only, never cookies or usernames). */
-export function notifyUiAuthChanged(): void {
-  const stamp = String(Date.now());
+export type UiAuthEventKind = 'pending' | 'changed';
+
+const TAB_ID = Math.random().toString(36).slice(2, 10);
+
+function postUiAuthEvent(kind: UiAuthEventKind): void {
+  const payload = `${kind}:${Date.now()}:${TAB_ID}:${Math.random().toString(36).slice(2, 6)}`;
   if (typeof BroadcastChannel === 'function') {
     try {
       const channel = new BroadcastChannel(UI_AUTH_CHANNEL);
-      channel.postMessage(stamp);
+      channel.postMessage(payload);
       channel.close();
     } catch {
       // Ignore BroadcastChannel errors in restricted contexts.
     }
   }
   try {
-    window.localStorage.setItem(UI_AUTH_EVENT_KEY, stamp);
+    window.localStorage.setItem(UI_AUTH_EVENT_KEY, payload);
   } catch {
     // Ignore storage errors (private mode).
   }
 }
 
-export function subscribeUiAuthChanged(listener: () => void): () => void {
+function parseUiAuthEvent(raw: unknown): { kind: UiAuthEventKind; fromSelf: boolean } {
+  if (typeof raw === 'string') {
+    const parts = raw.split(':');
+    const kind: UiAuthEventKind = parts[0] === 'pending' ? 'pending' : 'changed';
+    const fromSelf = parts.length >= 3 && parts[2] === TAB_ID;
+    return { kind, fromSelf };
+  }
+  return { kind: 'changed', fromSelf: false };
+}
+
+/** Broadcast immediately when this tab starts switching accounts or signing out (no usernames, cookies or secrets). */
+export function notifyUiAuthPending(): void {
+  postUiAuthEvent('pending');
+}
+
+/** Broadcast an auth transition completion (switch, sign-out, or login) to sibling dashboard tabs. */
+export function notifyUiAuthChanged(): void {
+  postUiAuthEvent('changed');
+}
+
+export function subscribeUiAuthChanged(listener: (kind: UiAuthEventKind) => void): () => void {
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(UI_AUTH_CHANNEL) : null;
-  const onMessage = () => listener();
+  const onMessage = (event: MessageEvent) => {
+    const parsed = parseUiAuthEvent(event.data);
+    if (!parsed.fromSelf) listener(parsed.kind);
+  };
   const onStorage = (event: StorageEvent) => {
-    if (event.key === UI_AUTH_EVENT_KEY) listener();
+    if (event.key !== UI_AUTH_EVENT_KEY) return;
+    const parsed = parseUiAuthEvent(event.newValue);
+    if (!parsed.fromSelf) listener(parsed.kind);
   };
   channel?.addEventListener('message', onMessage);
   window.addEventListener('storage', onStorage);
