@@ -6,23 +6,30 @@
 
 /* One row where there is room; it wraps below that. The icon buttons stay together at the far end. */
 .toolbar {
+  --range-trigger-h: 32px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
 }
 
-/* On a phone the bar is two rows that fill: the ranges and the overflow menu, then everything else (the order puts the menu up beside the ranges). */
+/* On a phone the bar is two balanced rows: range and overflow on the first, the remaining tools on the second (never stranding one icon). */
 .toolbar[data-phone='true'] {
   gap: var(--space-2);
 }
 
+.toolbar[data-phone='true']::after {
+  content: '';
+  flex-basis: 100%;
+  order: -1;
+}
+
 .toolbar[data-phone='true'] > :first-child {
-  order: -2;
+  order: -3;
 }
 
 .toolbar[data-phone='true'] > .end {
-  order: -1;
+  order: -2;
 }
 
 .trigger {

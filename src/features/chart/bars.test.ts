@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, historyMonths, niftyAnchorDate, sameBars, rangeAvailable, sliceRange, unavailableReason, type Bar } from './bars';
+import {
+  aggregate,
+  effectiveInterval,
+  historyMonths,
+  intervalUnavailableReason,
+  niftyAnchorDate,
+  rangeAvailable,
+  rangeUnavailableReason,
+  sameBars,
+  sliceRange,
+  unavailableReason,
+  type Bar,
+} from './bars';
 
 function bar(date: string, over: Partial<Bar> = {}): Bar {
   return {
@@ -147,9 +159,17 @@ describe('sliceRange', () => {
     expect(sliceRange(daily('2026-01-01', '2028-02-29'), '1Y')[0].date).toBe('2027-02-28');
   });
 
-  it('1Y and 5Y count back whole years of months', () => {
+  it('1Y, 2Y, 5Y and 10Y count back whole years of months', () => {
     expect(sliceRange(bars, '1Y')[0].date).toBe('2025-12-09');
+    expect(sliceRange(daily('2020-01-01', '2026-12-09'), '2Y')[0].date).toBe('2024-12-09');
     expect(sliceRange(daily('2020-01-01', '2026-12-09'), '5Y')[0].date).toBe('2021-12-09');
+    expect(sliceRange(daily('2015-01-01', '2026-12-09'), '10Y')[0].date).toBe('2016-12-09');
+  });
+
+  it('1W and 2W count back 7 and 14 calendar days, and 2M counts 2 calendar months', () => {
+    expect(sliceRange(bars, '1W')[0].date).toBe('2026-12-02');
+    expect(sliceRange(bars, '2W')[0].date).toBe('2026-11-25');
+    expect(sliceRange(bars, '2M')[0].date).toBe('2026-10-09');
   });
 });
 
@@ -168,10 +188,49 @@ describe('rangeAvailable', () => {
     expect(rangeAvailable([], '1M')).toBe(false);
   });
 
-  it('a week of slack lets a history that starts just after the boundary count', () => {
+  it('a week of slack lets a history that starts just after the boundary count, including 10Y', () => {
     // 6M back from 9 Dec is 9 Jun; history that starts on Thu 11 Jun (after a weekend and a holiday) still covers it.
     expect(rangeAvailable(daily('2026-06-11', '2026-12-09'), '6M')).toBe(true);
     expect(rangeAvailable(daily('2026-06-20', '2026-12-09'), '6M')).toBe(false);
+    expect(rangeAvailable(daily('2016-12-16', '2026-12-09'), '10Y')).toBe(true);
+    expect(rangeAvailable(daily('2016-12-17', '2026-12-09'), '10Y')).toBe(false);
+  });
+
+  it('uses at most 2 days of slack and requires 2 bars for week ranges', () => {
+    expect(rangeAvailable(daily('2026-12-04', '2026-12-09'), '1W')).toBe(true);
+    expect(rangeAvailable(daily('2026-12-05', '2026-12-09'), '1W')).toBe(false);
+    expect(rangeAvailable([bar('2026-12-04'), bar('2026-12-09')], '1W')).toBe(true);
+    expect(rangeAvailable([bar('2026-12-09')], '1W')).toBe(false);
+    expect(rangeAvailable([bar('2026-11-27'), bar('2026-12-09')], '2W')).toBe(true);
+    expect(rangeAvailable(daily('2026-11-28', '2026-12-09'), '2W')).toBe(false);
+  });
+});
+
+describe('interval rules on short ranges', () => {
+  it('turns off weekly bars on 1W and 2W and monthly bars on 1W, 2W and 1M', () => {
+    expect(intervalUnavailableReason('D', '1W')).toBeUndefined();
+    expect(intervalUnavailableReason('W', '1W')).toBe('Weekly bars need 1 month or more');
+    expect(intervalUnavailableReason('W', '2W')).toBe('Weekly bars need 1 month or more');
+    expect(intervalUnavailableReason('W', '1M')).toBeUndefined();
+    expect(intervalUnavailableReason('M', '1W')).toBe('Monthly bars need 2 months or more');
+    expect(intervalUnavailableReason('M', '2W')).toBe('Monthly bars need 2 months or more');
+    expect(intervalUnavailableReason('M', '1M')).toBe('Monthly bars need 2 months or more');
+    expect(intervalUnavailableReason('M', '2M')).toBeUndefined();
+  });
+
+  it('falls back to daily when drawing without losing the saved interval on longer ranges', () => {
+    expect(effectiveInterval('W', '1W')).toBe('D');
+    expect(effectiveInterval('W', '2W')).toBe('D');
+    expect(effectiveInterval('W', '1M')).toBe('W');
+    expect(effectiveInterval('M', '1M')).toBe('D');
+    expect(effectiveInterval('M', '2M')).toBe('M');
+  });
+
+  it('explains why week ranges are unavailable on tiny histories', () => {
+    expect(rangeUnavailableReason([bar('2026-12-09')], '1W')).toBe('Needs at least 2 sessions');
+    expect(rangeUnavailableReason(daily('2026-12-06', '2026-12-09'), '1W')).toBe('Less than 1 week of history');
+    expect(rangeUnavailableReason(daily('2026-11-29', '2026-12-09'), '2W')).toBe('Less than 2 weeks of history');
+    expect(rangeUnavailableReason(daily('2025-10-09', '2026-12-09'), '3Y')).toBe('Only 14 months of history');
   });
 });
 

@@ -128,3 +128,58 @@
 .dash {
   color: var(--silver-dim);
 }
+
+.forecasts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.forecastRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.forecastHorizon {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--silver);
+  font-weight: 500;
+}
+
+.expTag {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--gold-deep);
+  border-radius: var(--radius-input);
+  color: var(--gold-bright);
+  font-size: var(--t-xs);
+  line-height: 16px;
+}
+
+.forecastMain {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.forecastDir {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--platinum);
+}
+
+.forecastSub {
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: 16px;
+}

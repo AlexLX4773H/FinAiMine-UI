@@ -4,10 +4,10 @@ import { useServiceStatus } from '../../app/services/serviceStatus';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
 import { SpikeMark } from '../../components/SpikeMark';
-import type { SentimentDay, StockBar, StockDetail, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
+import type { SentimentDay, StockBar, StockDetail, StockForecast, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
 import { useMe } from '../../data/queries';
 import { canSeePredictions } from '../../data/session';
-import { fullDate, inr, inrBig, num, shares, signed } from '../../lib/format';
+import { dateSeenFrom, fullDate, inr, inrBig, num, shares, signed } from '../../lib/format';
 import type { VisibleRange } from '../chart/engine';
 import { Explain } from '../glossary/Explain';
 import type { TermId } from '../glossary/terms';
@@ -18,7 +18,6 @@ import { useSections } from './useSections';
 import { VsNiftyCard, type NiftyHistory } from './VsNiftyCard';
 
 const NOT_ADVICE = 'Not financial advice.';
-const NO_EDGE = "Doesn't beat a 'no change' guess. Treat as noise.";
 const NOT_YET = 'Not in the warehouse yet';
 const NO_SESSION = 'Not in the warehouse for this session';
 
@@ -142,8 +141,17 @@ function TechnicalRows({ t, q }: { t: StockTechnicals; q: StockQuote }) {
   );
 }
 
-function ModelBody({ model }: { model: StockModel | null }) {
-  if (model === null) {
+function ModelBody({
+  symbol,
+  model,
+  forecasts,
+}: {
+  symbol: string;
+  model: StockModel | null;
+  forecasts?: readonly StockForecast[] | null;
+}) {
+  const forecastList = forecasts && forecasts.length > 0 ? forecasts : null;
+  if (model === null && forecastList === null) {
     return (
       <div className={styles.stack}>
         <p className={styles.note}>
@@ -153,38 +161,67 @@ function ModelBody({ model }: { model: StockModel | null }) {
       </div>
     );
   }
-  const accuracy =
-    model.test_direction_accuracy_pct === null ? (
+  const trackRecord =
+    model === null ? null : model.test_direction_accuracy_pct === null ? (
       <Missing reason={NOT_YET} focusable={false} />
     ) : (
       <>
         {num(model.test_direction_accuracy_pct, 1)}% right vs{' '}
-        {model.baseline_direction_accuracy_pct === null ? <Missing reason={NOT_YET} focusable={false} /> : `${num(model.baseline_direction_accuracy_pct, 1)}%`} for no change
+        {model.baseline_direction_accuracy_pct === null ? (
+          <Missing reason={NOT_YET} focusable={false} />
+        ) : (
+          `${num(model.baseline_direction_accuracy_pct, 1)}%`
+        )}{' '}
+        always guessing up
       </>
     );
   return (
     <div className={styles.stack}>
-      {model.beats_baseline ? (
-        <dl className={styles.list}>
-          <Row label={explained('model_estimate', 'Estimated return', model.predicted_return_pct)}>
-            <Change value={model.predicted_return_pct} pct />
-          </Row>
-          <Row label="Implied close">{inr(model.implied_close)}</Row>
-        </dl>
+      {forecastList ? (
+        <ul className={styles.forecasts} aria-label="Model forecasts by horizon">
+          {forecastList.map((f) => {
+            const up = f.direction === 'UP';
+            return (
+              <li key={f.horizon} className={styles.forecastRow}>
+                <span className={styles.forecastHorizon}>
+                  <span>{f.horizon}</span>
+                  {f.experimental && <span className={styles.expTag}>Experimental</span>}
+                </span>
+                <span className={styles.forecastMain}>
+                  <span className={styles.forecastDir}>
+                    <span>{up ? 'Up' : 'Down'}</span>
+                    <Change value={f.predicted_return_pct} pct glyph />
+                  </span>
+                  <span className={styles.forecastSub}>{`${inr(f.implied_close)} · for about ${dateSeenFrom(f.target_date, f.as_of_date)}`}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
-        // The estimate and the close it implies stay hidden: they are no better than a guess that nothing changes.
-        <p className={styles.lead}>{NO_EDGE}</p>
+        model && (
+          <dl className={styles.list}>
+            <Row label={explained('model_estimate', 'Estimated return', model.predicted_return_pct)}>
+              <Change value={model.predicted_return_pct} pct glyph />
+            </Row>
+            <Row label="Implied close">{inr(model.implied_close)}</Row>
+          </dl>
+        )
       )}
-      <dl className={styles.list}>
-        <Row label={explained('baseline', 'Baseline')}>&quot;no change&quot;</Row>
-        <Row label="Beats baseline">{model.beats_baseline ? 'Yes' : 'No'}</Row>
-        <Row label={explained('direction_accuracy', 'Direction accuracy', model.test_direction_accuracy_pct)}>{accuracy}</Row>
-        <Row label="Model">{model.model_version}</Row>
-        <Row label="Trained through">
-          {model.train_end_date === null ? <Missing reason={NOT_YET} focusable={false} /> : fullDate(model.train_end_date)}
-        </Row>
-        <Row label="As of">{fullDate(model.as_of_date)}</Row>
-      </dl>
+      {model && (
+        <dl className={styles.list}>
+          <Row label={explained('direction_accuracy', 'Next-day record', model.test_direction_accuracy_pct)}>{trackRecord}</Row>
+          <Row label={explained('baseline', 'Baseline')}>always guessing up</Row>
+          <Row label="Model">{model.model_version}</Row>
+          <Row label="Trained through">
+            {model.train_end_date === null ? <Missing reason={NOT_YET} focusable={false} /> : fullDate(model.train_end_date)}
+          </Row>
+          <Row label="As of">{fullDate(model.as_of_date)}</Row>
+        </dl>
+      )}
+      <Link className={styles.link} to={`/predictions?stock=${encodeURIComponent(symbol)}`}>
+        See guess history {'\u2192'}
+      </Link>
       <p className={styles.advice}>{NOT_ADVICE}</p>
     </div>
   );
@@ -313,7 +350,12 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
       {section('vs_nifty', 'VS NIFTY 50', <VsNiftyCard symbol={detail.symbol} bars={bars} nifty={nifty} range={range} />)}
       {section('session', 'Session', <SessionRows q={detail.quote} />)}
       {section('technicals', 'Technicals', <TechnicalRows t={detail.technicals} q={detail.quote} />)}
-      {showModel && section('model', 'Model · next session', <ModelBody model={detail.model} />)}
+      {showModel &&
+        section(
+          'model',
+          'Model',
+          <ModelBody symbol={detail.symbol} model={detail.model} forecasts={detail.forecasts} />,
+        )}
       {section('fundamentals', 'Fundamentals', <FundamentalsBody f={detail.fundamentals} />)}
       {section('sentiment', 'Sentiment · 7 days', <SentimentBody symbol={detail.symbol} days={detail.sentiment_daily} />)}
     </div>

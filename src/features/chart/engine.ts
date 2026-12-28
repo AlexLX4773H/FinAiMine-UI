@@ -68,8 +68,10 @@ export interface CompareReadout {
 }
 
 export interface CrosshairPoint {
-  /** `yyyy-mm-dd` of the bar under the crosshair. */
+  /** `yyyy-mm-dd` (IST) of the bar under the crosshair. */
   date: string;
+  /** Epoch seconds UTC when the bar is intraday. */
+  t?: number;
   /** The bar's own figures (`open`, `high`, `low`, `close`, `volume`, `delivery_pct`), `null` where the bar has none. */
   values: Record<string, number | null>;
 }
@@ -94,9 +96,12 @@ export interface PaneBox {
 }
 
 export interface VisibleRange {
-  /** `yyyy-mm-dd` of the first and last bar on screen. */
+  /** `yyyy-mm-dd` (IST) of the first and last bar on screen. */
   from: string;
   to: string;
+  /** Epoch seconds UTC when viewing intraday bars. */
+  fromT?: number;
+  toT?: number;
 }
 
 /** What the chart draws: a stock's bars (open, high, low and close, to 2 dp) or a fund's NAV (a close alone, to 4 dp). */
@@ -115,6 +120,15 @@ export interface ChartEngine {
    * really changed. Where the chart looks is `setRange`'s.
    */
   setBars(bars: Bar[]): void;
+  /**
+   * Incrementally updates the trailing bar(s) or appends new bars via the chart engine's subscribeBar path without
+   * resetting zoom, scroll, crosshair or indicators. Falls back to `setBars` when the prefix changed.
+   */
+  updateBars?(bars: Bar[]): void;
+  /** Switches axis/crosshair formatting between IST intraday time and daily session dates. */
+  setIntraday?(on: boolean, spanMin?: number): void;
+  /** Draws a thin dashed previous-close reference line on 1D intraday views, or hides it with `null`. */
+  setPrevClose?(value: number | null): void;
   /**
    * What one bar is: a session, a week or a month. It sets the chart's period, so a drawing past the last bar is placed
    * by the right step, and it names the unit of a measure. Call it before `setBars` with the bars of that size.

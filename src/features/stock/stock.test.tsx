@@ -96,7 +96,7 @@ describe('the Details dock', () => {
   it('keeps the six sections in order, VS NIFTY 50 on top', async () => {
     await renderDetails(detail());
     const names = screen.getAllByRole('region').map((r) => r.getAttribute('aria-labelledby') && document.getElementById(r.getAttribute('aria-labelledby') ?? '')?.textContent);
-    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Model · next session', 'Fundamentals', 'Sentiment · 7 days']);
+    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Model', 'Fundamentals', 'Sentiment · 7 days']);
   });
 
   it('the stock dock links to ask about it', async () => {
@@ -109,15 +109,35 @@ describe('the Details dock', () => {
     expect(screen.getByRole('link', { name: 'Ask about M&M' })).toHaveAttribute('href', '/assistant?about=M%26M');
   });
 
-  it('hides the estimate and shows the fixed copy when the model does not beat the baseline', async () => {
+  it('still shows the estimate and track record when the model does not beat the baseline', async () => {
     await renderDetails(detail({ model: { ...MODEL, beats_baseline: false } }));
     const model = within(section(/model/i));
-    expect(model.getByText("Doesn't beat a 'no change' guess. Treat as noise.")).toBeInTheDocument();
-    expect(model.queryByText('+0.64%')).toBeNull();
-    expect(model.queryByText('₹2,959.93')).toBeNull();
-    // What it was tested against is still said.
-    expect(model.getByText(/57\.4%/)).toBeInTheDocument();
+    expect(model.getByText('+0.64%')).toBeInTheDocument();
+    expect(model.getByText('₹2,959.93')).toBeInTheDocument();
+    expect(model.getByText(/57\.4% right vs .* always guessing up/)).toBeInTheDocument();
+    expect(model.getByRole('link', { name: /See guess history/ })).toHaveAttribute('href', '/predictions?stock=RELIANCE');
     expect(model.getByText(NOT_ADVICE)).toBeInTheDocument();
+  });
+
+  it('labels forecast target dates as estimates ("for about") in the Model section', async () => {
+    await renderDetails(
+      detail({
+        forecasts: [
+          {
+            horizon: '1D',
+            sessions: 1,
+            experimental: false,
+            as_of_date: '2026-12-24',
+            target_date: '2026-12-25',
+            direction: 'UP',
+            predicted_return_pct: 1.2,
+            implied_close: 2976.4,
+          },
+        ],
+      }),
+    );
+    const model = within(section(/model/i));
+    expect(model.getByText(/for about 25 Dec/)).toBeInTheDocument();
   });
 
   it('shows the estimate, the implied close and the baseline when it does, and still ends with the disclaimer', async () => {
@@ -125,7 +145,7 @@ describe('the Details dock', () => {
     const model = within(section(/model/i));
     expect(model.getByText('+0.64%')).toBeInTheDocument();
     expect(model.getByText('₹2,959.93')).toBeInTheDocument();
-    expect(model.getByText('Yes')).toBeInTheDocument();
+    expect(model.getByText('always guessing up')).toBeInTheDocument();
     expect(model.getByText(/v14/)).toBeInTheDocument();
     expect(model.getByText('Trained through')).toBeInTheDocument();
     expect(model.getByText('30 Nov 2026')).toBeInTheDocument();

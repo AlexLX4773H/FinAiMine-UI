@@ -1,6 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 // Design 8.3: the chart's toolbar is one row from 1200px wide; below that it may wrap. With the dock open or closed.
+const rangeControl = (bar: Locator) =>
+  bar.getByRole('radiogroup', { name: 'Range' }).or(bar.getByRole('button', { name: /^Range:/ }));
+
 for (const dock of ['open', 'closed'] as const) {
   for (const width of [1440, 1280, 1200]) {
     test(`the stock chart toolbar is one row at ${width}px with the dock ${dock}`, async ({ page }, testInfo) => {
@@ -9,7 +12,7 @@ for (const dock of ['open', 'closed'] as const) {
       await page.goto('/stocks/RELIANCE');
       const bar = page.locator('[data-chart-toolbar]');
       await expect(bar).toBeVisible();
-      await expect(bar.getByRole('radiogroup', { name: 'Range' })).toBeVisible();
+      await expect(rangeControl(bar)).toBeVisible();
       if (dock === 'closed') {
         await page.getByRole('button', { name: 'Collapse dock' }).click();
         await expect(page.getByRole('button', { name: 'Open dock' })).toBeVisible();
@@ -29,6 +32,19 @@ for (const dock of ['open', 'closed'] as const) {
     });
   }
 }
+
+test('no horizontal overflow on stock toolbar from 320px up', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'mobile checks narrow widths');
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/stocks/RELIANCE');
+    const bar = page.locator('[data-chart-toolbar]');
+    await expect(bar).toBeVisible();
+    await expect(bar.getByRole('button', { name: /^Range:/ })).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  }
+});
 
 // Formula and Compare are what make the chart the user's own: at the default desktop width, with the dock open, they have
 // their words. The layout button and undo and redo give up their place on the bar to make the room, and are in "More".
@@ -79,7 +95,7 @@ for (const width of [1440, 1280, 1200]) {
     await page.goto('/funds/900108');
     const bar = page.locator('[data-chart-toolbar]');
     await expect(bar).toBeVisible();
-    await expect(bar.getByRole('radiogroup', { name: 'Range' })).toBeVisible();
+    await expect(rangeControl(bar)).toBeVisible();
     await expect(bar.getByRole('radiogroup', { name: 'Interval' })).toHaveCount(0);
     await expect(bar.getByRole('button', { name: /Indicators/ })).toHaveCount(0);
     const centres = await bar.locator(':scope > *').evaluateAll((els) =>

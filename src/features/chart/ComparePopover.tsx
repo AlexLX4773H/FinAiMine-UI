@@ -36,6 +36,8 @@ interface ComparePopoverProps {
   onChange: (ids: string[]) => void;
   /** Where the popover and its tooltips are drawn: the workspace root, so they show in fullscreen. */
   container: HTMLElement | null;
+  /** Off, but still focusable so the reason can be read (e.g. on intraday views). */
+  unavailable?: string;
 }
 
 interface Option {
@@ -301,7 +303,25 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
 
 /** Adds a stock, a fund or the Nifty 50 to the chart as a line on a percentage scale: up to four, from a search or one click. */
 export function ComparePopover(props: ComparePopoverProps) {
-  const { chips, container, symbol, name = symbol } = props;
+  const { chips, container, symbol, name = symbol, unavailable } = props;
+  if (unavailable !== undefined) {
+    return (
+      <Tip label={unavailable} side="bottom" container={container}>
+        <button
+          type="button"
+          className={toolbar.trigger}
+          data-core=""
+          data-count={chips.length > 0 ? '' : undefined}
+          aria-disabled="true"
+          style={{ color: 'var(--silver-dim)', cursor: 'not-allowed' }}
+        >
+          <GitCompareArrows size={14} strokeWidth={1.5} aria-hidden />
+          <span className={toolbar.label}>Compare</span>
+          {chips.length > 0 && <span className={styles.count}>{chips.length}</span>}
+        </button>
+      </Tip>
+    );
+  }
   return (
     <Popover.Root>
       <Tip label="Compare with another stock, a fund or the Nifty 50" side="bottom" container={container}>

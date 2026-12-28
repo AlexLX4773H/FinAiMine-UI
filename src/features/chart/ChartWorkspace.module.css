@@ -55,6 +55,45 @@
   inset: 0;
 }
 
+.intradayEmpty {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface);
+  text-align: center;
+}
+
+.intradayEmptyText {
+  margin: 0;
+  max-width: 44ch;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.retryBtn {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  background: var(--surface-2);
+  color: var(--platinum);
+  font: inherit;
+  font-size: var(--t-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.retryBtn:hover {
+  border-color: var(--gold-deep);
+}
+
 .legends {
   position: absolute;
   inset: 0;
@@ -105,6 +144,22 @@
 
 .figure {
   white-space: nowrap;
+}
+
+.intradayStatus {
+  margin-left: auto;
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  white-space: nowrap;
+}
+
+.intradayNote {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
 }
 
 /* With the formula editor open the chart gives it room: it may be shorter than it is otherwise allowed to be. */

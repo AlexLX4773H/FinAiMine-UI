@@ -89,7 +89,7 @@ describe('My Portfolio', () => {
       </AuthGate>,
       { path: '/portfolio' },
     );
-    expect(await screen.findByText(/^Close of /)).toBeInTheDocument();
+    expect(await screen.findByText(/^My Portfolio · Close of /)).toBeInTheDocument();
     expect(holder.source.portfolios).toHaveBeenCalledWith('alice', 'alice-acc-1');
     expect(holder.source.portfolio).toHaveBeenCalledWith('all', 'alice', 'alice-acc-1');
   });
@@ -123,7 +123,9 @@ describe('My Portfolio', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Add a portfolio' })).toBeInTheDocument();
 
     await user.click(items[1]);
-    const value = await screen.findByRole('region', { name: 'Sample portfolio' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sample portfolio' })).toBeInTheDocument();
+    expect(screen.getByText(/^My Portfolio · Close of /)).toBeInTheDocument();
+    const value = screen.getByRole('region', { name: 'Portfolio value' });
     expect(within(value).getByText('11 of 12 holdings priced')).toBeInTheDocument();
     expect(within(value).getByRole('img', { name: /^Your holdings, .* Nifty 50, same start: / })).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Holdings' });
@@ -277,7 +279,7 @@ describe('My Portfolio', () => {
     );
     expect(holder.source.trackHoldings).toHaveBeenCalledWith(['EQ:ZOMATO'], 'sample', SAMPLE_ACCOUNT);
     expect(toasts.success).toHaveBeenCalledWith('Saved 2 holdings in Groww 2026-12-26. Requested tracking for 1 holding.');
-    expect(await screen.findByRole('region', { name: 'Groww 2026-12-26' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Groww 2026-12-26' })).toBeInTheDocument();
   }, 15_000);
 
   it('carries a name typed on the pick step onto the review step', async () => {
@@ -491,14 +493,14 @@ describe('My Portfolio', () => {
     await user.type(name, 'Retirement');
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     expect(holder.source.renamePortfolio).toHaveBeenCalledWith('sample-2', 2, 'Retirement', 'sample', SAMPLE_ACCOUNT);
-    expect(await screen.findByRole('region', { name: 'Retirement' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Retirement' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Manage' })).toHaveFocus());
 
     await user.click(screen.getByRole('button', { name: 'Manage' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     await user.click(await screen.findByRole('button', { name: 'Delete portfolio' }));
     expect(holder.source.deletePortfolio).toHaveBeenCalledWith('sample-2', 3, 'sample', SAMPLE_ACCOUNT);
-    expect(await screen.findByRole('region', { name: 'Sample portfolio' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sample portfolio' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect((await source.portfolios('sample', SAMPLE_ACCOUNT)).portfolios.map((p) => p.name)).toEqual(['Sample portfolio']);
     // Switcher stays visible even when only one portfolio remains.
@@ -619,6 +621,47 @@ describe('My Portfolio', () => {
     await renderApp(<Portfolio />, { path: '/portfolio' });
     const table = await screen.findByRole('table', { name: 'Holdings' });
     expect(within(table).getAllByRole('columnheader').slice(0, 3).map((h) => h.dataset.col)).toEqual(['name', 'value', 'day']);
+  });
+
+  it('keeps h1 as My Portfolio while loading, on error, and with no portfolio', async () => {
+    holder.source.portfolios = vi.fn(() => new Promise(() => undefined));
+    const loading = await renderApp(<Portfolio />, { path: '/portfolio' });
+    expect(screen.getByRole('heading', { level: 1, name: 'My Portfolio' })).toBeInTheDocument();
+    loading.unmount();
+
+    holder.source.portfolios = vi.fn().mockRejectedValue(new UnavailableError());
+    const failed = await renderApp(<Portfolio />, { path: '/portfolio' });
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'My Portfolio' })).toBeInTheDocument();
+    failed.unmount();
+
+    await empty();
+    holder.source.portfolios = vi.fn(() => source.portfolios('sample', SAMPLE_ACCOUNT));
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    expect(await screen.findByRole('heading', { name: 'See your own holdings here' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'My Portfolio' })).toBeInTheDocument();
+  });
+
+  it('shows the holdings map timeframe picker, switches range, and states it is price change not profit', async () => {
+    const user = userEvent.setup();
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    const map = await screen.findByRole('region', { name: /Map · size = value/ });
+    expect(within(map).getByText('Shows the price change over the chosen time, not your own profit or loss.')).toBeInTheDocument();
+    await user.click(within(map).getByRole('radio', { name: '1Y' }));
+    expect(within(map).getByRole('heading', { level: 2 })).toHaveTextContent('colour = 1-year change');
+    expect(within(map).getByRole('group', { name: 'Colour scale' })).toHaveTextContent('Steps at 4%, 16%, 32% and 50% (1-year change).');
+  });
+
+  it('hides the holdings map range picker on an older server without returns_pct', async () => {
+    const oldData = await source.portfolio('all', 'sample', SAMPLE_ACCOUNT);
+    holder.source.portfolio = vi.fn(async () => ({
+      ...oldData,
+      holdings: oldData.holdings.map(({ returns_pct: _old, ...rest }) => rest),
+    }));
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    const map = await screen.findByRole('region', { name: /Map · size = value/ });
+    expect(within(map).queryByRole('radiogroup', { name: 'Range' })).toBeNull();
+    expect(within(map).queryByRole('button', { name: /^Range:/ })).toBeNull();
   });
 });
 

@@ -226,8 +226,8 @@ describe('createSampleSource', () => {
     expect(o.model!.top_up.length).toBeLessThanOrEqual(5);
     expect(o.model!.top_up.every((t) => t.predicted_return_pct > 0)).toBe(true);
     expect(o.model!.top_down.every((t) => t.predicted_return_pct < 0)).toBe(true);
-    const beating = new Set(stocks.filter((r) => r.model?.beats_baseline).map((r) => r.symbol));
-    expect([...o.model!.top_up, ...o.model!.top_down].every((t) => beating.has(t.symbol))).toBe(true);
+    const withModel = new Set(stocks.filter((r) => r.model !== null).map((r) => r.symbol));
+    expect([...o.model!.top_up, ...o.model!.top_down].every((t) => withModel.has(t.symbol))).toBe(true);
   });
 
   it('serves fund rows, detail and NAV history from one series', async () => {

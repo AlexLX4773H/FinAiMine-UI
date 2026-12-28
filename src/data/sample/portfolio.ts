@@ -15,6 +15,7 @@ import { ActionError, NotFoundError } from '../errors';
 import type { DataSource } from '../types';
 import { addMonths, SAMPLE_AS_OF } from './dates';
 import { overview } from './overview';
+import { returnsMap } from './returns';
 import { r2, sum } from './rng';
 import type { World } from './types';
 
@@ -124,13 +125,21 @@ export function createSamplePortfolios(get: () => World, candidates: () => Track
 
   const holdingOf = ({ key, quantity, cost }: HoldingInput): PortfolioHolding => {
     const info = instruments().find((i) => i.key === key);
-    const stock = get().stockBySymbol.get(key.slice(3))?.row;
-    const fund = get().fundByCode.get(key.slice(3))?.row;
+    const stockData = get().stockBySymbol.get(key.slice(3));
+    const fundData = get().fundByCode.get(key.slice(3));
+    const stock = stockData?.row;
+    const fund = fundData?.row;
     const price = priceOf(key);
     const pct = (stock ?? fund)?.ret_1d_pct ?? null;
     const value = price === null ? null : r2(price * quantity);
     const change = value === null || pct === null ? null : r2(value - value / (1 + pct / 100));
     const state = stateOf(key);
+    const dates = key.startsWith('MF:')
+      ? (fundData?.nav.points ?? []).map((p) => p.date)
+      : (stockData?.history.bars ?? []).map((b) => b.date);
+    const vals = key.startsWith('MF:')
+      ? (fundData?.nav.points ?? []).map((p) => p.nav)
+      : (stockData?.history.bars ?? []).map((b) => b.close);
     return {
       key,
       type: info?.type ?? 'EQUITY',
@@ -148,6 +157,7 @@ export function createSamplePortfolios(get: () => World, candidates: () => Track
       weight_pct: null,
       day_change: change,
       day_pct: change === null ? null : pct,
+      returns_pct: returnsMap(dates, vals),
       pnl: value === null || cost === null ? null : r2(value - cost),
       pnl_pct: value === null || cost === null || cost === 0 ? null : r2((value / cost - 1) * 100),
       spark_30: (stock ?? fund)?.spark_30 ?? [],

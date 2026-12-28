@@ -24,7 +24,7 @@ const importsAtTop = [
 ];
 
 export default defineConfig([
-  globalIgnores(['dist', 'dist-e2e', 'coverage', 'playwright-report', 'test-results']),
+  globalIgnores(['dist', 'dist-e2e', 'dist-e2e-api', 'coverage', 'playwright-report', 'test-results']),
   {
     files: ['**/*.{js,ts,tsx}'],
     extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
@@ -69,7 +69,7 @@ export default defineConfig([
     // Tests assert on mocks (`expect(api.get).toHaveBeenCalled()` reads a method off its object) and build loosely typed
     // fakes, which these rules would flag on every line; the rules that catch a lost promise stay on. A mock's cast often
     // widens a literal (`'api' as 'api' | 'sample'`, often inside `vi.hoisted`), which the assertion rule takes for unneeded.
-    files: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'e2e/**'],
+    files: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'e2e/**', 'e2e-api/**'],
     rules: {
       '@typescript-eslint/unbound-method': 'off',
       '@typescript-eslint/no-unnecessary-type-assertion': 'off',

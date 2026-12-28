@@ -4,7 +4,7 @@ import type { MarketOverview, StockModel, StockRow, TopEstimate } from '../contr
 import { addMonths, SAMPLE_AS_OF } from './dates';
 import { byText, median } from './rng';
 import { dailyCounts, mostCovered } from './news';
-import { diff, previousReturn } from './returns';
+import { diff, previousReturn, returnsMap } from './returns';
 import { SAMPLE_SOURCE, type World } from './types';
 
 interface Estimate {
@@ -68,7 +68,19 @@ export function overview(world: World): MarketOverview {
         .slice(0, 10)
         .map((s) => s.row),
     },
-    map: rows.map((r) => ({ symbol: r.symbol, name: r.name, market_cap: r.market_cap, ret_1d_pct: r.ret_1d_pct })),
+    map: world.stocks.map((s) => {
+      const stockBars = s.history.bars;
+      return {
+        symbol: s.row.symbol,
+        name: s.row.name,
+        market_cap: s.row.market_cap,
+        ret_1d_pct: s.row.ret_1d_pct,
+        returns_pct: returnsMap(
+          stockBars.map((b) => b.date),
+          stockBars.map((b) => b.close),
+        ),
+      };
+    }),
     sentiment: {
       last_session: {
         bullish: sessionNews.filter((a) => a.sentiment_label === 'bullish').length,
@@ -84,12 +96,12 @@ export function overview(world: World): MarketOverview {
       rows_beating: beating.length,
       test_direction_accuracy_pct: median(estimates.map((x) => x.model.test_direction_accuracy_pct as number)),
       baseline_direction_accuracy_pct: median(estimates.map((x) => x.model.baseline_direction_accuracy_pct as number)),
-      top_up: beating
+      top_up: estimates
         .filter((x) => predicted(x) > 0)
         .sort((a, b) => predicted(b) - predicted(a))
         .slice(0, 5)
         .map(toTop),
-      top_down: beating
+      top_down: estimates
         .filter((x) => predicted(x) < 0)
         .sort((a, b) => predicted(a) - predicted(b))
         .slice(0, 5)

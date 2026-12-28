@@ -3,7 +3,8 @@ import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import { num, sessionDate, shares, shortDate, fullDate } from '../../lib/format';
 import type { Interval } from '../../lib/prefs/schema';
-import type { Bar } from '../chart/bars';
+import { barKey, type Bar } from '../chart/bars';
+import { formatIstDateTimeFromMs } from '../chart/intraday';
 import type { TableCells, TableColumn } from '../chart/indicators/readout';
 import styles from './ChartTable.module.css';
 
@@ -22,6 +23,8 @@ interface ChartTableProps {
   symbol: string;
   /** A fund's NAVs: a date and a NAV to 4 decimals, with no open, high, low, volume or delivery. */
   nav?: boolean;
+  /** Intraday bars: shows IST timestamp instead of session date, and omits Delivery %. */
+  intraday?: boolean;
   interval: Interval;
   /** The bars on screen, oldest first, at the chart's bar size. */
   bars: readonly Bar[];
@@ -39,7 +42,7 @@ const NO_COLUMNS: readonly TableColumn[] = [];
  * makes no step in the undo history. It draws the latest rows and offers the earlier ones, so a long history opens at once;
  * it only draws again when what it is given changes.
  */
-export const ChartTable = memo(function ChartTable({ symbol, nav = false, interval, bars, columns = NO_COLUMNS, cell }: ChartTableProps) {
+export const ChartTable = memo(function ChartTable({ symbol, nav = false, intraday = false, interval, bars, columns = NO_COLUMNS, cell }: ChartTableProps) {
   const [count, setCount] = useState(PAGE);
   const [said, setSaid] = useState('');
   const region = useRef<HTMLDivElement | null>(null);
@@ -62,7 +65,9 @@ export const ChartTable = memo(function ChartTable({ symbol, nav = false, interv
   const last = rows[rows.length - 1].date;
   const noun = nav ? 'NAV' : 'bar';
   const among = rows.length === bars.length ? `${bars.length} ${bars.length === 1 ? noun : `${noun}s`}` : `latest ${rows.length} of ${bars.length} ${noun}s`;
-  const caption = `${symbol} ${nav ? 'daily NAVs' : `${INTERVAL_WORD[interval]} bars`}, ${first.slice(0, 4) === last.slice(0, 4) ? shortDate(first) : fullDate(first)} to ${fullDate(last)}, ${among}`;
+  const caption = intraday
+    ? `${symbol} intraday bars, ${among}`
+    : `${symbol} ${nav ? 'daily NAVs' : `${INTERVAL_WORD[interval]} bars`}, ${first.slice(0, 4) === last.slice(0, 4) ? shortDate(first) : fullDate(first)} to ${fullDate(last)}, ${among}`;
   const left = bars.length - shown;
   const earlier = Math.min(PAGE, left);
 
@@ -90,7 +95,7 @@ export const ChartTable = memo(function ChartTable({ symbol, nav = false, interv
           <caption className={styles.caption}>{caption}</caption>
           <thead>
             <tr>
-              <th scope="col">Date</th>
+              <th scope="col">{intraday ? 'Time (IST)' : 'Date'}</th>
               {nav ? (
                 <th scope="col">NAV</th>
               ) : (
@@ -100,7 +105,7 @@ export const ChartTable = memo(function ChartTable({ symbol, nav = false, interv
                   <th scope="col">Low</th>
                   <th scope="col">Close</th>
                   <th scope="col">Volume</th>
-                  <th scope="col">Delivery %</th>
+                  {!intraday && <th scope="col">Delivery %</th>}
                 </>
               )}
               {columns.map((c) => (
@@ -112,10 +117,11 @@ export const ChartTable = memo(function ChartTable({ symbol, nav = false, interv
           </thead>
           <tbody>
             {rows.map((b) => {
-              const extra = columns.length > 0 && cell ? cell(b.date) : null;
+              const key = barKey(b);
+              const extra = columns.length > 0 && cell ? cell(key) : null;
               return (
-                <tr key={b.date}>
-                  <th scope="row">{sessionDate(b.date)}</th>
+                <tr key={key}>
+                  <th scope="row">{b.t !== undefined ? formatIstDateTimeFromMs(b.t * 1000) : sessionDate(b.date)}</th>
                   {nav ? (
                     <Cell value={b.close} text={(v) => num(v, 4)} />
                   ) : (
@@ -125,7 +131,7 @@ export const ChartTable = memo(function ChartTable({ symbol, nav = false, interv
                       <Cell value={b.low} text={(v) => num(v, 2)} />
                       <Cell value={b.close} text={(v) => num(v, 2)} />
                       <Cell value={b.volume} text={shares} />
-                      <Cell value={b.delivery_pct} text={(v) => `${num(v, 1)}%`} />
+                      {!intraday && <Cell value={b.delivery_pct} text={(v) => `${num(v, 1)}%`} />}
                     </>
                   )}
                   {columns.map((c) => {

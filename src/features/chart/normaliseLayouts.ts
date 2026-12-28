@@ -4,12 +4,12 @@
 // a good value comes out equal to what went in.
 import {
   DEFAULTS,
+  RANGE_KEYS,
   type ChartLayout,
   type ChartType,
   type IndicatorConfig,
   type Interval,
   type LayoutsState,
-  type RangeKey,
 } from '../../lib/prefs/schema';
 import { FUND_LAYOUT, isFundLayoutKey } from './fundLayout';
 import { catalogEntry, isFormulaKind } from './indicators/catalog';
@@ -19,16 +19,6 @@ import { seriesSlot } from './theme';
 // Each list is made from a record that must name every member of the schema's union and nothing else, so a member added
 // to (or taken from) a union fails the compiler here until what is accepted is decided.
 const TYPES = Object.keys({ candles: true, line: true, area: true } satisfies Record<ChartType, true>) as ChartType[];
-const RANGES = Object.keys({
-  '1M': true,
-  '3M': true,
-  '6M': true,
-  YTD: true,
-  '1Y': true,
-  '3Y': true,
-  '5Y': true,
-  All: true,
-} satisfies Record<RangeKey, true>) as RangeKey[];
 const INTERVALS = Object.keys({ D: true, W: true, M: true } satisfies Record<Interval, true>) as Interval[];
 
 const BUILT_IN = DEFAULTS.layouts.default;
@@ -97,7 +87,7 @@ export function normaliseLayout(raw: unknown, fallback: ChartLayout = BUILT_IN):
     : fallback.indicators;
   return {
     type: oneOf(raw.type, TYPES, fallback.type),
-    range: oneOf(raw.range, RANGES, fallback.range),
+    range: oneOf(raw.range, RANGE_KEYS, fallback.range),
     interval: oneOf(raw.interval, INTERVALS, fallback.interval),
     indicators,
     compare: Array.isArray(raw.compare) ? raw.compare.filter((id): id is string => typeof id === 'string' && id.trim() !== '') : fallback.compare,
@@ -107,12 +97,13 @@ export function normaliseLayout(raw: unknown, fallback: ChartLayout = BUILT_IN):
 
 /**
  * A fund's layout, whole. It starts from the fund's own default (never the stock's), and what a NAV cannot have is taken
- * away: it is always an area at a daily bar size, and the only indicators it can hold are formulas (a fund has no delivery,
- * volume or sentiment, and its toolbar has no indicator menu).
+ * away: it is always an area at a daily bar size, never an intraday range (1D/2D), and the only indicators it can hold are
+ * formulas (a fund has no delivery, volume or sentiment, and its toolbar has no indicator menu).
  */
 export function normaliseFundLayout(raw: unknown): ChartLayout {
   const whole = normaliseLayout(raw, FUND_LAYOUT);
-  return { ...whole, type: 'area', interval: 'D', indicators: whole.indicators.filter((i) => isFormulaKind(i.kind)) };
+  const range = whole.range === '1D' || whole.range === '2D' ? FUND_LAYOUT.range : whole.range;
+  return { ...whole, range, type: 'area', interval: 'D', indicators: whole.indicators.filter((i) => isFormulaKind(i.kind)) };
 }
 
 /** The saved layouts, whole: a default, a record of stocks' own, and a list of named layouts with unique names. */

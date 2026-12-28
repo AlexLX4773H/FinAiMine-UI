@@ -227,6 +227,11 @@ export function fullDate(input: string | null | undefined): string {
   return `${c.day} ${MONTHS[c.month - 1]} ${c.year}`;
 }
 
+/** `9 Dec`, or `9 Dec 2027` when the year isn't the one of `from`, the date it is read against. */
+export function dateSeenFrom(input: string | null | undefined, from: string | null | undefined): string {
+  return toCalendarDate(input)?.year === toCalendarDate(from)?.year ? shortDate(input) : fullDate(input);
+}
+
 /** `Wed 9 Dec`: a session date without the year, for the top bar. */
 export function weekdayDate(input: string | null | undefined): string {
   const c = toCalendarDate(input);

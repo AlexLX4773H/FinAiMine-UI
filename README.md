@@ -18,18 +18,19 @@ It holds no market data itself. It is a React app served by nginx, which passes 
 
 | Page | What it shows |
 |---|---|
-| **Markets** | The Nifty 50, a market map, gainers and losers, market breadth, sentiment and a model summary |
-| **My Portfolio** | Your own holdings from an uploaded file: value, day change, profit or loss, a chart against the Nifty 50, movers, a map, news sentiment and model estimates |
+| **Markets** | The Nifty 50, a market map with selectable timeframes (`1D` to `All`), gainers and losers, market breadth, sentiment and a model summary |
+| **My Portfolio** | Your own holdings from an uploaded file: named page heading, value, day change, profit or loss, a chart against the Nifty 50, movers, a map with selectable timeframes (`1D` to `All`), news sentiment and model estimates |
 | **Stocks** | A screener for tracked stocks, with company logos, filters and columns you choose |
 | **Stock detail** | A full chart, fundamentals, news and performance against the Nifty 50 |
 | **Funds** | NAV history and returns for tracked mutual funds |
 | **News** | Recent headlines with a sentiment label |
+| **Predictions** | Model leaderboard (real guesses kept separate from past-price tests), latest up/down guesses across horizons (`1D` to `1Y`), and per-stock guess history (when enabled for your account) |
 | **Watchlist** | Your own list of stocks and funds, also docked beside every page |
 | **Tracking** | Search for a stock, ETF or fund that isn't tracked yet, ask for it to be added, and follow the request. Upload a holdings file to ask for many at once |
 | **Assistant** | Ask questions in plain language and see which data was looked up |
 | **Account** (`/profile`) | Save an unverified email, change your password and request a higher access level |
 
-The chart has common indicators such as SMA, EMA, RSI, MACD and Bollinger Bands. It also has some built on FinAiMine's own data: NSE delivery percentage, delivery spikes, news sentiment and return against the Nifty 50. You can draw on it, compare securities, write formulas and save layouts.
+The stock chart supports intraday views (`1D` and `2D` at 5-minute bars, `1W` merged to 15-minute bars in IST, polled gently only while open and visible) and daily ranges from `2W` to `All` (fund charts start at `1W` on daily NAVs). Ranges switch to a dropdown menu when the bar is narrow. It supports daily/weekly/monthly bars (turned off when the range is too short), and common indicators such as SMA, EMA, RSI, MACD and Bollinger Bands. It also has some built on FinAiMine's own data: NSE delivery percentage, delivery spikes, news sentiment and return against the Nifty 50 (daily views only). You can draw on it, compare securities, write formulas and save layouts.
 
 - **Prices are end of day**, in rupees, from NSE sessions. Nothing here is a live tick.
 - **Missing values are shown as missing**, never as zero.

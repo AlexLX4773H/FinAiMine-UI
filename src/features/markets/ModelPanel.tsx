@@ -9,7 +9,6 @@ import { Explain } from '../glossary/Explain';
 import styles from './ModelPanel.module.css';
 import { OverviewPanel } from './Panel';
 
-const NO_BEAT = "The model doesn't beat a 'no change' guess right now. Its estimates are hidden.";
 const NOT_ADVICE = 'Not financial advice.';
 const NOT_IN_WAREHOUSE = 'Not in the warehouse yet';
 const NOTHING_TO_LIST = 'No stock has an estimate to list right now.';
@@ -36,8 +35,8 @@ function Accuracy({ model }: { model: OverviewModel }) {
       {tested == null ? <Missing reason={NOT_IN_WAREHOUSE} /> : `${num(tested, 1)}% right`}
       {' vs '}
       {baseline == null ? <Missing reason={NOT_IN_WAREHOUSE} /> : `${num(baseline, 1)}%`}
-      {' for '}
-      <Explain term="baseline">&quot;no change&quot;</Explain>
+      {' '}
+      <Explain term="baseline">always guessing up</Explain>
       {' (median across stocks).'}
     </p>
   );
@@ -71,22 +70,17 @@ function Estimates({ title, glyph, rows }: { title: string; glyph: string; rows:
 }
 
 export function ModelBody({ model }: { model: OverviewModel }) {
-  // The estimates stay hidden unless some stocks beat the baseline, whatever else the data carries.
-  const beating = model.rows_beating > 0;
+  const hasLists = model.top_up.length + model.top_down.length > 0;
   return (
     <div className={styles.body}>
-      {beating ? (
-        <div className={styles.status}>
-          <p className={styles.lead}>
-            {`${num(model.rows_beating)} of ${num(model.rows_total)} stocks beat a "no change" guess.`}
-          </p>
-          <Accuracy model={model} />
-        </div>
-      ) : (
-        <p className={styles.lead}>{NO_BEAT}</p>
-      )}
-      {beating && model.top_up.length + model.top_down.length === 0 && <p className={styles.line}>{NOTHING_TO_LIST}</p>}
-      {beating && model.top_up.length + model.top_down.length > 0 && (
+      <div className={styles.status}>
+        <p className={styles.lead}>
+          {`${num(model.rows_beating)} of ${num(model.rows_total)} stocks beat always guessing "up".`}
+        </p>
+        <Accuracy model={model} />
+      </div>
+      {!hasLists && <p className={styles.line}>{NOTHING_TO_LIST}</p>}
+      {hasLists && (
         <>
           <p className={styles.heading}>
             <Explain term="model_estimate">Largest estimates</Explain>
@@ -98,6 +92,9 @@ export function ModelBody({ model }: { model: OverviewModel }) {
           </div>
         </>
       )}
+      <Link className={styles.symbol} to="/predictions">
+        See all predictions {'\u2192'}
+      </Link>
       <p className={styles.advice}>{NOT_ADVICE}</p>
     </div>
   );

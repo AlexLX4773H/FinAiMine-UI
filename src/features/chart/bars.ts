@@ -5,6 +5,8 @@ import { shiftMonths } from '../markets/niftyRange';
 
 export interface Bar {
   date: string;
+  /** Epoch seconds UTC for intraday bars; absent on daily/weekly/monthly bars. */
+  t?: number;
   open: number | null;
   high: number | null;
   low: number | null;
@@ -16,22 +18,43 @@ export interface Bar {
   news_count: number | null;
 }
 
+/** Stable bar identifier: epoch seconds string for intraday bars, yyyy-mm-dd for daily+ bars. */
+export function barKey(bar: Pick<Bar, 'date' | 't'>): string {
+  return bar.t !== undefined ? String(bar.t) : bar.date;
+}
+
 const DAY_MS = 86_400_000;
 /** A range counts as covered when the history starts within this many days of where the range does (the same slack as the Nifty panel). */
 const SLACK_DAYS = 7;
+/** Week ranges use a tighter slack so a single bar cannot pass for a whole week. */
+const WEEK_SLACK_DAYS = 2;
 
-const RANGE_MONTHS: Record<Exclude<RangeKey, 'YTD' | 'All'>, number> = {
+const RANGE_DAYS: Partial<Record<RangeKey, number>> = {
+  '1D': 1,
+  '2D': 2,
+  '1W': 7,
+  '2W': 14,
+};
+
+const RANGE_MONTHS: Partial<Record<RangeKey, number>> = {
   '1M': 1,
+  '2M': 2,
   '3M': 3,
   '6M': 6,
   '1Y': 12,
+  '2Y': 24,
   '3Y': 36,
   '5Y': 60,
+  '10Y': 120,
 };
 
 function dayNumber(date: string): number {
   const [y, m, d] = date.split('-').map(Number);
   return Date.UTC(y, m - 1, d) / DAY_MS;
+}
+
+function shiftDays(iso: string, days: number): string {
+  return new Date((dayNumber(iso) + days) * DAY_MS).toISOString().slice(0, 10);
 }
 
 /** The day number of the Monday that starts this date's Monday-to-Sunday week (1 Jan 1970 was a Thursday). */
@@ -115,38 +138,35 @@ export function aggregate(bars: Bar[], interval: Interval): Bar[] {
 
 /** The first date a range covers, counted from the last bar. `null` for All. */
 function rangeFrom(lastDate: string, range: RangeKey): string | null {
-  switch (range) {
-    case 'All':
-      return null;
-    case 'YTD':
-      return `${lastDate.slice(0, 4)}-01-01`;
-    case '1M':
-    case '3M':
-    case '6M':
-    case '1Y':
-    case '3Y':
-    case '5Y':
-      return shiftMonths(lastDate, -RANGE_MONTHS[range]);
-    default: {
-      const unreachable: never = range;
-      return unreachable;
-    }
-  }
+  if (range === 'All') return null;
+  if (range === 'YTD') return `${lastDate.slice(0, 4)}-01-01`;
+  const days = RANGE_DAYS[range];
+  if (days !== undefined) return shiftDays(lastDate, -days);
+  const months = RANGE_MONTHS[range];
+  if (months !== undefined) return shiftMonths(lastDate, -months);
+  return null;
 }
 
-/** The bars inside a range, counted back in calendar months from the last bar (the API contract's rule). YTD starts at the first session of the year. */
+function isWeekRange(range: RangeKey): boolean {
+  return range in RANGE_DAYS;
+}
+
+/** The bars inside a range, counted back in calendar days or months from the last bar. YTD starts at the first session of the year. */
 export function sliceRange(bars: Bar[], range: RangeKey): Bar[] {
   if (bars.length === 0) return [];
   const from = rangeFrom(bars[bars.length - 1].date, range);
   return from === null ? bars.slice() : bars.filter((b) => b.date >= from);
 }
 
-/** Whether the history reaches back far enough to show a range. YTD and All need only some history. */
+/** Whether the history reaches back far enough to show a range. YTD and All need only some history; week ranges need tighter slack and two bars. */
 export function rangeAvailable(bars: Bar[], range: RangeKey): boolean {
   if (bars.length === 0) return false;
   if (range === 'YTD' || range === 'All') return true;
   const from = rangeFrom(bars[bars.length - 1].date, range);
   if (from === null) return true;
+  if (isWeekRange(range)) {
+    return dayNumber(bars[0].date) <= dayNumber(from) + WEEK_SLACK_DAYS && sliceRange(bars, range).length >= 2;
+  }
   return dayNumber(bars[0].date) <= dayNumber(from) + SLACK_DAYS;
 }
 
@@ -165,8 +185,30 @@ export function unavailableReason(bars: Bar[]): string {
   return `Only ${months} ${months === 1 ? 'month' : 'months'} of history`;
 }
 
+/** Why a specific range is unavailable, distinguishing short week histories. */
+export function rangeUnavailableReason(bars: Bar[], range: RangeKey): string {
+  if (isWeekRange(range) && sliceRange(bars, range).length < 2) return 'Needs at least 2 sessions';
+  if (range === '1W') return 'Less than 1 week of history';
+  if (range === '2W') return 'Less than 2 weeks of history';
+  return unavailableReason(bars);
+}
+
+/** Why weekly or monthly bars cannot be shown on a short range, or undefined when the interval is valid. */
+export function intervalUnavailableReason(interval: Interval, range: RangeKey): string | undefined {
+  if (range === '1D' || range === '2D') return "Bar size doesn't apply to intraday views";
+  if (interval === 'W' && (range === '1W' || range === '2W')) return 'Weekly bars need 1 month or more';
+  if (interval === 'M' && (range === '1W' || range === '2W' || range === '1M')) return 'Monthly bars need 2 months or more';
+  return undefined;
+}
+
+/** The bar interval actually drawn for the chosen range; falls back to daily when W or M does not make sense. */
+export function effectiveInterval(interval: Interval, range: RangeKey): Interval {
+  return intervalUnavailableReason(interval, range) === undefined ? interval : 'D';
+}
+
 const FIELDS: ReadonlyArray<keyof Bar> = [
   'date',
+  't',
   'open',
   'high',
   'low',

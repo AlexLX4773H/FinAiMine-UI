@@ -198,7 +198,7 @@ server {
     }
 
     # Dashboard platform APIs on Data (/api/me/* including profile/email/password/access-requests) use the UI cookie only.
-    location ~ ^/api/(me|market|search|stocks|index|news|funds|tracking)(/|$) {
+    location ~ ^/api/(me|market|search|stocks|index|news|funds|tracking|predictions)(/|$) {
         proxy_pass $data_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;

@@ -207,16 +207,16 @@ export const TERMS: Record<TermId, Term> = {
   model_estimate: {
     label: 'Model estimate',
     meaning:
-      "A statistical model's guess at the next price move, from past market data. It can be wrong, and it's shown only while it beats the baseline. Not financial advice.",
+      "A statistical model's guess at the price move from past market data. It can be wrong, so compare it with always guessing up. Not financial advice.",
   },
   baseline: {
     label: 'Baseline',
-    meaning: "The simple guess the model has to beat: that the price won't change. If the model can't beat it, its estimates are treated as noise.",
+    meaning: 'The simple guess the model is compared with: always guessing the price will go up.',
   },
   direction_accuracy: {
     label: 'Direction accuracy',
     meaning:
-      "How often the model called the direction right, up or down, on test data it hadn't learned from. Compare it with the baseline's figure.",
-    read: (value) => `${num(value, 1)}% of its test calls got the direction right.`,
+      "How often the model called the direction right, up or down, compared with always guessing up.",
+    read: (value) => `${num(value, 1)}% of its counted guesses got the direction right.`,
   },
 };

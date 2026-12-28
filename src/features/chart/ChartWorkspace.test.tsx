@@ -6,6 +6,8 @@ import '../../styles/tokens.css';
 import { Harness } from '../../test/harness';
 import { seededPrefs } from '../../test/seededPrefs';
 import type { ChartLayout } from '../../lib/prefs/schema';
+import { dataSource } from '../../data/source';
+import { UnavailableError } from '../../data/errors';
 import { bar, lastArg, makeFake, sessions, type Fake } from '../../test/chartFakes';
 import type { Bar } from './bars';
 import { ChartWorkspace, RANGE_FALLBACK_MS } from './ChartWorkspace';
@@ -168,6 +170,184 @@ describe('ChartWorkspace data', () => {
     await userEvent.click(screen.getByRole('button', { name: /Chart type/ }));
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Line' }));
     expect(engine.setType).toHaveBeenLastCalledWith('line');
+  });
+
+  it('draws daily bars on 1W/2W and restores the saved weekly interval on a longer range', async () => {
+    mount({ initial: { range: '6M', interval: 'W' } });
+    const engine = fakes[0].engine;
+    expect(lastArg(engine.setBarSize)).toBe('W');
+
+    await userEvent.click(screen.getByRole('radio', { name: '1W' }));
+    expect(lastArg(engine.setBarSize)).toBe('D');
+    expect(screen.getByRole('radio', { name: 'Weekly' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('radio', { name: 'Monthly' })).toHaveAttribute('aria-disabled', 'true');
+
+    await userEvent.click(screen.getByRole('radio', { name: '3M' }));
+    expect(lastArg(engine.setBarSize)).toBe('W');
+    expect(screen.getByRole('radio', { name: 'Weekly' })).toBeChecked();
+  });
+
+  it('draws daily bars on 1M when monthly is saved and restores monthly on 2M', async () => {
+    mount({ initial: { range: '6M', interval: 'M' } });
+    const engine = fakes[0].engine;
+    expect(lastArg(engine.setBarSize)).toBe('M');
+
+    await userEvent.click(screen.getByRole('radio', { name: '1M' }));
+    expect(lastArg(engine.setBarSize)).toBe('D');
+    expect(screen.getByRole('radio', { name: 'Monthly' })).toHaveAttribute('aria-disabled', 'true');
+
+    await userEvent.click(screen.getByRole('radio', { name: '2M' }));
+    expect(lastArg(engine.setBarSize)).toBe('M');
+    expect(screen.getByRole('radio', { name: 'Monthly' })).toBeChecked();
+  });
+
+  it('hides drawings and daily-only indicators on intraday views and restores them on longer ranges', async () => {
+    const spy = vi.spyOn(dataSource, 'stockIntraday').mockResolvedValue({
+      symbol: 'RELIANCE',
+      source: 'test',
+      interval_min: 5,
+      sessions: ['2026-12-09'],
+      prev_close: 1000,
+      bars: [
+        { t: Date.parse('2026-12-09T03:45:00Z') / 1000, open: 1001, high: 1005, low: 1000, close: 1004, volume: 100 },
+        { t: Date.parse('2026-12-09T03:50:00Z') / 1000, open: 1004, high: 1006, low: 1003, close: 1005, volume: 120 },
+      ],
+      market: 'closed',
+      status: 'final',
+      updated_at: '2026-12-09T15:30:00+05:30',
+      next_refresh_at: null,
+    });
+    mount({ initial: { range: '6M', interval: 'D' } });
+    const engine = fakes[0].engine;
+    const setDrawingsVisible = engine.setDrawingsVisible as ReturnType<typeof vi.fn>;
+    const setBars = engine.setBars as ReturnType<typeof vi.fn>;
+    expect(lastArg(setDrawingsVisible)).toBe(true);
+    expect(lastArg(setBars)).toHaveLength(HISTORY.length);
+
+    const setDrawingsCalls = (engine.setDrawings as ReturnType<typeof vi.fn>).mock.calls.length;
+    await userEvent.click(screen.getByRole('radio', { name: '1D' }));
+    expect(await screen.findByTestId('intraday-skipped-indicators')).toBeInTheDocument();
+    expect(screen.getByTestId('intraday-status')).toBeInTheDocument();
+    expect(lastArg(setDrawingsVisible)).toBe(false);
+    expect((engine.setDrawings as ReturnType<typeof vi.fn>).mock.calls.length).toBe(setDrawingsCalls);
+
+    await userEvent.click(screen.getByRole('radio', { name: '3M' }));
+    expect(screen.queryByTestId('intraday-skipped-indicators')).toBeNull();
+    expect(lastArg(setDrawingsVisible)).toBe(true);
+    spy.mockRestore();
+  });
+
+  it('never draws daily bars, legend values, visible range or table rows while 1D/2D/1W is loading or failed with nothing held', async () => {
+    let resolveFirst: ((v: Awaited<ReturnType<typeof dataSource.stockIntraday>>) => void) | null = null;
+    const spy = vi.spyOn(dataSource, 'stockIntraday').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const onVisibleRange = vi.fn();
+    const renderTable = vi.fn(({ bars: rows }: { bars: Bar[] }) => <div data-testid="table-count">{rows.length}</div>);
+    const indicator = { id: 'sma1', kind: 'sma', params: [20], color: null, width: 1 as const, visible: true, pane: 'price' as const };
+    const dailyOnly = { id: 'del1', kind: 'delivery_pct', params: [], color: null, width: 1 as const, visible: true, pane: 'own' as const };
+    mount({
+      initial: { range: '6M', interval: 'D', indicators: [indicator, dailyOnly], compare: ['nifty'] },
+      onVisibleRange,
+      renderTable,
+    });
+    const engine = fakes[0].engine;
+    const setBars = engine.setBars as ReturnType<typeof vi.fn>;
+    const setDrawingsVisible = engine.setDrawingsVisible as ReturnType<typeof vi.fn>;
+    const setCompare = engine.setCompare as ReturnType<typeof vi.fn>;
+    expect(lastArg<Bar[]>(setBars)).toHaveLength(HISTORY.length);
+
+    // Switch to 1D while request is still pending.
+    await userEvent.click(screen.getByRole('radio', { name: '1D' }));
+    const loading = await screen.findByTestId('intraday-loading');
+    expect(loading).toHaveTextContent("Loading today's prices");
+    expect(loading).toHaveAttribute('role', 'status');
+    expect(lastArg<Bar[]>(setBars)).toEqual([]);
+    expect(lastArg(onVisibleRange)).toBeNull();
+    expect(screen.getByTestId('chart-legend').textContent).toContain(`C ${DASH}`);
+    expect(lastArg(setDrawingsVisible)).toBe(false);
+    expect(lastArg(setCompare)).toEqual([]);
+
+    // Open table view while still loading: must show 0 rows, never daily bars.
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'View as table' }));
+    expect(screen.getByTestId('table-count')).toHaveTextContent('0');
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'View as table' }));
+
+    // Resolve with real intraday bars: chart appears by itself.
+    await act(async () => {
+      resolveFirst?.({
+        symbol: 'RELIANCE',
+        source: 'test',
+        interval_min: 5,
+        sessions: ['2026-12-09'],
+        prev_close: 1000,
+        bars: [
+          { t: Date.parse('2026-12-09T03:45:00Z') / 1000, open: 1001, high: 1005, low: 1000, close: 1004, volume: 100 },
+        ],
+        market: 'closed',
+        status: 'final',
+        updated_at: '2026-12-09T15:30:00+05:30',
+        next_refresh_at: null,
+      });
+    });
+    expect(await screen.findByTestId('intraday-status')).toBeInTheDocument();
+    expect(screen.queryByTestId('intraday-loading')).toBeNull();
+    expect(lastArg<Bar[]>(setBars)).toHaveLength(1);
+    expect(screen.getByTestId('chart-legend').textContent).toContain('C 1,004.00');
+
+    // Switch back to 6M: drawings, compare, and daily-only indicator survive untouched.
+    await userEvent.click(screen.getByRole('radio', { name: '6M' }));
+    expect(lastArg<Bar[]>(setBars)).toHaveLength(HISTORY.length);
+    expect(lastArg(setDrawingsVisible)).toBe(true);
+    expect((lastArg<unknown[]>(setCompare) ?? []).length).toBe(1);
+    expect((engine.addIndicator as ReturnType<typeof vi.fn>).mock.calls.some((c) => c[0]?.kind === 'delivery_pct')).toBe(true);
+    spy.mockRestore();
+  });
+
+  it('shows a retryable alert overlay on 500 with no bars held and recovers on Try again', async () => {
+    const spy = vi
+      .spyOn(dataSource, 'stockIntraday')
+      .mockRejectedValueOnce(new UnavailableError('down', 500))
+      .mockResolvedValueOnce({
+        symbol: 'RELIANCE',
+        source: 'test',
+        interval_min: 5,
+        sessions: ['2026-12-09'],
+        prev_close: 1000,
+        bars: [
+          { t: Date.parse('2026-12-09T03:45:00Z') / 1000, open: 1001, high: 1005, low: 1000, close: 1004, volume: 100 },
+        ],
+        market: 'closed',
+        status: 'final',
+        updated_at: '2026-12-09T15:30:00+05:30',
+        next_refresh_at: null,
+      });
+    const onVisibleRange = vi.fn();
+    mount({ onVisibleRange, initial: { range: '6M', interval: 'D' } });
+    const engine = fakes[0].engine;
+    const setBars = engine.setBars as ReturnType<typeof vi.fn>;
+
+    await userEvent.click(screen.getByRole('radio', { name: '1D' }));
+    const errBox = await screen.findByTestId('intraday-error');
+    // The rest of the page keeps showing the last day, not the range that was drawn before.
+    const lastDay = HISTORY[HISTORY.length - 1].date;
+    expect(onVisibleRange).toHaveBeenLastCalledWith({ from: lastDay, to: lastDay });
+    expect(errBox).toHaveAttribute('role', 'alert');
+    expect(errBox).toHaveTextContent(/Couldn't load intraday prices\. Trying again at \d{2}:\d{2}\./);
+    expect(lastArg<Bar[]>(setBars)).toEqual([]);
+    expect(screen.getByTestId('chart-legend').textContent).toContain(`C ${DASH}`);
+    expect(screen.queryByTestId('intraday-status')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('intraday-status')).toBeInTheDocument();
+    expect(screen.queryByTestId('intraday-error')).toBeNull();
+    expect(lastArg<Bar[]>(setBars)).toHaveLength(1);
+    spy.mockRestore();
   });
 
   it('falls back to All when the saved range is longer than the history', () => {

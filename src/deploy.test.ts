@@ -4,7 +4,9 @@ import dockerfile from '../Dockerfile?raw';
 import composeYml from '../deploy/docker-compose.yml?raw';
 import entrypointSh from '../deploy/docker-entrypoint.sh?raw';
 import nginxTemplate from '../deploy/nginx.conf.template?raw';
+import viteConfig from '../vite.config.ts?raw';
 import { assertBuildAllowed, DEV_AUTH_IN_PRODUCTION_MESSAGE } from './buildGuard';
+import httpSource from './data/http.ts?raw';
 import { parseEnv } from './env';
 
 function parseDockerArgs(content: string): Record<string, string> {
@@ -262,6 +264,17 @@ describe('deploy/nginx.conf.template', () => {
     expect(nginxTemplate).not.toContain('proxy_set_header X-Forwarded-Host $http_host;');
   });
 
+  it('sends every Data API the dashboard calls through the dashboard session, in production and in dev', () => {
+    const called = new Set([...httpSource.matchAll(/\/api\/([a-z]+)/g)].map((m) => m[1]));
+    expect(called.size).toBeGreaterThan(5);
+    const nginx = /location ~ \^\/api\/\(([a-z|]+)\)\(\/\|\$\)/.exec(nginxTemplate)?.[1].split('|') ?? [];
+    const dev = /PLATFORM_API_RE = \/\^\\\/api\\\/\(([a-z|]+)\)/.exec(viteConfig)?.[1].split('|') ?? [];
+    for (const name of called) {
+      expect(nginx, `nginx.conf.template: /api/${name}`).toContain(name);
+      expect(dev, `vite.config.ts: /api/${name}`).toContain(name);
+    }
+  });
+
   it('isolates UI and workspace session cookies and blocks WebSocket upgrades to Data', () => {
     expect(nginxTemplate).toMatch(/map\s+\$http_cookie\s+\$ui_session_cookie_header/);
     expect(nginxTemplate).toContain('finaimine_ui_session=');
@@ -276,7 +289,7 @@ describe('deploy/nginx.conf.template', () => {
     const uiAuthBlock = extractNginxBlock(nginxTemplate, /location\s+\/ui\/\s*\{/);
     const platformApiBlock = extractNginxBlock(
       nginxTemplate,
-      /location\s+~\s+\^\/api\/\(me\|market\|search\|stocks\|index\|news\|funds\|tracking\)/,
+      /location\s+~\s+\^\/api\/\(me\|market\|search\|stocks\|index\|news\|funds\|tracking\|predictions\)/,
     );
     const workspaceApiBlock = extractNginxBlock(nginxTemplate, /location\s+\/api\/\s*\{/);
     const workspaceHomeBlock = extractNginxBlock(nginxTemplate, /location\s+=\s+\/workspace\/\s*\{/);

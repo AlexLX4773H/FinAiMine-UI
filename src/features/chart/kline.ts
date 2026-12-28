@@ -17,9 +17,10 @@ import type {
 } from './engine';
 import { FORMULA_PREVIEW_ID, formulaKind, isFormulaKind, lineColors, specFor } from './indicators/catalog';
 import { registerFinAiMineIndicators, type FinaiFields, type FinaiStyle } from './indicators/finaimine';
+import { formatIstDateTimeFromMs, formatIstShortDateFromMs, formatIstTimeFromMs, istDateFromEpochMs } from './intraday';
 import { ticksClearOfLastPrice } from './kline.axisTicks';
 import { createCompare, registerCompare } from './kline.compare';
-import { toIso, toTimestamp } from './kline.dates';
+import { barTimestamp, keyToTimestamp, toIso, toTimestamp } from './kline.dates';
 import { createDrawings } from './kline.drawings';
 import { registerDrawingOverlays } from './overlays';
 import { candleColors, chartColors, chartStyles, hiddenCandle, withAlpha, BAR_ALPHA, type ChartColors } from './theme';
@@ -28,6 +29,8 @@ const PRICE_PANE = 'candle_pane';
 const TICKER = 'FINAI';
 const CLOSE_INDICATOR = 'FINAI_CLOSE';
 const CLOSE_ID = 'finai_close_line';
+const PREV_CLOSE_INDICATOR = 'FINAI_PREV_CLOSE';
+const PREV_CLOSE_ID = 'finai_prev_close';
 
 /** A bar that has no number to draw is held at the last real close (so the price scale stays sane) and flagged `gap`. */
 export interface Row extends KLineData, FinaiFields {
@@ -89,10 +92,10 @@ export function buildRows(bars: readonly Bar[], closeOnly = false): Row[] {
   const first = bars.find(drawable);
   if (first === undefined) return [];
   let held = first.close as number;
-  let heldAt = toTimestamp(first.date);
+  let heldAt = barTimestamp(first);
   return bars.map((b) => {
     const ok = drawable(b);
-    const timestamp = toTimestamp(b.date);
+    const timestamp = barTimestamp(b);
     if (ok) {
       held = b.close as number;
       heldAt = timestamp;
@@ -217,6 +220,34 @@ function registerCloseLine() {
       return false;
     },
   });
+  registerIndicator<Record<string, never>, number, { value: number | null; color: string } | null>({
+    name: PREV_CLOSE_INDICATOR,
+    shortName: 'Prev close',
+    series: 'price',
+    precision: 2,
+    figures: [],
+    calc: () => [],
+    shouldUpdate: (prev, current) => ({
+      calc: false,
+      draw: prev.extendData?.value !== current.extendData?.value || prev.extendData?.color !== current.extendData?.color,
+    }),
+    draw: ({ ctx, indicator, bounding, yAxis }) => {
+      const data = indicator.extendData;
+      if (!data || data.value === null || !Number.isFinite(data.value)) return true;
+      const y = yAxis.convertToPixel(data.value);
+      if (y < 0 || y > bounding.height) return true;
+      ctx.save();
+      ctx.strokeStyle = data.color;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(y) + 0.5);
+      ctx.lineTo(bounding.width, Math.round(y) + 0.5);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    },
+  });
 }
 
 export function createKlineEngine(container: HTMLElement): ChartEngine {
@@ -235,6 +266,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   let crossIndex: number | null = null;
   let crossY: number | null = null;
   let barSize: Interval = 'D';
+  let intraday = false;
+  let intradaySpan = 5;
+  let prevCloseValue: number | null = null;
+  let pushBar: ((data: KLineData) => void) | null = null;
+  let sessionStarts = new Set<number>();
   let seriesKind: SeriesKind = 'price';
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
   // The first bar of the chosen range: the chart is fitted to the bars from here, and rebased lines start here.
@@ -282,6 +318,10 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     thousandsSeparator: { sign: ',', format: groupIndian },
     formatter: {
       formatDate: ({ timestamp, type, template }) => {
+        if (intraday) {
+          if (type !== 'xAxis') return formatIstDateTimeFromMs(timestamp);
+          return sessionStarts.has(timestamp) ? formatIstShortDateFromMs(timestamp) : formatIstTimeFromMs(timestamp);
+        }
         const iso = toIso(timestamp);
         if (type !== 'xAxis') return sessionDate(iso);
         if (template === 'YYYY') return iso.slice(0, 4);
@@ -289,9 +329,12 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
         return shortDate(iso);
       },
       formatBigNumber: (value) => shares(Number(value)),
-      // The line under the price on the axis chip: the session that close was made. For a last bar with no close the
-      // chip shows the held close, so it carries that close's date, never the empty session's.
-      formatExtendText: ({ type, data }) => (type === 'last_price' ? shortDate(toIso((data as Row).closeTimestamp)) : ''),
+      // The line under the price on the axis chip: the session that close was made (or IST time on intraday views).
+      formatExtendText: ({ type, data }) => {
+        if (type !== 'last_price') return '';
+        const ts = (data as Row).closeTimestamp;
+        return intraday ? formatIstTimeFromMs(ts) : shortDate(toIso(ts));
+      },
     },
   });
   if (chart === null) throw new Error('The chart could not be created in this element');
@@ -299,7 +342,15 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
   const dom = chart.getDom();
   if (dom) dom.tabIndex = -1;
 
-  chart.setDataLoader({ getBars: ({ callback }) => callback(rows, false) });
+  chart.setDataLoader({
+    getBars: ({ callback }) => callback(rows, false),
+    subscribeBar: ({ callback }) => {
+      pushBar = callback;
+    },
+    unsubscribeBar: () => {
+      pushBar = null;
+    },
+  });
   chart.setSymbol({ ticker: TICKER, pricePrecision: PRICE_PRECISION, volumePrecision: 0 });
   chart.setPeriod(PERIODS.D);
   const { dispose: disposeDrawings, ...drawings } = createDrawings(chart, colors);
@@ -309,6 +360,10 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     true,
   );
   chart.overrideIndicator({ name: CLOSE_INDICATOR, id: CLOSE_ID, styles: { lines: [{ color: colors.gold, size: 2 }] } });
+  chart.createIndicator(
+    { name: PREV_CLOSE_INDICATOR, id: PREV_CLOSE_ID, paneId: PRICE_PANE, visible: true, extendData: { value: null, color: colors.silverDim } },
+    true,
+  );
   // After the close line, so a compared line is drawn over it.
   // The price axis leaves out a tick label the last-price chip would cover.
   chart.overrideYAxis({ paneId: 'candle_pane', createTicks: ticksClearOfLastPrice(chart) });
@@ -321,6 +376,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     const point: CrosshairPoint | null = bar
       ? {
           date: bar.date,
+          ...(bar.t !== undefined ? { t: bar.t } : {}),
           values: {
             open: bar.open,
             high: bar.high,
@@ -530,7 +586,11 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     const { from, to } = chart.getVisibleRange();
     const first = pinned ? rows[rows.length - windowSize()] : rows[Math.min(Math.max(from, 0), rows.length - 1)];
     const last = pinned ? rows[rows.length - 1] : rows[Math.min(Math.max(to - 1, 0), rows.length - 1)];
-    const range: VisibleRange = { from: toIso(first.timestamp), to: toIso(last.timestamp) };
+    const range: VisibleRange = {
+      from: intraday ? istDateFromEpochMs(first.timestamp) : toIso(first.timestamp),
+      to: intraday ? istDateFromEpochMs(last.timestamp) : toIso(last.timestamp),
+      ...(intraday ? { fromT: Math.floor(first.timestamp / 1000), toT: Math.floor(last.timestamp / 1000) } : {}),
+    };
     rangeListeners.forEach((cb) => cb(range));
   };
   const scheduleRange = () => {
@@ -619,6 +679,19 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     root.dispatchEvent(new MouseEvent('mousemove', init));
   };
 
+  /** Marks the first timestamp of each IST session so the x-axis labels session starts with the date. */
+  const rebuildSessionStarts = (list: readonly Row[]) => {
+    const starts = new Set<number>();
+    let prevDate = '';
+    for (const row of list) {
+      const date = istDateFromEpochMs(row.timestamp);
+      if (prevDate !== '' && date !== prevDate) starts.add(row.timestamp);
+      else if (prevDate === '') starts.add(row.timestamp);
+      prevDate = date;
+    }
+    sessionStarts = starts;
+  };
+
   /** The bars as last given, so a change of what they are can draw them again. */
   let given: Bar[] = [];
   const loadBars = (next: Bar[]) => {
@@ -626,6 +699,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     bars = next.slice();
     rows = buildRows(next, seriesKind === 'nav');
     rowIndex = new Map(rows.map((r, i) => [r.timestamp, i]));
+    if (intraday) rebuildSessionStarts(rows);
     if (rows.length === 0) bars = [];
     // The bars under an old crosshair are gone.
     clearCrosshair();
@@ -633,6 +707,35 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     // Matched to the new bars before the view is fitted, so the axis range is made with the lines in it.
     compare.refresh(rows);
     fit();
+    scheduleRange();
+    settleLayout();
+  };
+
+  /** Incrementally updates the last bar and/or appends trailing bars via subscribeBar without resetting zoom/scroll/crosshair. */
+  const updateBarsIncremental = (next: Bar[]) => {
+    if (!pushBar || rows.length === 0 || next.length < rows.length) {
+      loadBars(next);
+      return;
+    }
+    const nextRows = buildRows(next, seriesKind === 'nav');
+    if (nextRows.length < rows.length) {
+      loadBars(next);
+      return;
+    }
+    const prefixMatch = rows.slice(0, rows.length - 1).every((r, i) => nextRows[i].timestamp === r.timestamp && nextRows[i].close === r.close && nextRows[i].high === r.high && nextRows[i].low === r.low && nextRows[i].open === r.open && nextRows[i].volume === r.volume);
+    if (!prefixMatch || nextRows[rows.length - 1].timestamp !== rows[rows.length - 1].timestamp) {
+      loadBars(next);
+      return;
+    }
+    const startIdx = rows.length - 1;
+    given = next.slice();
+    bars = next.slice();
+    rows = nextRows;
+    rowIndex = new Map(rows.map((r, i) => [r.timestamp, i]));
+    if (intraday) rebuildSessionStarts(rows);
+    for (let i = startIdx; i < nextRows.length; i += 1) {
+      pushBar(nextRows[i]);
+    }
     scheduleRange();
     settleLayout();
   };
@@ -650,11 +753,31 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     },
 
     setBars: loadBars,
+    updateBars: updateBarsIncremental,
+
+    setIntraday(on, spanMin = 5) {
+      if (on === intraday && (!on || spanMin === intradaySpan)) return;
+      intraday = on;
+      intradaySpan = spanMin;
+      chart.setPeriod(on ? { type: 'minute', span: spanMin } : PERIODS[barSize]);
+      if (on && rows.length > 0) rebuildSessionStarts(rows);
+    },
+
+    setPrevClose(value) {
+      const next = value !== null && Number.isFinite(value) ? value : null;
+      if (next === prevCloseValue) return;
+      prevCloseValue = next;
+      chart.overrideIndicator({
+        name: PREV_CLOSE_INDICATOR,
+        id: PREV_CLOSE_ID,
+        extendData: { value: next, color: colors.silverDim },
+      });
+    },
 
     setBarSize(size) {
-      if (size === barSize) return;
+      if (size === barSize && !intraday) return;
       barSize = size;
-      chart.setPeriod(PERIODS[size]);
+      if (!intraday) chart.setPeriod(PERIODS[size]);
     },
 
     setRange(from) {
@@ -819,7 +942,7 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     },
 
     readIndicatorsAt(date) {
-      const at = toTimestamp(date);
+      const at = keyToTimestamp(date);
       const index = rowIndex.get(at);
       return index === undefined ? {} : readIndicatorsAtIndex(index);
     },

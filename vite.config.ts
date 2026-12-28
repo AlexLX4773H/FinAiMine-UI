@@ -4,7 +4,7 @@ import { assertBuildAllowed } from './src/buildGuard';
 
 const UI_COOKIE = 'finaimine_ui_session';
 const WORKSPACE_COOKIE = 'finaimine_session';
-const PLATFORM_API_RE = /^\/api\/(me|market|search|stocks|index|news|funds|tracking)(\/|$|\?)/;
+const PLATFORM_API_RE = /^\/api\/(me|market|search|stocks|index|news|funds|tracking|predictions)(\/|$|\?)/;
 
 function pickCookieHeader(raw: string | string[] | undefined, cookieName: string): string | null {
   const joined = Array.isArray(raw) ? raw.join('; ') : raw;

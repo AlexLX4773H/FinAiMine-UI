@@ -23,7 +23,7 @@ vi.mock('../../features/watchlist/useWatchlist', () => ({
 
 const MINUS = '\u2212';
 const DASH = '\u2014';
-const NO_BEAT_COPY = "The model doesn't beat a 'no change' guess right now. Its estimates are hidden.";
+const NO_BEAT_COPY = '0 of 46 stocks beat always guessing "up".';
 
 let base: MarketOverview;
 
@@ -52,24 +52,24 @@ const tile = (symbol: string, cap: number | null, ret: number | null, name = `${
 });
 
 describe('ModelPanel', () => {
-  it('model panel hides estimates when none beat', async () => {
+  it('shows the always-up comparison and keeps Not financial advice when none beat and lists are empty', async () => {
     serve({ model: { ...base.model!, rows_beating: 0, top_up: [], top_down: [] } });
     await renderApp(<ModelPanel />);
     expect(screen.getByText(NO_BEAT_COPY)).toBeInTheDocument();
+    expect(screen.getByText('No stock has an estimate to list right now.')).toBeInTheDocument();
     expect(screen.getByText('Not financial advice.')).toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
-    expect(screen.queryByText(/implied close/i)).not.toBeInTheDocument();
   });
 
-  it('hides the estimates even if the data carries some while none beat', async () => {
+  it('still shows estimates even when rows_beating is 0', async () => {
     serve({ model: { ...base.model!, rows_beating: 0 } });
     await renderApp(<ModelPanel />);
     expect(screen.getByText(NO_BEAT_COPY)).toBeInTheDocument();
-    expect(screen.queryByText(base.model!.top_up[0].symbol)).not.toBeInTheDocument();
-    expect(screen.queryByText(base.model!.top_down[0].symbol)).not.toBeInTheDocument();
+    expect(screen.getByText(base.model!.top_up[0].symbol)).toBeInTheDocument();
+    expect(screen.getByText(base.model!.top_down[0].symbol)).toBeInTheDocument();
   });
 
-  it('shows the largest estimates, each linking to its stock, when some beat the baseline', async () => {
+  it('shows the largest estimates, each linking to its stock, and links to Predictions', async () => {
     await renderApp(<ModelPanel />);
     const up = screen.getByRole('list', { name: 'Largest up estimates' });
     const down = screen.getByRole('list', { name: 'Largest down estimates' });
@@ -80,18 +80,15 @@ describe('ModelPanel', () => {
       'href',
       `/stocks/${base.model!.top_up[0].symbol}`,
     );
-    expect(first).toHaveTextContent('+1.85%');
-    expect(first).toHaveTextContent('₹331.59');
-    expect(within(down).getAllByRole('listitem')[0]).toHaveTextContent(`${MINUS}1.95%`);
-    expect(screen.queryByText(NO_BEAT_COPY)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /See all predictions/ })).toHaveAttribute('href', '/predictions');
     expect(screen.getByText('Not financial advice.')).toBeInTheDocument();
   });
 
-  it('reports the model against its baseline without claiming it wins when the medians say otherwise', async () => {
+  it('reports the model against always guessing up', async () => {
     await renderApp(<ModelPanel />);
-    expect(screen.getByText(/15 of 46 stocks beat a "no change" guess/)).toBeInTheDocument();
-    expect(screen.getByText(/49\.7% right vs 51\.4% for/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '"no change"' })).toBeInTheDocument();
+    expect(screen.getByText(/15 of 46 stocks beat always guessing "up"\./)).toBeInTheDocument();
+    expect(screen.getByText(/49\.7% right vs 51\.4%/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'always guessing up' })).toBeInTheDocument();
     expect(screen.queryByText(/Beats its baseline/i)).not.toBeInTheDocument();
   });
 
@@ -673,7 +670,59 @@ describe('NiftyMap on a phone', () => {
 
   it('states every step boundary in the legend', async () => {
     await renderApp(<NiftyMap />);
-    expect(screen.getByRole('group', { name: 'Colour scale' })).toHaveTextContent('Steps at 0.25%, 1%, 2% and 3%.');
+    expect(screen.getByRole('group', { name: 'Colour scale' })).toHaveTextContent('Steps at 0.25%, 1%, 2% and 3% (1-day change).');
+  });
+
+  it('hides the range picker on an older server with no returns_pct', async () => {
+    serve({ map: base.map.map(({ returns_pct: _old, ...rest }) => rest) });
+    await renderApp(<NiftyMap />);
+    expect(screen.queryByRole('radiogroup', { name: 'Range' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Range:/ })).toBeNull();
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('colour = 1-day change');
+  });
+
+  it('switches range, updates heading/legend/colours, keeps layout stable, and treats explicit null as short history', async () => {
+    const tiles: MapTile[] = [
+      {
+        symbol: 'BIG',
+        name: 'Big Industries',
+        market_cap: 1e12,
+        ret_1d_pct: 1.25,
+        returns_pct: { '1D': 1.25, '1Y': 1234.4, '10Y': null },
+      },
+      {
+        symbol: 'MID',
+        name: 'Mid Corp',
+        market_cap: 6e11,
+        ret_1d_pct: -0.5,
+        returns_pct: { '1D': -0.5, '1Y': 0, '10Y': null },
+      },
+    ];
+    serve({ map: tiles });
+    await renderApp(<NiftyMap />);
+    const positions = () =>
+      screen.getAllByRole('link').map((el) => {
+        const li = el.closest('li') as HTMLElement;
+        return [li.style.left, li.style.top, li.style.width, li.style.height, el.getAttribute('href')];
+      });
+    const before = positions();
+
+    await userEvent.click(screen.getByRole('radio', { name: '1Y' }));
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('colour = 1-year change');
+    expect(screen.getByRole('group', { name: 'Colour scale' })).toHaveTextContent('Steps at 4%, 16%, 32% and 50% (1-year change).');
+    expect(screen.getByRole('group', { name: 'Colour scale' })).toHaveTextContent('+50% or more');
+    expect(screen.getByRole('link', { name: 'BIG +1,234%' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'MID 0.00%' })).toHaveAttribute('data-step', '0');
+    expect(positions()).toEqual(before);
+
+    // Explicit null never falls back to ret_1d_pct.
+    await userEvent.click(screen.getByRole('radio', { name: '10Y' }));
+    const big10y = screen.getByRole('link', { name: 'BIG, history too short' });
+    expect(big10y).toHaveAttribute('data-step', '0');
+    expect(big10y).toHaveTextContent(DASH);
+    await userEvent.hover(big10y);
+    expect((await screen.findAllByText(/history too short for 10-year change/))[0]).toBeInTheDocument();
+    expect(positions()).toEqual(before);
   });
 });
 

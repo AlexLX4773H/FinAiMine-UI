@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { MAP_RANGES, type MapRange } from '../../lib/prefs/schema';
 import tokensCss from '../../styles/tokens.css?raw';
-import { CLIP_PCT, LEGEND_SWATCHES, NEUTRAL, tileColour } from './mapColour';
+import {
+  CLIP_PCT,
+  formatMapChange,
+  LEGEND_SWATCHES,
+  NEUTRAL,
+  RANGE_STEPS,
+  stepsForRange,
+  tileChange,
+  tileColour,
+  ytdScaleRange,
+} from './mapColour';
 
 function token(name: string): [number, number, number] {
   const hex = new RegExp(`--${name}:\\s*#([0-9a-f]{6})`, 'i').exec(tokensCss)?.[1];
@@ -101,5 +112,67 @@ describe('map colour scale: every label is readable on its tile', () => {
   it('writes the percentage the legend and the tile paint from the same numbers', () => {
     const strong = steps.find((s) => s.pole === 'up' && s.step === 4);
     expect(tileColour(3).background).toBe(`color-mix(in srgb, var(--up) ${strong?.percent}%, var(--surface-2))`);
+  });
+
+  it('uses the configured inclusive thresholds for every range and preserves contrast', () => {
+    const expected: Record<Exclude<MapRange, 'YTD'>, readonly [number, number, number, number]> = {
+      '1D': [0.25, 1, 2, 3],
+      '2D': [0.35, 1.5, 3, 4.5],
+      '1W': [0.5, 2, 4, 7],
+      '2W': [0.75, 3, 6, 10],
+      '1M': [1, 5, 10, 15],
+      '2M': [1.5, 7, 14, 21],
+      '3M': [2, 8, 16, 25],
+      '6M': [3, 12, 24, 36],
+      '1Y': [4, 16, 32, 50],
+      '2Y': [6, 25, 50, 80],
+      '3Y': [8, 35, 70, 110],
+      '5Y': [10, 50, 100, 175],
+      '10Y': [15, 75, 150, 300],
+      All: [15, 75, 150, 300],
+    };
+    expect(RANGE_STEPS).toEqual(expected);
+
+    for (const range of MAP_RANGES) {
+      const thresholds = stepsForRange(range, '2026-12-09');
+      expect(tileColour(thresholds[0] - 0.001, range, '2026-12-09').step).toBe(0);
+      thresholds.forEach((boundary, idx) => {
+        const up = tileColour(boundary, range, '2026-12-09');
+        const down = tileColour(-boundary, range, '2026-12-09');
+        expect(up.step).toBe(idx + 1);
+        expect(down.step).toBe(idx + 1);
+        const upSwatch = LEGEND_SWATCHES.find((s) => s.pole === 'up' && s.step === idx + 1)!;
+        const downSwatch = LEGEND_SWATCHES.find((s) => s.pole === 'down' && s.step === idx + 1)!;
+        expect(contrast(TEXT[up.text], fill('up', upSwatch.percent))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(TEXT[down.text], fill('down', downSwatch.percent))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  });
+
+  it('picks the YTD threshold row nearest to elapsed calendar time since 1 January', () => {
+    expect(ytdScaleRange('2026-01-05')).toBe('1W');
+    expect(ytdScaleRange('2026-01-16')).toBe('2W');
+    expect(ytdScaleRange('2026-02-01')).toBe('1M');
+    expect(ytdScaleRange('2026-03-01')).toBe('2M');
+    expect(ytdScaleRange('2026-04-05')).toBe('3M');
+    expect(ytdScaleRange('2026-07-01')).toBe('6M');
+    expect(ytdScaleRange('2026-12-09')).toBe('1Y');
+  });
+
+  it('formats large changes with fewer decimals and preserves null vs 0', () => {
+    expect(formatMapChange(null)).toBe('\u2014');
+    expect(formatMapChange(0)).toBe('0.00%');
+    expect(formatMapChange(1.234)).toBe('+1.23%');
+    expect(formatMapChange(-12.34)).toBe('\u221212.3%');
+    expect(formatMapChange(1234.56)).toBe('+1,235%');
+    expect(formatMapChange(1234)).toBe('+1,234%');
+  });
+
+  it('never falls back from an explicit null in returns_pct, while supporting older servers', () => {
+    expect(tileChange({ returns_pct: { '1D': null } }, 2.5, '1D')).toEqual({ value: null, explicitNull: true });
+    expect(tileChange({ returns_pct: { '1D': 0 } }, 2.5, '1D')).toEqual({ value: 0, explicitNull: false });
+    expect(tileChange({ returns_pct: { '1Y': null } }, 2.5, '1Y')).toEqual({ value: null, explicitNull: true });
+    expect(tileChange({}, 2.5, '1D')).toEqual({ value: 2.5, explicitNull: false });
+    expect(tileChange({}, 2.5, '1Y')).toEqual({ value: null, explicitNull: false });
   });
 });

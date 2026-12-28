@@ -7,7 +7,14 @@ export const SCHEMA_VERSION = 1;
 /** Width bands (design §7.4): >=1440 wide, 1200-1439 desktop, 960-1199 compact, <960 mobile. */
 export type Band = 'wide' | 'desktop' | 'compact' | 'mobile';
 
-export type RangeKey = '1M' | '3M' | '6M' | 'YTD' | '1Y' | '3Y' | '5Y' | 'All';
+export const RANGE_KEYS = ['1D', '2D', '1W', '2W', '1M', '2M', '3M', '6M', 'YTD', '1Y', '2Y', '3Y', '5Y', '10Y', 'All'] as const;
+export type RangeKey = (typeof RANGE_KEYS)[number];
+
+/** Fund charts have daily NAV only: no 1D/2D intraday ranges. */
+export const FUND_RANGE_KEYS = ['1W', '2W', '1M', '2M', '3M', '6M', 'YTD', '1Y', '2Y', '3Y', '5Y', '10Y', 'All'] as const;
+
+export const MAP_RANGES = RANGE_KEYS;
+export type MapRange = (typeof MAP_RANGES)[number];
 
 export type ChartType = 'candles' | 'line' | 'area';
 export type Interval = 'D' | 'W' | 'M';

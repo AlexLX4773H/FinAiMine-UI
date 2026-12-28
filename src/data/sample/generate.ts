@@ -13,9 +13,11 @@ import type {
 import { ActionError, NotFoundError } from '../errors';
 import type { DataSource } from '../types';
 import { SAMPLE_AS_OF } from './dates';
+import { buildSampleIntraday } from './intraday';
 import { newsResponse } from './news';
 import { overview } from './overview';
 import { createSamplePortfolios } from './portfolio';
+import { buildSampleBoard, buildSampleForecasts, buildSampleLatest, buildSampleStockPredictions } from './predictions';
 import { search } from './search';
 import { SAMPLE_SOURCE, SPARK_LEN, type FundData, type StockData, type World } from './types';
 import { buildWorld, inRange } from './world';
@@ -102,11 +104,18 @@ export function createSampleSource(seed = 20261209): DataSource {
       nifty_spark_30: get().niftyBars.slice(-SPARK_LEN).map((b): number | null => b.close),
       stocks: get().stocks.map((s) => s.row),
     }),
-    stock: async (symbol) => stockOf(symbol).detail,
+    stock: async (symbol) => {
+      const detail = stockOf(symbol).detail;
+      return { ...detail, forecasts: buildSampleForecasts(seed, detail.symbol, detail.quote.close) };
+    },
     stockHistory: async (symbol, range): Promise<StockHistory> => {
       const { history } = stockOf(symbol);
       return { ...history, bars: inRange(history.bars, range) };
     },
+    stockIntraday: async (symbol, sessions) => buildSampleIntraday(seed, get(), symbol, sessions),
+    predictionsBoard: async () => buildSampleBoard(seed, get()),
+    predictionsLatest: async ({ model, horizon }) => buildSampleLatest(seed, get(), model, horizon),
+    predictionsStock: async (symbol, { model, horizon }) => buildSampleStockPredictions(seed, get(), symbol, model, horizon),
     niftyHistory: async (range): Promise<IndexHistory> => ({
       as_of: SAMPLE_AS_OF,
       source: SAMPLE_SOURCE,

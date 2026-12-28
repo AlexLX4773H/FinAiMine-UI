@@ -1,5 +1,14 @@
 import { MutationCache, QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AccessRequestBody, EmailUpdateBody, HoldingInput, MatchQuery, Me, NewsQuery, TrackingRequest } from './contract';
+import type {
+  AccessRequestBody,
+  EmailUpdateBody,
+  HoldingInput,
+  MatchQuery,
+  Me,
+  NewsQuery,
+  PredictionHorizonId,
+  TrackingRequest,
+} from './contract';
 import { AccountChangedError, ActionError, AuthError, NotFoundError } from './errors';
 import { normaliseMe, reportAccountChanged, reportSessionExpired } from './session';
 import { dataSource } from './source';
@@ -117,6 +126,32 @@ export const useStock = (symbol: string) =>
 
 export const useStockHistory = (symbol: string) =>
   useQuery({ queryKey: ['stock', symbol.toUpperCase(), 'history'], queryFn: () => dataSource.stockHistory(symbol) });
+
+export const usePredictionsBoard = (enabled = true) =>
+  useQuery({
+    queryKey: ['predictions', 'board'],
+    queryFn: () => dataSource.predictionsBoard(),
+    enabled,
+  });
+
+export const usePredictionsLatest = (model: string | undefined, horizon: PredictionHorizonId, enabled = true) =>
+  useQuery({
+    queryKey: ['predictions', 'latest', model ?? '', horizon],
+    queryFn: () => dataSource.predictionsLatest({ model, horizon }),
+    enabled: enabled && Boolean(model),
+  });
+
+export const usePredictionsStock = (
+  symbol: string | undefined,
+  model: string | undefined,
+  horizon: PredictionHorizonId,
+  enabled = true,
+) =>
+  useQuery({
+    queryKey: ['predictions', 'stock', (symbol ?? '').toUpperCase(), model ?? '', horizon],
+    queryFn: () => dataSource.predictionsStock(symbol ?? '', { model, horizon }),
+    enabled: enabled && Boolean(symbol) && Boolean(model),
+  });
 
 export const useNiftyHistory = () =>
   useQuery({ queryKey: ['index', 'nifty50', 'history'], queryFn: () => dataSource.niftyHistory() });

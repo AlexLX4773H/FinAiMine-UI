@@ -1,6 +1,8 @@
 import { ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { forwardRef, type ComponentPropsWithoutRef, type MouseEvent } from 'react';
 import { Link, NavLink } from 'react-router-dom';
+import { useMe } from '../../data/queries';
+import { canSeePredictions } from '../../data/session';
 import { useServiceStatus } from '../services/serviceStatus';
 import styles from './Sidebar.module.css';
 import {
@@ -11,6 +13,7 @@ import {
   NAV_ICON_STROKE,
   NEWS,
   PORTFOLIO,
+  PREDICTIONS,
   STOCKS,
   TRACKING,
   type NavItem,
@@ -23,7 +26,7 @@ interface SidebarProps {
   onToggle: () => void;
 }
 
-const EXPLORE: NavItem[] = [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, TRACKING];
+const BASE_EXPLORE: NavItem[] = [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, TRACKING];
 
 const sideClass = (isActive: boolean, disabled = false) =>
   `${styles.item} ${isActive ? styles.active : ''} ${disabled ? styles.disabled : ''}`;
@@ -70,6 +73,10 @@ const WORKING = 'WORKING';
 
 /** The left navigation: 220px with labels, or a 56px icon rail with tooltips. */
 export function Sidebar({ state, onToggle }: SidebarProps) {
+  const showPredictions = canSeePredictions(useMe().data);
+  const explore = showPredictions
+    ? [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, PREDICTIONS, TRACKING]
+    : BASE_EXPLORE;
   const rail = state === 'rail';
   const labelClass = rail ? styles.srOnly : styles.label;
   const { Icon: AssistantIcon } = ASSISTANT;
@@ -94,7 +101,7 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
             EXPLORE
           </div>
           <ul className={styles.list}>
-            {EXPLORE.map(({ to, label, Icon, end }) => (
+            {explore.map(({ to, label, Icon, end }) => (
               <li key={to}>
                 <Tip
                   label={dataUnavailable ? `${label} is unavailable while Data is unreachable` : label}

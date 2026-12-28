@@ -1,4 +1,4 @@
-import { Component, createContext, useContext, useId, useMemo, type ReactNode } from 'react';
+import { Component, createContext, useContext, useId, useMemo, type ReactNode, type Ref } from 'react';
 import { PanelError } from '../../components/PanelError';
 import type { MarketOverview } from '../../data/contract';
 import { useOverview } from '../../data/queries';
@@ -100,18 +100,20 @@ interface FrameProps {
   action?: ReactNode;
   className?: string;
   describedBy?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+  headingTabIndex?: number;
   /** What Try again does when the panel could not be drawn. */
   onRetry: () => void;
   children: ReactNode;
 }
 
 /** The card itself: a heading, a control at its end, and a body that can fail without taking the page down. */
-export function PanelFrame({ name, title, action, className, describedBy, onRetry, children }: FrameProps) {
+export function PanelFrame({ name, title, action, className, describedBy, headingRef, headingTabIndex, onRetry, children }: FrameProps) {
   const headingId = useId();
   return (
     <section className={`${styles.panel} ${className ?? ''}`} aria-labelledby={headingId} aria-describedby={describedBy}>
       <header className={styles.head}>
-        <h2 id={headingId} className={styles.title}>
+        <h2 id={headingId} ref={headingRef} tabIndex={headingTabIndex} className={styles.title}>
           {title}
         </h2>
         {action ? <div className={styles.action}>{action}</div> : null}

@@ -296,6 +296,45 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
     stocks: () => get('/api/stocks'),
     stock: (symbol) => get(`/api/stocks/${id(symbol)}`),
     stockHistory: (symbol, range) => get(`/api/stocks/${id(symbol)}/history${rangeQuery(range)}`),
+    stockIntraday: async (symbol, sessions) => {
+      const res = await sendRequest(fetchFn, `${root}/api/stocks/${id(symbol)}/intraday${query([['sessions', sessions]])}`, {
+        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
+      });
+      await assertOk(res, {
+        onNotFound: (detail) => (detail !== null && detail.startsWith(NOT_TRACKED) ? new NotFoundError(detail) : null),
+      });
+      return readJson(res);
+    },
+    predictionsBoard: async () => {
+      const res = await sendRequest(fetchFn, `${root}/api/predictions/board`, {
+        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
+      });
+      if (res.status === 403) throw new ActionError("You don't have permission to view predictions.", 403);
+      await assertOk(res);
+      return readJson(res);
+    },
+    predictionsLatest: async ({ model, horizon }) => {
+      const res = await sendRequest(
+        fetchFn,
+        `${root}/api/predictions/latest${query([['model', model], ['horizon', horizon]])}`,
+        { headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' } },
+      );
+      if (res.status === 403) throw new ActionError("You don't have permission to view predictions.", 403);
+      await assertOk(res);
+      return readJson(res);
+    },
+    predictionsStock: async (symbol, { model, horizon }) => {
+      const res = await sendRequest(
+        fetchFn,
+        `${root}/api/predictions/stocks/${id(symbol)}${query([['model', model], ['horizon', horizon]])}`,
+        { headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' } },
+      );
+      if (res.status === 403) throw new ActionError("You don't have permission to view predictions.", 403);
+      await assertOk(res, {
+        onNotFound: (detail) => (detail !== null && detail.startsWith(NOT_TRACKED) ? new NotFoundError(detail) : null),
+      });
+      return readJson(res);
+    },
     niftyHistory: (range) => get(`/api/index/nifty50/history${rangeQuery(range)}`),
     funds: () => get('/api/funds'),
     fund: (code) => get(`/api/funds/${id(code)}`),

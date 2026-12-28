@@ -87,6 +87,9 @@ export function makeFake(): Fake {
   const engine: ChartEngine = {
     setSeriesKind: vi.fn(),
     setBars: vi.fn(),
+    updateBars: vi.fn(),
+    setIntraday: vi.fn(),
+    setPrevClose: vi.fn(),
     setBarSize: vi.fn(),
     setRange: vi.fn(),
     setNifty: vi.fn(),

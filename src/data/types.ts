@@ -7,6 +7,7 @@ import type {
   FundsResponse,
   HoldingInput,
   IndexHistory,
+  IntradaySessions,
   MarketOverview,
   MatchQuery,
   MatchResponse,
@@ -18,10 +19,15 @@ import type {
   PortfolioItem,
   PortfolioOverview,
   PortfoliosResponse,
+  PredictionBoard,
+  PredictionHorizonId,
+  PredictionLatest,
+  PredictionStockHistory,
   Profile,
   SearchResponse,
   StockDetail,
   StockHistory,
+  StockIntraday,
   StocksResponse,
   TrackingCandidate,
   TrackingRequest,
@@ -40,6 +46,10 @@ export interface DataSource {
   stocks(): Promise<StocksResponse>;
   stock(symbol: string): Promise<StockDetail>;
   stockHistory(symbol: string, range?: DateRange): Promise<StockHistory>;
+  stockIntraday(symbol: string, sessions: IntradaySessions): Promise<StockIntraday>;
+  predictionsBoard(): Promise<PredictionBoard>;
+  predictionsLatest(params: { model?: string; horizon?: PredictionHorizonId }): Promise<PredictionLatest>;
+  predictionsStock(symbol: string, params: { model?: string; horizon?: PredictionHorizonId }): Promise<PredictionStockHistory>;
   niftyHistory(range?: DateRange): Promise<IndexHistory>;
   funds(): Promise<FundsResponse>;
   fund(code: string): Promise<FundDetail>;

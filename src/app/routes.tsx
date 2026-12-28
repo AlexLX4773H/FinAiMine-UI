@@ -6,6 +6,7 @@ import Markets from '../pages/Markets';
 import News from '../pages/News';
 import NotFound from '../pages/NotFound';
 import Portfolio from '../pages/Portfolio';
+import Predictions from '../pages/Predictions';
 import Profile from '../pages/Profile';
 import Stock from '../pages/Stock';
 import Stocks from '../pages/Stocks';
@@ -31,6 +32,7 @@ export function AppRoutes() {
         <Route path="funds" element={<Funds />} />
         <Route path="funds/:code" element={<Fund />} />
         <Route path="news" element={<News />} />
+        <Route path="predictions" element={<Predictions />} />
         <Route path="tracking" element={<Tracking />} />
         <Route path="assistant" element={<Assistant />} />
         <Route path="assistant/:sessionId" element={<Assistant />} />

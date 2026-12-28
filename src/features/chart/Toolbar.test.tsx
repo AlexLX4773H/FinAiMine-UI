@@ -95,6 +95,34 @@ describe('Toolbar', () => {
     expect(props.onInterval).toHaveBeenLastCalledWith('M');
   });
 
+  it('turns off weekly and monthly bars on 1W/2W and monthly bars on 1M while keeping them focusable with reasons', async () => {
+    const props = setup({ range: '1W' });
+    const interval = screen.getByRole('radiogroup', { name: 'Interval' });
+    const weekly = within(interval).getByRole('radio', { name: 'Weekly' });
+    const monthly = within(interval).getByRole('radio', { name: 'Monthly' });
+    expect(weekly).toHaveAttribute('aria-disabled', 'true');
+    expect(monthly).toHaveAttribute('aria-disabled', 'true');
+    weekly.focus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Weekly bars need 1 month or more');
+    await userEvent.click(weekly);
+    await userEvent.click(monthly);
+    expect(props.onInterval).not.toHaveBeenCalled();
+
+    const view = render(
+      <Harness>
+        <Toolbar {...base({ range: '1M' })} />
+      </Harness>,
+    );
+    const intervals = view.container.querySelectorAll('[role="radiogroup"][aria-label="Interval"]');
+    const second = intervals[intervals.length - 1] as HTMLElement;
+    expect(within(second).getByRole('radio', { name: 'Weekly' })).not.toHaveAttribute('aria-disabled');
+    const monthOn1M = within(second).getByRole('radio', { name: 'Monthly' });
+    expect(monthOn1M).toHaveAttribute('aria-disabled', 'true');
+    monthOn1M.focus();
+    const tips = await screen.findAllByRole('tooltip');
+    expect(tips.some((t) => t.textContent?.includes('Monthly bars need 2 months or more'))).toBe(true);
+  });
+
   it('picks a chart type from a menu', async () => {
     const props = setup();
     await userEvent.click(screen.getByRole('button', { name: /Chart type/ }));
@@ -283,6 +311,26 @@ describe('Toolbar', () => {
       setup();
       expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
+    });
+
+    it('switches the ranges to a dropdown below the range threshold and keeps Segmented above it', async () => {
+      barWidth(1200);
+      const props = setup();
+      expect(screen.queryByRole('radiogroup', { name: 'Range' })).not.toBeInTheDocument();
+      const trigger = screen.getByRole('button', { name: 'Range: 6M' });
+      await userEvent.click(trigger);
+      const threeY = screen.getByRole('menuitemradio', { name: /3Y/ });
+      expect(threeY).toHaveAttribute('aria-disabled', 'true');
+      expect(threeY).toHaveTextContent('Only 14 months of history');
+      await userEvent.click(screen.getByRole('menuitemradio', { name: '1Y' }));
+      expect(props.onRange).toHaveBeenCalledWith('1Y');
+    });
+
+    it('keeps the full Segmented control when the bar is wide enough', () => {
+      barWidth(1300);
+      setup();
+      expect(screen.getByRole('radiogroup', { name: 'Range' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Range:/ })).not.toBeInTheDocument();
     });
 
     it('follows the bar as it is resized', async () => {

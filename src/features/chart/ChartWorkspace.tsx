@@ -12,7 +12,7 @@ import { usePref } from '../../lib/prefs/usePref';
 import { useMinWidth } from '../../lib/useMinWidth';
 import { FormulaPanel } from '../formula/FormulaPanel';
 import { registerFormulaIndicator } from '../formula/registerFormula';
-import { aggregate, niftyAnchorDate, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
+import { aggregate, effectiveInterval, niftyAnchorDate, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
 import styles from './ChartWorkspace.module.css';
 import { assignColors, compareTarget, fundCompareId, NIFTY_ID, NIFTY_LABEL, sanitizeCompare } from './compare';
 import { ComparePopover, type CompareChip } from './ComparePopover';
@@ -37,6 +37,18 @@ import { IndicatorMenu } from './IndicatorMenu';
 import { catalogEntry, colorForNew, FORMULA_PREVIEW_ID, formulaKind, nextSeriesColor } from './indicators/catalog';
 import { announceIndicators, indicatorCells, type TableCells, type TableColumn } from './indicators/readout';
 import { createKlineEngine } from './kline';
+import {
+  formatIntradayStatus,
+  formatIstDateTimeFromMs,
+  formatIstTimeFromMs,
+  INTRADAY_COMPARE_REASON,
+  INTRADAY_DRAWINGS_REASON,
+  INTRADAY_NO_DATA_REASON,
+  INTRADAY_OLD_SERVER_REASON,
+  intradayToBars,
+  NO_INTRADAY_KINDS,
+  sessionsForRange,
+} from './intraday';
 import { LayoutMenu } from './LayoutMenu';
 import { PaneLegend } from './Legend';
 import { NoteEditor } from './NoteEditor';
@@ -45,6 +57,7 @@ import { Toolbar } from './Toolbar';
 import toolbarStyles from './Toolbar.module.css';
 import { useCompareData, useFundNames } from './useCompareData';
 import { useDrawingsPersistence } from './useDrawingsPersistence';
+import { useIntraday } from './useIntraday';
 import { LAYOUTS_UNREADABLE, useLayouts } from './useLayouts';
 
 const START_STEP = -Number.MAX_SAFE_INTEGER;
@@ -68,9 +81,11 @@ const UNREADABLE_DRAWINGS = "Your saved drawings couldn't be loaded, so drawing 
 export interface TableView {
   bars: Bar[];
   interval: Interval;
+  /** True while viewing intraday bars (5-min or 15-min IST). */
+  intraday?: boolean;
   /** In the legend's order and words. Stable while the same figures are shown. */
   columns: TableColumn[];
-  /** An indicator's text by column id at a date, from the engine: the readings the legend gives for that bar. */
+  /** An indicator's text by column id at a date (or epoch-seconds key for intraday), from the engine. */
   cell: (date: string) => TableCells;
 }
 
@@ -94,8 +109,8 @@ interface ChartWorkspaceProps {
   bars: Bar[];
   /** The Nifty 50's closes, for the indicators that compare with it. Without them those show no values. */
   nifty?: readonly IndexBar[];
-  /** The first and last visible bar, once a zoom or pan has settled. */
-  onVisibleRange?: (range: VisibleRange) => void;
+  /** The first and last visible bar, once a zoom or pan has settled; null while intraday data is loading or failed with no bars held. */
+  onVisibleRange?: (range: VisibleRange | null) => void;
   /**
    * The bars on screen as a table. When given, the toolbar's overflow menu offers *View as table*, which is only a view:
    * it is not in the layout, so it is never saved and never an undo step.
@@ -128,20 +143,42 @@ function NavLegend({ name, point }: { name: string; point: CrosshairPoint | null
   );
 }
 
-function Legend({ symbol, interval, point }: { symbol: string; interval: Interval; point: CrosshairPoint | null }) {
+function Legend({
+  symbol,
+  interval,
+  intraday,
+  statusText,
+  point,
+}: {
+  symbol: string;
+  interval: Interval;
+  intraday?: string | null;
+  statusText?: string | null;
+  point: CrosshairPoint | null;
+}) {
   const v = point?.values;
   const price = (key: string) => (v?.[key] == null ? null : num(v[key], 2));
+  const when = point
+    ? point.t !== undefined
+      ? formatIstDateTimeFromMs(point.t * 1000)
+      : shortDate(point.date)
+    : null;
   return (
     <div className={styles.legend} data-testid="chart-legend" aria-hidden="true">
       <span className={styles.name}>
-        {symbol} {'\u00B7'} {interval}
+        {symbol} {'\u00B7'} {intraday ?? interval}
       </span>
-      {point && <span className={styles.date}>{shortDate(point.date)}</span>}
+      {when && <span className={styles.date}>{when}</span>}
       <Figure label="O" value={price('open')} />
       <Figure label="H" value={price('high')} />
       <Figure label="L" value={price('low')} />
       <Figure label="C" value={price('close')} />
       <Figure label="V" value={v?.volume == null ? null : shares(v.volume)} />
+      {statusText && (
+        <span className={styles.intradayStatus} data-testid="intraday-status">
+          {statusText}
+        </span>
+      )}
     </div>
   );
 }
@@ -156,6 +193,7 @@ function lastPoint(bars: Bar[]): CrosshairPoint | null {
   if (!b) return null;
   return {
     date: b.date,
+    ...(b.t !== undefined ? { t: b.t } : {}),
     values: {
       open: b.open,
       high: b.high,
@@ -211,9 +249,56 @@ export function ChartWorkspace({
   const layouts = useLayouts(isFund ? fundLayoutKey(symbol) : symbol, isFund ? FUND_LAYOUT : undefined);
   const { layout, drawings, dispatch, commitDrawings, loadDrawings, undo, redo, canUndo, canRedo } = layouts;
   const { indicators, range: wantedRange } = layout;
-  // A NAV has one type and one bar size, whatever a layout says.
+  const requestedSessions = isFund ? null : sessionsForRange(wantedRange);
+  const intradayQuery = useIntraday(symbol, requestedSessions, !isFund);
+  const intradayUnavailable =
+    !isFund && intradayQuery.olderServer
+      ? INTRADAY_OLD_SERVER_REASON
+      : !isFund && intradayQuery.noData
+        ? INTRADAY_NO_DATA_REASON
+        : undefined;
+  const intradayHasBars = (intradayQuery.data?.bars.length ?? 0) > 0;
+  const isIntraday = !isFund && requestedSessions !== null && intradayUnavailable === undefined && intradayHasBars;
+  const intradayLoading = !isFund && requestedSessions !== null && intradayUnavailable === undefined && !intradayHasBars && intradayQuery.isPending;
+  const intradayFailed = !isFund && requestedSessions !== null && intradayUnavailable === undefined && !intradayHasBars && intradayQuery.isError;
+  const intradayEmpty =
+    !isFund && requestedSessions !== null && intradayUnavailable === undefined && !intradayHasBars && !intradayQuery.isPending && !intradayQuery.isError;
+  const intradayBlocked = intradayLoading || intradayFailed || intradayEmpty;
+  const isIntradayView = isIntraday || intradayBlocked;
+  const lastDaily = bars[bars.length - 1]?.date;
+  // A range the history cannot cover shows the longest one it can. Older servers or empty intraday fall back 1D/2D to All, 1W to daily.
+  const range: RangeKey =
+    !isFund && (wantedRange === '1D' || wantedRange === '2D')
+      ? intradayUnavailable
+        ? 'All'
+        : wantedRange
+      : isIntradayView
+        ? wantedRange
+        : rangeAvailable(bars, wantedRange)
+          ? wantedRange
+          : 'All';
+  // A NAV has one type and one bar size, whatever a layout says. On 1W/2W/1M, weekly/monthly bars fall back to daily
+  // without overwriting the saved interval, so switching back to a longer range restores it.
   const type = isFund ? 'area' : layout.type;
-  const interval: Interval = isFund ? 'D' : layout.interval;
+  const interval: Interval = isFund ? 'D' : isIntradayView ? 'D' : effectiveInterval(layout.interval, range);
+  const intradayBars = useMemo(
+    () => (isIntraday ? intradayToBars(intradayQuery.data?.bars ?? [], requestedSessions === 5) : []),
+    [isIntraday, intradayQuery.data?.bars, requestedSessions],
+  );
+  const intradaySpan = requestedSessions === 5 ? 15 : 5;
+  const intradayLabel = isIntradayView ? `${intradaySpan}m` : null;
+  const intradayStatusText = isIntraday
+    ? formatIntradayStatus(intradayQuery.data, { isError: intradayQuery.isError, retryAtMs: intradayQuery.retryAtMs })
+    : null;
+  const intradayLoadingText =
+    wantedRange === '1D'
+      ? "Loading today's prices\u2026"
+      : wantedRange === '2D'
+        ? "Loading the last 2 days' prices\u2026"
+        : "Loading this week's prices\u2026";
+  const intradayErrorText = intradayQuery.retryAtMs
+    ? `Couldn't load intraday prices. Trying again at ${formatIstTimeFromMs(intradayQuery.retryAtMs)}.`
+    : "Couldn't load intraday prices.";
   // What the layout's compare list names as this very security, which it never compares with itself.
   const ownId = isFund ? fundCompareId(symbol) : symbol;
   const [engine, setEngine] = useState<ChartEngine | null>(null);
@@ -266,6 +351,8 @@ export function ChartWorkspace({
   const menuReturnFocus = useRef<HTMLElement | null>(null);
   const visibleRangeRef = useRef(onVisibleRange);
   visibleRangeRef.current = onVisibleRange;
+  const intradayBlockedRef = useRef(intradayBlocked);
+  intradayBlockedRef.current = intradayBlocked;
   // The pane heights the chart has been given or has reported, so none is sent back to where it came from.
   const appliedHeights = useRef(new Map<string, number>());
   const helpId = useId();
@@ -273,19 +360,56 @@ export function ChartWorkspace({
   const formulaId = useId();
   const persistence = useDrawingsPersistence(engine, isFund ? fundDrawingsOwner(symbol) : symbol);
 
-  // A range the history cannot cover shows the longest one it can.
-  const range: RangeKey = rangeAvailable(bars, wantedRange) ? wantedRange : 'All';
-  // The chart is given all of the history, so every indicator has its warm-up; the range only sets which part is in view.
-  const all = useMemo(() => aggregate(bars, interval), [bars, interval]);
-  const shown = useMemo(() => sliceRange(all, range), [all, range]);
-  const windowFrom = shown[0]?.date ?? null;
+  // Announce intraday market/status changes politely when bars are already held (never on every minute tick).
+  const statusKind = isIntraday
+    ? intradayQuery.isError
+      ? 'error'
+      : `${intradayQuery.data?.status ?? 'none'}:${intradayQuery.data?.market ?? 'closed'}`
+    : '';
+  const prevStatusKind = useRef('');
+  useEffect(() => {
+    if (statusKind !== '' && statusKind !== prevStatusKind.current && intradayStatusText) {
+      setAnnounce(intradayStatusText);
+    }
+    prevStatusKind.current = statusKind;
+  }, [statusKind, intradayStatusText, setAnnounce]);
+
+  // Clear visible range and crosshair while intraday data is loading or failed with nothing held,
+  // so neither the legend nor VS NIFTY 50 ever displays stale daily figures under an intraday label.
+  useEffect(() => {
+    if (!intradayBlocked) return;
+    setVisible(null);
+    setPoint(null);
+    setMoved(null);
+    // Loading is "not known yet"; after a failure there is nothing to wait for, so what compares over the range gets a
+    // single session, which is too short to compare.
+    visibleRangeRef.current?.(intradayLoading || !lastDaily ? null : { from: lastDaily, to: lastDaily });
+  }, [intradayBlocked, intradayLoading, lastDaily]);
+
+  // The chart is given all of the history (or intraday bars for 1D/2D/1W); while intraday is loading or failed with
+  // no bars held, give the engine an empty list so daily bars are never drawn under an intraday label.
+  const dailyAll = useMemo(() => aggregate(bars, interval), [bars, interval]);
+  const all = isIntradayView ? intradayBars : dailyAll;
+  const shown = useMemo(() => (isIntradayView ? intradayBars : sliceRange(dailyAll, range)), [isIntradayView, intradayBars, dailyAll, range]);
+  const windowFrom = isIntradayView ? null : (shown[0]?.date ?? null);
   // Made when the bars or the range change, not on each move of the crosshair.
-  const summaryText = useMemo(() => summary(range, interval, shown, kind), [range, interval, shown, kind]);
+  const summaryText = useMemo(() => {
+    if (intradayLoading) return `${range} ${intradayLoadingText}`;
+    if (intradayFailed) return `${range} ${intradayErrorText}`;
+    if (intradayEmpty) return `${range} ${INTRADAY_NO_DATA_REASON}`;
+    return summary(range, interval, shown, kind);
+  }, [intradayLoading, intradayFailed, intradayEmpty, intradayLoadingText, intradayErrorText, range, interval, shown, kind]);
   // The table lists what the chart says is on screen; before it has said, the chosen range.
-  const tableBars = useMemo(
-    () => (visible ? all.filter((b) => b.date >= visible.from && b.date <= visible.to) : shown),
-    [all, shown, visible],
-  );
+  const tableBars = useMemo(() => {
+    if (!visible) return shown;
+    if (isIntraday) {
+      if (visible.fromT !== undefined && visible.toT !== undefined) {
+        return all.filter((b) => b.t !== undefined && b.t >= (visible.fromT as number) && b.t <= (visible.toT as number));
+      }
+      return all;
+    }
+    return all.filter((b) => b.date >= visible.from && b.date <= visible.to);
+  }, [all, shown, visible, isIntraday]);
   // A chart that never reports its range (it failed to draw, or has not yet) must not leave what waits on it waiting for good.
   useEffect(() => {
     if (visible !== null || shown.length === 0) return undefined;
@@ -331,6 +455,7 @@ export function ChartWorkspace({
       if (keyboardMove.current && p) setMoved(p);
     });
     const stopRange = made.onVisibleRange((r) => {
+      if (intradayBlockedRef.current) return;
       setVisible(r);
       visibleRangeRef.current?.(r);
     });
@@ -379,8 +504,10 @@ export function ChartWorkspace({
   useEffect(() => engine?.setType(type), [engine, type]);
   useEffect(() => engine?.setMagnet(magnet), [engine, magnet]);
   useEffect(() => engine?.setDrawingsLocked(locked), [engine, locked]);
-  useEffect(() => engine?.setDrawingsVisible(!hidden), [engine, hidden]);
+  useEffect(() => engine?.setDrawingsVisible(!hidden && !isIntradayView), [engine, hidden, isIntradayView]);
   // What one bar is comes before the bars of that size.
+  useEffect(() => engine?.setIntraday?.(isIntradayView, intradaySpan), [engine, isIntradayView, intradaySpan]);
+  useEffect(() => engine?.setPrevClose?.(isIntraday && wantedRange === '1D' ? (intradayQuery.data?.prev_close ?? null) : null), [engine, isIntraday, wantedRange, intradayQuery.data?.prev_close]);
   useEffect(() => engine?.setBarSize(interval), [engine, interval]);
 
   // The range is a window onto the bars, so choosing one moves the view and never sends bars. It comes before the bars:
@@ -389,15 +516,26 @@ export function ChartWorkspace({
   useEffect(() => engine?.setNifty(niftyCloses), [engine, niftyCloses]);
 
   // New bars re-fit the view, which would throw away the user's zoom, so only bars that really changed are sent: a
-  // refetch with the same figures, a range, or an indicator change leaves the chart as it is.
-  const sentBars = useRef<{ engine: ChartEngine; bars: Bar[] } | null>(null);
+  // refetch with the same figures, a range, or an indicator change leaves the chart as it is. Intraday polls update
+  // incrementally through `updateBars` so zoom, scroll, crosshair and indicators stay put.
+  const modeKey = isIntradayView ? `intraday:${requestedSessions}` : `daily:${interval}`;
+  const sentBars = useRef<{ engine: ChartEngine; bars: Bar[]; modeKey: string } | null>(null);
   useEffect(() => {
     if (!engine) return;
     const sent = sentBars.current;
-    if (sent && sent.engine === engine && sameBars(sent.bars, all)) return;
-    sentBars.current = { engine, bars: all };
-    engine.setBars(all);
-  }, [engine, all]);
+    if (sent && sent.engine === engine && sent.modeKey === modeKey && sameBars(sent.bars, all)) return;
+    const sameIntradayMode = isIntraday && sent && sent.engine === engine && sent.modeKey === modeKey && sent.bars.length > 0;
+    sentBars.current = { engine, bars: all, modeKey };
+    if (sameIntradayMode && engine.updateBars) engine.updateBars(all);
+    else engine.setBars(all);
+  }, [engine, all, isIntraday, modeKey]);
+
+  // Delivery %, delivery spikes and news sentiment have no intraday data: leave them off the engine on intraday views
+  // while keeping them untouched in the saved layout so they return on 2W+.
+  const drawnIndicators = useMemo(
+    () => (isIntradayView ? indicators.filter((i) => !NO_INTRADAY_KINDS.has(i.kind)) : indicators),
+    [indicators, isIntradayView],
+  );
 
   // The chart follows the layout: what was added is created, what changed is updated, what is gone is removed.
   const syncedIndicators = useRef<{ engine: ChartEngine; byId: Map<string, IndicatorConfig> } | null>(null);
@@ -405,14 +543,14 @@ export function ChartWorkspace({
     if (!engine) return;
     if (syncedIndicators.current?.engine !== engine) syncedIndicators.current = { engine, byId: new Map() };
     const { byId } = syncedIndicators.current;
-    const wanted = new Set(indicators.map((i) => i.id));
+    const wanted = new Set(drawnIndicators.map((i) => i.id));
     byId.forEach((_, id) => {
       if (wanted.has(id)) return;
       engine.removeIndicator(id);
       byId.delete(id);
       appliedHeights.current.delete(id);
     });
-    indicators.forEach((cfg) => {
+    drawnIndicators.forEach((cfg) => {
       const before = byId.get(cfg.id);
       if (before && !sameKind(before, cfg)) {
         // A layout that was applied can put another indicator under an id: it is a new one, not a changed one.
@@ -423,7 +561,7 @@ export function ChartWorkspace({
       else if (before !== cfg) engine.updateIndicator(cfg);
       byId.set(cfg.id, cfg);
     });
-  }, [engine, indicators]);
+  }, [engine, drawnIndicators]);
 
   // A saved pane height is applied when its pane exists, and again when an undo changes it. A pane with no height saved
   // (the first drag undone) goes back to the height it starts with.
@@ -472,9 +610,9 @@ export function ChartWorkspace({
   );
   useEffect(() => {
     sentSeries.current = compareSeries;
-    engine?.setCompare(compareSeries);
-    if (compareSeries.length === 0) setCompareState(null);
-  }, [engine, compareSeries]);
+    engine?.setCompare(isIntradayView ? [] : compareSeries);
+    if (compareSeries.length === 0 || isIntradayView) setCompareState(null);
+  }, [engine, compareSeries, isIntradayView]);
   const compareReadout = compareState?.readout ?? null;
   const compareFresh = compareState?.series === compareSeries;
   const compareView = useMemo(
@@ -630,7 +768,7 @@ export function ChartWorkspace({
     event.preventDefault();
   };
 
-  const drawingsOn = persistence.ready && toolsShown && !tableView;
+  const drawingsOn = persistence.ready && toolsShown && !tableView && !isIntradayView;
   const startTool = useCallback(
     (next: DrawingTool | null) => {
       if (!engine) return;
@@ -760,8 +898,10 @@ export function ChartWorkspace({
   // A confirmation is a toast, which lives in the app shell: a fullscreen chart hides the shell, so there it is spoken instead.
   const confirm = (message: string) => (fullscreen ? setAnnounce(message) : void toast(message));
 
-  const pricePane = indicators.filter((i) => i.pane === 'price');
-  const ownPanes = indicators.filter((i) => i.pane === 'own');
+  const pricePane = drawnIndicators.filter((i) => i.pane === 'price');
+  const ownPanes = drawnIndicators.filter((i) => i.pane === 'own');
+  const skippedIntraday = isIntraday ? indicators.filter((i) => NO_INTRADAY_KINDS.has(i.kind)) : [];
+  const skippedNames = skippedIntraday.map((i) => catalogEntry(i.kind)?.label ?? i.kind).join(', ');
   // No pane has a place (the price pane included) until the chart reports where it laid it out; `null` keeps its legend unseen meanwhile.
   const topOf = (id: string) => panes.find((p) => p.id === id)?.top ?? null;
   const addIndicator = (kind: string) => {
@@ -788,6 +928,7 @@ export function ChartWorkspace({
         canRedo={canRedo}
         onUndo={undo}
         onRedo={redo}
+        intradayUnavailable={intradayUnavailable}
         drawingToolsHidden={!toolsShown}
         reduced={isFund}
         tableView={renderTable ? tableView : undefined}
@@ -827,7 +968,16 @@ export function ChartWorkspace({
             </button>
           </Tip>
         }
-        compare={<ComparePopover symbol={ownId} name={label} chips={chips} onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })} container={root} />}
+        compare={
+          <ComparePopover
+            symbol={ownId}
+            name={label}
+            chips={chips}
+            onChange={(ids) => dispatch({ type: 'setCompare', symbols: ids })}
+            container={root}
+            unavailable={isIntradayView ? INTRADAY_COMPARE_REASON : undefined}
+          />
+        }
         layouts={(slot) => (
           <LayoutMenu
             layouts={layouts}
@@ -861,9 +1011,20 @@ export function ChartWorkspace({
         {isFund ? (
           <NavLegend name={label} point={point ?? lastPoint(shown)} />
         ) : (
-          <Legend symbol={symbol} interval={interval} point={point ?? lastPoint(shown)} />
+          <Legend
+            symbol={symbol}
+            interval={interval}
+            intraday={intradayLabel}
+            statusText={intradayStatusText}
+            point={intradayBlocked ? null : (point ?? lastPoint(shown))}
+          />
         )}
-        {compareSeries.length > 0 && <CompareLegend rows={compareView} base={compareReadout?.base ?? null} date={compareReadout?.date ?? null} container={root} />}
+        {skippedIntraday.length > 0 && (
+          <p className={styles.intradayNote} data-testid="intraday-skipped-indicators">
+            {`${skippedNames}: no intraday data — shown on daily views.`}
+          </p>
+        )}
+        {!isIntradayView && compareSeries.length > 0 && <CompareLegend rows={compareView} base={compareReadout?.base ?? null} date={compareReadout?.date ?? null} container={root} />}
         <div className={styles.body}>
           {toolsShown && (
             <DrawingBar
@@ -878,13 +1039,39 @@ export function ChartWorkspace({
               count={drawings.length}
               onRemoveAll={removeAllDrawings}
               unavailable={
-                tableView ? TABLE_DRAWING_NOTE : persistence.ready ? undefined : persistence.unreadable ? UNREADABLE_DRAWINGS : LOADING_DRAWINGS
+                tableView
+                  ? TABLE_DRAWING_NOTE
+                  : isIntradayView
+                    ? INTRADAY_DRAWINGS_REASON
+                    : persistence.ready
+                      ? undefined
+                      : persistence.unreadable
+                        ? UNREADABLE_DRAWINGS
+                        : LOADING_DRAWINGS
               }
               portalContainer={root}
             />
           )}
           <div className={styles.plot} data-table={tableView ? 'true' : undefined}>
             <div className={styles.canvas} ref={chartRef} />
+            {intradayLoading && (
+              <div className={styles.intradayEmpty} role="status" aria-live="polite" data-testid="intraday-loading">
+                <p className={styles.intradayEmptyText}>{intradayLoadingText}</p>
+              </div>
+            )}
+            {intradayFailed && (
+              <div className={styles.intradayEmpty} role="alert" data-testid="intraday-error">
+                <p className={styles.intradayEmptyText}>{intradayErrorText}</p>
+                <button type="button" className={styles.retryBtn} onClick={() => intradayQuery.refetch()}>
+                  Try again
+                </button>
+              </div>
+            )}
+            {intradayEmpty && (
+              <div className={styles.intradayEmpty} role="status" data-testid="intraday-empty">
+                <p className={styles.intradayEmptyText}>{INTRADAY_NO_DATA_REASON}</p>
+              </div>
+            )}
             {toolsShown && selection && (
               <DrawingStyleBar
                 selection={selection}
@@ -895,16 +1082,45 @@ export function ChartWorkspace({
               />
             )}
             {noteEdit && <NoteEditor key={noteEdit.id} edit={noteEdit} onDone={finishNote} />}
-            {renderTable && tableView && <div className={styles.table}>{renderTable({ bars: tableBars, interval, columns: tableColumns, cell: tableCell })}</div>}
-            <div className={styles.legends}>
-              <PaneLegend indicators={previewConfig?.pane === 'price' ? [...pricePane, previewConfig] : pricePane} top={topOf('price')} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
+            {renderTable && tableView && (
+              <div className={styles.table}>
+                {renderTable({
+                  bars: intradayBlocked ? [] : tableBars,
+                  interval,
+                  intraday: isIntradayView,
+                  columns: tableColumns,
+                  cell: tableCell,
+                })}
+              </div>
+            )}
+            {!intradayBlocked && (
+              <div className={styles.legends}>
+              <PaneLegend
+                indicators={previewConfig?.pane === 'price' ? [...pricePane, previewConfig] : pricePane}
+                top={topOf('price')}
+                readouts={readouts}
+                bars={all.length}
+                rebasedAt={rebasedAt}
+                container={root}
+                dispatch={dispatch}
+              />
               {ownPanes.map((cfg) => (
-                <PaneLegend key={cfg.id} indicators={[cfg]} top={topOf(cfg.id)} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
+                <PaneLegend
+                  key={cfg.id}
+                  indicators={[cfg]}
+                  top={topOf(cfg.id)}
+                  readouts={readouts}
+                  bars={all.length}
+                  rebasedAt={rebasedAt}
+                  container={root}
+                  dispatch={dispatch}
+                />
               ))}
               {previewConfig?.pane === 'own' && (
                 <PaneLegend indicators={[previewConfig]} top={topOf(FORMULA_PREVIEW_ID)} readouts={readouts} bars={all.length} rebasedAt={rebasedAt} container={root} dispatch={dispatch} />
               )}
             </div>
+            )}
           </div>
         </div>
         <VisuallyHidden>

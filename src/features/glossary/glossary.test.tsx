@@ -116,7 +116,7 @@ describe('glossary terms', () => {
     expect(TERMS.vs_nifty.read?.(-3.456)).toBe('Behind the Nifty 50 by 3.46 percentage points.');
     expect(TERMS.vs_nifty.read?.(0)).toBe('Level with the Nifty 50.');
     expect(TERMS.range_52w.read?.(0.874)).toBe('The latest close is 87% of the way from the 52-week low to the high.');
-    expect(TERMS.direction_accuracy.read?.(54.26)).toBe('54.3% of its test calls got the direction right.');
+    expect(TERMS.direction_accuracy.read?.(54.26)).toBe('54.3% of its counted guesses got the direction right.');
   });
 });
 

@@ -1,11 +1,20 @@
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useBand } from '../../app/layout/bands';
 import { Tip } from '../../app/layout/Tip';
+import { RangePicker, type RangePickerOption } from '../../components/RangePicker';
 import { Skeleton } from '../../components/Skeleton';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
-import { inrBig, pct } from '../../lib/format';
-import { CLIP_PCT, LEGEND_SWATCHES, NEUTRAL, STEP_FROM, tileColour } from './mapColour';
+import { inrBig } from '../../lib/format';
+import { MAP_RANGES, type MapRange } from '../../lib/prefs/schema';
+import {
+  formatMapChange,
+  LEGEND_SWATCHES,
+  MAP_RANGE_LABELS,
+  NEUTRAL,
+  stepsForRange,
+  tileColour,
+} from './mapColour';
 import styles from './Treemap.module.css';
 import { squarify, type Rect } from './squarify';
 import { useElementSize, type Size } from './useElementSize';
@@ -19,7 +28,10 @@ export interface TreemapItem {
   name: string;
   /** The tile's area. */
   size: number | null;
-  ret_1d_pct: number | null;
+  /** Price change in % for the chosen range. */
+  change: number | null;
+  /** Why `change` is missing (e.g. "history too short"). */
+  missingReason?: string;
   /** The page the tile opens, when there is one. */
   to: string | null;
 }
@@ -159,15 +171,21 @@ function othersName(p: Placed, words: TreemapWords): string {
   return `Others ${p.merged.length} ${words.many}: ${symbols.join(', ')}`;
 }
 
-function tooltipText(p: Placed, words: TreemapWords): string {
+function tooltipText(p: Placed, words: TreemapWords, range: MapRange): string {
   if (!p.tile) return `${othersName(p, words)} \u00B7 too small to show on their own, so they share one tile`;
-  const change = p.tile.ret_1d_pct == null ? `Change ${MISSING}` : pct(p.tile.ret_1d_pct, 2);
+  const rangeLabel = MAP_RANGE_LABELS[range];
+  const change =
+    p.tile.change == null
+      ? p.tile.missingReason
+        ? `Change ${MISSING} (${p.tile.missingReason} for ${rangeLabel})`
+        : `Change ${MISSING}`
+      : formatMapChange(p.tile.change);
   const cap = p.stoodIn ? `${words.size} ${MISSING} (${words.noSize}; drawn at the median size)` : `${words.size} ${inrBig(p.tile.size)}`;
   return `${p.tile.name} \u00B7 ${change} \u00B7 ${cap}`;
 }
 
 /** The merged tile: neutral, because it holds many items that moved differently. It links to the full list where there is one. */
-function OthersTile({ placed, words }: { placed: Placed; words: TreemapWords }) {
+function OthersTile({ placed, words, range }: { placed: Placed; words: TreemapWords; range: MapRange }) {
   const { width, height } = placed;
   // "Others" over "19 stocks": two short lines, so it fits a tile too narrow for one long one.
   const fits = width >= 'Others'.length * SYMBOL_CHAR + LABEL_PAD && height >= FULL_MIN_HEIGHT;
@@ -187,7 +205,7 @@ function OthersTile({ placed, words }: { placed: Placed; words: TreemapWords }) 
   );
   return (
     <li className={styles.cell} style={{ left: placed.left, top: placed.top, width, height }}>
-      <Tip label={tooltipText(placed, words)} side="top">
+      <Tip label={tooltipText(placed, words, range)} side="top">
         {words.othersTo === null ? (
           <span {...shared} role="img" tabIndex={0}>
             {text}
@@ -202,13 +220,16 @@ function OthersTile({ placed, words }: { placed: Placed; words: TreemapWords }) 
   );
 }
 
-function Tile({ placed, words }: { placed: Placed; words: TreemapWords }) {
+function Tile({ placed, words, range, asOf }: { placed: Placed; words: TreemapWords; range: MapRange; asOf?: string | null }) {
   const { tile, width, height } = placed;
-  if (!tile) return <OthersTile placed={placed} words={words} />;
-  const colour = tileColour(tile.ret_1d_pct);
-  const change = tile.ret_1d_pct == null ? MISSING : pct(tile.ret_1d_pct, 2);
+  if (!tile) return <OthersTile placed={placed} words={words} range={range} />;
+  const colour = tileColour(tile.change, range, asOf);
+  const change = formatMapChange(tile.change);
   const mode = labelMode(width, height, tile.label, change);
-  const name = tile.ret_1d_pct == null ? `${tile.label}, change not available` : `${tile.label} ${change}`;
+  const name =
+    tile.change == null
+      ? `${tile.label}, ${tile.missingReason ?? 'change not available'}`
+      : `${tile.label} ${change}`;
   const large = width >= LARGE_MIN_WIDTH && height >= LARGE_MIN_HEIGHT;
   const shared = {
     className: styles.tile,
@@ -228,7 +249,7 @@ function Tile({ placed, words }: { placed: Placed; words: TreemapWords }) {
   );
   return (
     <li className={styles.cell} style={{ left: placed.left, top: placed.top, width, height }}>
-      <Tip label={tooltipText(placed, words)} side="top">
+      <Tip label={tooltipText(placed, words, range)} side="top">
         {tile.to === null ? (
           <span {...shared} role="img" tabIndex={0}>
             {text}
@@ -243,7 +264,11 @@ function Tile({ placed, words }: { placed: Placed; words: TreemapWords }) {
   );
 }
 
-function Legend() {
+function Legend({ range, asOf }: { range: MapRange; asOf?: string | null }) {
+  const steps = stepsForRange(range, asOf);
+  const clip = steps[3];
+  const stepText = `${steps.slice(0, -1).map((v) => `${v}%`).join(', ')} and ${clip}%`;
+  const rangeLabel = MAP_RANGE_LABELS[range];
   return (
     <div className={styles.legend} role="group" aria-label="Colour scale">
       <div className={styles.scale}>
@@ -253,22 +278,73 @@ function Legend() {
           ))}
         </span>
         <span className={styles.ends}>
-          <span>{`${MINUS}${CLIP_PCT}% or less`}</span>
-          <span>{`+${CLIP_PCT}% or more`}</span>
+          <span>{`${MINUS}${clip}% or less`}</span>
+          <span>{`+${clip}% or more`}</span>
         </span>
       </div>
       <span className={styles.legendNote}>
-        {`Steps at ${STEP_FROM.slice(0, -1).map((v) => `${v}%`).join(', ')} and ${STEP_FROM[STEP_FROM.length - 1]}%. Grey: under ${STEP_FROM[0]}% either way, or no change figure. Hatched: down.`}
+        {`Steps at ${stepText} (${rangeLabel}). Grey: under ${steps[0]}% either way, or no change figure. Hatched: down.`}
       </span>
     </div>
   );
 }
 
+const MAP_RANGE_OPTIONS: ReadonlyArray<RangePickerOption<MapRange>> = MAP_RANGES.map((value) => ({
+  value,
+  label: value,
+}));
+
+/** Panel width required for the 15-item Segmented control to sit beside the map heading on one line. */
+const MAP_SEGMENTED_MIN_PANEL_WIDTH = 1140;
+
+/** The range picker for a map panel header: measures the panel section to avoid resize loops or layout jump. */
+export function MapRangePicker({ value, onValueChange }: { value: MapRange; onValueChange: (value: MapRange) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const section = ref.current?.closest('section');
+    if (!section) return undefined;
+    const measure = () => {
+      const width = section.clientWidth;
+      if (width > 0) setCompact(width < MAP_SEGMENTED_MIN_PANEL_WIDTH);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} style={{ display: 'inline-flex' }}>
+      <RangePicker
+        label="Range"
+        value={value}
+        onValueChange={onValueChange}
+        options={MAP_RANGE_OPTIONS}
+        compact={compact}
+        align="end"
+      />
+    </div>
+  );
+}
+
 /**
- * Items as tiles: sized by one figure, coloured by the day's change. Tab order follows size, largest first. A tile too
+ * Items as tiles: sized by one figure, coloured by the chosen range's change. Tab order follows size, largest first. A tile too
  * small for its text keeps its name for screen readers and its tooltip. Give a stable `map`: the layout follows it.
  */
-export function Treemap({ map, noteId, words }: { map: readonly TreemapItem[]; noteId: string; words: TreemapWords }) {
+export function Treemap({
+  map,
+  noteId,
+  words,
+  range = '1D',
+  asOf,
+}: {
+  map: readonly TreemapItem[];
+  noteId: string;
+  words: TreemapWords;
+  range?: MapRange;
+  asOf?: string | null;
+}) {
   const ref = useRef<HTMLUListElement>(null);
   const phone = useBand() === 'mobile';
   const size = useElementSize(ref, phone ? PHONE_FALLBACK : FALLBACK);
@@ -280,10 +356,10 @@ export function Treemap({ map, noteId, words }: { map: readonly TreemapItem[]; n
       </VisuallyHidden>
       <ul ref={ref} className={styles.map} role="list">
         {placed.map((p) => (
-          <Tile key={p.id} placed={p} words={words} />
+          <Tile key={p.id} placed={p} words={words} range={range} asOf={asOf} />
         ))}
       </ul>
-      <Legend />
+      <Legend range={range} asOf={asOf} />
     </>
   );
 }

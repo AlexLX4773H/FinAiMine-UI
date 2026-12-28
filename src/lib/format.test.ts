@@ -13,6 +13,7 @@ import {
   sessionDate,
   shares,
   shortDate,
+  dateSeenFrom,
   fullDate,
   istDay,
   istToday,
@@ -252,6 +253,15 @@ describe('sessionDate', () => {
       expect(sessionDate(bad)).toBe('\u2014');
       expect(shortDate(bad)).toBe('\u2014');
     }
+  });
+});
+
+describe('dateSeenFrom', () => {
+  it('shows the year only when it is not the year it is read from', () => {
+    expect(dateSeenFrom('2026-12-31', '2026-12-24')).toBe('31 Dec');
+    expect(dateSeenFrom('2027-12-13', '2026-12-24')).toBe('13 Dec 2027');
+    expect(dateSeenFrom('2027-12-13', undefined)).toBe('13 Dec 2027');
+    expect(dateSeenFrom(null, '2026-12-24')).toBe(fullDate(null));
   });
 });
 

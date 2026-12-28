@@ -5,7 +5,7 @@ const RIBBON = 'SAMPLE DATA \u2014 not real prices';
 
 const ROUTES: ReadonlyArray<{ path: string; title: string | RegExp }> = [
   { path: '/', title: 'Markets' },
-  { path: '/portfolio', title: 'My Portfolio' },
+  { path: '/portfolio', title: /^(My Portfolio|All portfolios)$/ },
   { path: '/stocks', title: 'Stocks' },
   { path: '/stocks/RELIANCE', title: 'RELIANCE' },
   { path: '/funds', title: 'Funds' },

@@ -3,15 +3,14 @@ import { Check, ChartArea, ChartCandlestick, ChartLine, ChevronDown, Ellipsis, M
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Tip } from '../../app/layout/Tip';
 import menu from '../../components/menu.module.css';
+import { RangePicker, type RangePickerOption } from '../../components/RangePicker';
 import { Segmented, type SegmentedOption } from '../../components/Segmented';
-import type { ChartType, Interval, RangeKey } from '../../lib/prefs/schema';
-import { rangeAvailable, unavailableReason, type Bar } from './bars';
+import { FUND_RANGE_KEYS, RANGE_KEYS, type ChartType, type Interval, type RangeKey } from '../../lib/prefs/schema';
+import { intervalUnavailableReason, rangeAvailable, rangeUnavailableReason, type Bar } from './bars';
 import styles from './Toolbar.module.css';
 
 /** What the overflow menu says on a phone, where the drawing column is not shown. */
 const DRAWING_TOOLS_NOTE = 'Drawing tools need a larger screen.';
-
-const RANGES: readonly RangeKey[] = ['1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y', 'All'];
 
 const INTERVALS: ReadonlyArray<SegmentedOption<Interval>> = [
   { value: 'D', label: 'D', name: 'Daily' },
@@ -35,6 +34,13 @@ const TYPES: ReadonlyArray<{ value: ChartType; label: string; Icon: LucideIcon }
 export const ICON_ONLY_BELOW = 1110;
 export const CORE_ICON_ONLY_BELOW = 840;
 export const REDUCED_ICON_ONLY_BELOW = 820;
+
+/**
+ * The 13 range buttons need about 480px on their own. Below these widths the RangePicker switches to a dropdown button
+ * so the toolbar stays on one row without dropping Formula or Compare's words.
+ */
+export const RANGE_DROPDOWN_BELOW = 1280;
+export const REDUCED_RANGE_DROPDOWN_BELOW = 960;
 
 /**
  * Under this width (a phone) the bar is two rows that fill, not three with a button stranded on the last: the ranges and the
@@ -107,6 +113,8 @@ interface ToolbarProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  /** Why 1D and 2D intraday ranges are off (e.g. older server or no intraday prices yet). */
+  intradayUnavailable?: string;
   /** The window is too narrow for the drawing column (design 9.2): the overflow menu says so. */
   drawingToolsHidden?: boolean;
   /**
@@ -148,6 +156,7 @@ export function Toolbar({
   canRedo,
   onUndo,
   onRedo,
+  intradayUnavailable,
   drawingToolsHidden = false,
   reduced = false,
   tableView = false,
@@ -158,11 +167,18 @@ export function Toolbar({
   layouts,
   portalContainer,
 }: ToolbarProps) {
-  const reason = unavailableReason(bars);
-  const rangeOptions: SegmentedOption<RangeKey>[] = RANGES.map((value) => {
+  const keys = reduced ? FUND_RANGE_KEYS : RANGE_KEYS;
+  const rangeOptions: RangePickerOption<RangeKey>[] = keys.map((value) => {
+    if (!reduced && (value === '1D' || value === '2D')) {
+      return { value, label: value, unavailable: intradayUnavailable };
+    }
     const off = !rangeAvailable(bars, value);
-    return { value, label: value, unavailable: off ? reason : undefined };
+    return { value, label: value, unavailable: off ? rangeUnavailableReason(bars, value) : undefined };
   });
+  const intervalOptions: SegmentedOption<Interval>[] = INTERVALS.map((o) => ({
+    ...o,
+    unavailable: intervalUnavailableReason(o.value, range),
+  }));
   const current = TYPES.find((t) => t.value === type);
   const typeLabel = current?.label ?? '';
   const TypeIcon = current?.Icon ?? ChartCandlestick;
@@ -172,6 +188,7 @@ export function Toolbar({
   const [narrow, setNarrow] = useState(false);
   const [phone, setPhone] = useState(false);
   const [wide, setWide] = useState(true);
+  const [rangeWide, setRangeWide] = useState(true);
   // The overflow menu's button, and the layout menu that it opens when the bar has no room for the layout button.
   const moreRef = useRef<HTMLButtonElement>(null);
   const [layoutsOpen, setLayoutsOpen] = useState(false);
@@ -185,13 +202,14 @@ export function Toolbar({
         setNarrow(width < NARROW_BELOW);
         setPhone(width < PHONE_BELOW);
         setWide(width >= COMPACT_BELOW);
+        setRangeWide(width >= (reduced ? REDUCED_RANGE_DROPDOWN_BELOW : RANGE_DROPDOWN_BELOW));
       }
     };
     measure();
     const watcher = new ResizeObserver(measure);
     watcher.observe(el);
     return () => watcher.disconnect();
-  }, []);
+  }, [reduced]);
 
   // A fund's bar has fewer buttons and never runs short of room before its words are gone, so it keeps Layout on the bar.
   const compact = !reduced && !wide;
@@ -206,8 +224,23 @@ export function Toolbar({
   return (
     <div className={styles.bar} ref={barRef} data-reduced={reduced ? 'true' : undefined}>
     <div className={styles.toolbar} data-chart-toolbar data-phone={phone ? 'true' : undefined}>
-      <Segmented label="Range" value={range} onValueChange={onRange} options={rangeOptions} tipContainer={portalContainer} />
-      {!reduced && <Segmented label="Interval" value={interval} onValueChange={onInterval} options={INTERVALS} />}
+      <RangePicker
+        label="Range"
+        value={range}
+        onValueChange={onRange}
+        options={rangeOptions}
+        compact={!rangeWide}
+        portalContainer={portalContainer}
+      />
+      {!reduced && (
+        <Segmented
+          label="Interval"
+          value={interval}
+          onValueChange={onInterval}
+          options={intervalOptions}
+          tipContainer={portalContainer}
+        />
+      )}
       {!reduced && !phone && (
       <DropdownMenu.Root>
         <Tip label="Chart type" side="bottom" container={portalContainer}>

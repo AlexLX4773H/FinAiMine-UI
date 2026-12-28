@@ -45,6 +45,7 @@ test('a broker file is read, checked, requires a name, and is saved as a new por
   await page.getByLabel('Portfolio name').fill('Kite');
   await page.getByRole('button', { name: 'Save 2 holdings' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Kite' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Portfolio: Kite' })).toBeVisible();
   await expect(page.getByText('Holdings · 2', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
@@ -103,11 +104,13 @@ test('the portfolio switcher switches with radio semantics, keeps ?p=, and remem
   await expect(READY['/portfolio'](page)).toBeVisible();
 
   const trigger = page.getByRole('button', { name: 'Portfolio: All portfolios' });
+  await expect(page.getByRole('heading', { level: 1, name: 'All portfolios' })).toBeVisible();
   await trigger.click();
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitemradio', { name: /All portfolios/ })).toHaveAttribute('aria-checked', 'true');
   await menu.getByRole('menuitemradio', { name: /Long term/ }).click();
   await expect(page).toHaveURL(/\?p=sample-2$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Long term' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Portfolio: Long term' })).toBeVisible();
 
   // Leave via sidebar and come back: remembered portfolio stays selected.
@@ -162,6 +165,38 @@ test('no page or open switcher scrolls sideways at 360px wide', async ({ page },
   await page.getByRole('button', { name: 'Portfolio: All portfolios' }).click();
   await expect(page.getByRole('menu')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('maps switch timeframes cleanly without horizontal overflow', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  const niftyMap = page.getByRole('region', { name: /Nifty 50 map/ });
+  await expect(niftyMap).toBeVisible();
+  const niftyRange = niftyMap.getByRole('radiogroup', { name: 'Range' }).or(niftyMap.getByRole('button', { name: /^Range:/ }));
+  await expect(niftyRange).toBeVisible();
+  if (await niftyMap.getByRole('button', { name: /^Range:/ }).isVisible()) {
+    await niftyMap.getByRole('button', { name: /^Range:/ }).click();
+    await page.getByRole('menuitemradio', { name: '1Y' }).click();
+  } else {
+    await niftyMap.getByRole('radio', { name: '1Y' }).click();
+  }
+  await expect(niftyMap.getByRole('heading', { level: 2 })).toContainText('colour = 1-year change');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  await page.goto('/portfolio');
+  await expect(READY['/portfolio'](page)).toBeVisible();
+  const holdingsMap = page.getByRole('region', { name: /Map · size = value/ });
+  await expect(holdingsMap).toBeVisible();
+  await expect(holdingsMap.getByText('Shows the price change over the chosen time, not your own profit or loss.')).toBeVisible();
+  if (await holdingsMap.getByRole('button', { name: /^Range:/ }).isVisible()) {
+    await holdingsMap.getByRole('button', { name: /^Range:/ }).click();
+    await page.getByRole('menuitemradio', { name: '1Y' }).click();
+  } else {
+    await holdingsMap.getByRole('radio', { name: '1Y' }).click();
+  }
+  await expect(holdingsMap.getByRole('heading', { level: 2 })).toContainText('colour = 1-year change');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  expect(errors).toEqual([]);
 });
 
 test('a second tab masks the page, open upload dialog portal and toasts during a sibling switch, and keeps the draft when confirmed', async ({ context }, testInfo) => {

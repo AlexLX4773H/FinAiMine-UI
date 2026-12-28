@@ -175,11 +175,30 @@ export interface Movers {
   most_news: StockRow[];
 }
 
+export type MapRange =
+  | '1D'
+  | '2D'
+  | '1W'
+  | '2W'
+  | '1M'
+  | '2M'
+  | '3M'
+  | '6M'
+  | 'YTD'
+  | '1Y'
+  | '2Y'
+  | '3Y'
+  | '5Y'
+  | '10Y'
+  | 'All';
+
 export interface MapTile {
   symbol: string;
   name: string;
   market_cap: number | null;
   ret_1d_pct: number | null;
+  /** Absent on older Data servers. New servers send all 15 keys; null means history is too short. */
+  returns_pct?: Partial<Record<MapRange, number | null>>;
 }
 
 export interface SessionCounts {
@@ -293,6 +312,21 @@ export interface StockFundamentals {
 
 export type SentimentDay = DayCounts & { avg: number | null };
 
+export type StockForecastDirection = 'UP' | 'DOWN';
+
+export type PredictionHorizonId = '1D' | '2D' | '1W' | '2W' | '1M' | '3M' | '6M' | '1Y';
+
+export interface StockForecast {
+  horizon: PredictionHorizonId;
+  sessions: number;
+  experimental: boolean;
+  as_of_date: string;
+  target_date: string;
+  direction: StockForecastDirection;
+  predicted_return_pct: number;
+  implied_close: number;
+}
+
 export interface StockDetail extends Provenance {
   symbol: string;
   ticker: string;
@@ -300,6 +334,8 @@ export interface StockDetail extends Provenance {
   quote: StockQuote;
   technicals: StockTechnicals;
   model: StockModel | null;
+  /** Eight horizon forecasts when available. Absent on older Data servers. */
+  forecasts?: StockForecast[] | null;
   fundamentals: StockFundamentals | null;
   /** Last 7 dates with data, oldest first. */
   sentiment_daily: SentimentDay[];
@@ -323,6 +359,135 @@ export interface StockHistory extends Provenance {
   symbol: string;
   /** Oldest first, one per session. */
   bars: StockBar[];
+}
+
+// GET /api/stocks/{symbol}/intraday?sessions=1|2|5
+export type IntradaySessions = 1 | 2 | 5;
+export type IntradayMarket = 'open' | 'closed';
+export type IntradayStatus = 'live' | 'final' | 'delayed' | 'none';
+
+export interface IntradayBar {
+  /** Epoch seconds UTC. */
+  t: number;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  close: number | null;
+  volume: number | null;
+}
+
+export interface StockIntraday {
+  symbol: string;
+  source: string;
+  interval_min: number;
+  /** IST session dates (YYYY-MM-DD), oldest first. */
+  sessions: string[];
+  prev_close: number | null;
+  bars: IntradayBar[];
+  market: IntradayMarket;
+  status: IntradayStatus;
+  updated_at: string | null;
+  next_refresh_at: string | null;
+}
+
+// GET /api/predictions/board, /latest, /stocks/{symbol}
+export interface PredictionHorizon {
+  id: PredictionHorizonId;
+  sessions: number;
+  experimental: boolean;
+}
+
+export interface PredictionScore {
+  counted: number;
+  right: number;
+  right_pct: number | null;
+  always_up_pct: number | null;
+  up_said: number;
+  up_right: number;
+  down_said: number;
+  down_right: number;
+  mean_abs_error_pct: number | null;
+  pending: number;
+  days: number | null;
+  stocks: number | null;
+  periods: number | null;
+  from: string | null;
+  to: string | null;
+}
+
+export interface PredictionModelScore {
+  horizon: PredictionHorizonId;
+  live: PredictionScore;
+  backtest: PredictionScore | null;
+}
+
+export interface PredictionBoardModel {
+  id: string;
+  label: string;
+  version: string;
+  description: string;
+  active: boolean;
+  scores: PredictionModelScore[];
+}
+
+export interface PredictionBoard extends Provenance {
+  default_model: string;
+  horizons: PredictionHorizon[];
+  models: PredictionBoardModel[];
+}
+
+export interface PredictionPrevious {
+  as_of_date: string;
+  direction: StockForecastDirection;
+  predicted_return_pct: number;
+}
+
+export interface PredictionLatestGuess {
+  symbol: string;
+  name: string;
+  logo_url: string | null;
+  as_of_date: string;
+  target_date: string;
+  direction: StockForecastDirection;
+  predicted_return_pct: number;
+  close: number;
+  implied_close: number;
+  previous: PredictionPrevious | null;
+}
+
+export interface PredictionLatest extends Provenance {
+  model: string;
+  horizon: PredictionHorizonId;
+  run_at: string | null;
+  guesses: PredictionLatestGuess[];
+}
+
+export type PredictionResult = 'pending' | 'right' | 'wrong' | 'not_counted';
+export type PredictionReason = null | 'repeat' | 'late' | 'no_price' | 'price_break';
+
+export interface PredictionStockGuess {
+  as_of_date: string;
+  issued_at: string;
+  target_date: string;
+  target_final: boolean;
+  direction: StockForecastDirection;
+  predicted_return_pct: number;
+  close: number;
+  implied_close: number;
+  realized_return_pct: number | null;
+  result: PredictionResult;
+  reason: PredictionReason;
+}
+
+export interface PredictionStockHistory {
+  symbol: string;
+  name: string;
+  model: string;
+  horizon: PredictionHorizonId;
+  source: string;
+  score: PredictionScore;
+  /** Newest first. */
+  guesses: PredictionStockGuess[];
 }
 
 // GET /api/index/nifty50/history
@@ -499,6 +664,8 @@ export interface PortfolioHolding {
   weight_pct: number | null;
   day_change: number | null;
   day_pct: number | null;
+  /** Absent on older Data servers. New servers send all 15 keys; null means history is too short. */
+  returns_pct?: Partial<Record<MapRange, number | null>>;
   pnl: number | null;
   pnl_pct: number | null;
   spark_30: Spark;

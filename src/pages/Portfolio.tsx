@@ -53,7 +53,7 @@ function resolveSelected(portfolios: readonly PortfolioItem[], asked: string | n
   return ALL_PORTFOLIOS;
 }
 
-function Panels({ data, title, showModel, onRetry }: { data: PortfolioOverview; title: string; showModel: boolean; onRetry: () => void }) {
+function Panels({ data, showModel, onRetry }: { data: PortfolioOverview; showModel: boolean; onRetry: () => void }) {
   const { sentiment, model } = data;
   const news = sentiment && sentiment.daily_14.some((d) => d.bullish + d.bearish + d.neutral > 0) ? sentiment : null;
   const estimates = showModel && model && model.rows_total > 0 ? model : null;
@@ -62,7 +62,7 @@ function Panels({ data, title, showModel, onRetry }: { data: PortfolioOverview; 
       <TrackingNotice holdings={data.holdings} />
       <div className={page.grid}>
         <div className={page.nifty}>
-          <ValuePanel data={data} title={title} onRetry={onRetry} />
+          <ValuePanel data={data} title="Portfolio value" onRetry={onRetry} />
         </div>
         <div className={page.breadth}>
           <HoldingsBreadth data={data} onRetry={onRetry} />
@@ -74,7 +74,7 @@ function Panels({ data, title, showModel, onRetry }: { data: PortfolioOverview; 
           <HoldingsMovers holdings={data.holdings} onRetry={onRetry} />
         </div>
         <div className={page.wide}>
-          <HoldingsMap holdings={data.holdings} onRetry={onRetry} />
+          <HoldingsMap holdings={data.holdings} asOf={data.as_of} onRetry={onRetry} />
         </div>
         <div className={estimates ? page.sentiment : page.wide}>
           <PanelFrame
@@ -193,6 +193,9 @@ export default function Portfolio() {
   const close = () => setDialog(null);
   const retry = () => void overview.refetch();
   const dated = data ? asOf(data) : null;
+  const showPortfolioHeading =
+    !missingAccountId && !list.isError && !overview.isError && list.data !== undefined && selected !== null && data !== undefined;
+  const heading = showPortfolioHeading ? selectedLabel : 'My Portfolio';
   const limitReason = `You have the maximum of ${maxPortfolios} portfolios. Delete one to add another.`;
 
   const restoreTo =
@@ -208,8 +211,12 @@ export default function Portfolio() {
     <div className={page.page}>
       <header className={page.header}>
         <div className={styles.titles}>
-          <h1 className={page.title}>My Portfolio</h1>
-          {selected && (dated ? <p className={page.asOf}>{dated}</p> : !data && !overview.isError && <Skeleton width={152} height={16} />)}
+          <h1 className={styles.portfolioTitle}>{heading}</h1>
+          {showPortfolioHeading ? (
+            <p className={page.asOf}>{dated ? `My Portfolio \u00B7 ${dated}` : 'My Portfolio'}</p>
+          ) : (
+            selected && !data && !overview.isError && !missingAccountId && <Skeleton width={152} height={16} />
+          )}
         </div>
         {portfolios.length > 0 && selected && (
           <div className={styles.controls}>
@@ -304,11 +311,11 @@ export default function Portfolio() {
       ) : overview.isError ? (
         <div className={data ? undefined : page.failure}>
           <PanelError error={overview.error} onRetry={retry} dataUpdatedAt={overview.dataUpdatedAt}>
-            {data && <Panels data={data} title={selectedLabel} showModel={showModel} onRetry={retry} />}
+            {data && <Panels data={data} showModel={showModel} onRetry={retry} />}
           </PanelError>
         </div>
       ) : data ? (
-        <Panels data={data} title={selectedLabel} showModel={showModel} onRetry={retry} />
+        <Panels data={data} showModel={showModel} onRetry={retry} />
       ) : (
         <PanelsSkeleton />
       )}

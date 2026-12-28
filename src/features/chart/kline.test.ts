@@ -798,7 +798,7 @@ describe('createKlineEngine indicators', () => {
     const engine = createKlineEngine(document.createElement('div'));
     engine.addIndicator(config({ id: 'delivery_pct', kind: 'delivery_pct', params: [], pane: 'own' }));
     engine.addIndicator(config({ id: 'delivery_spikes', kind: 'delivery_spikes', params: [], pane: 'price' }));
-    expect(library.createIndicator.mock.calls.map(([c]) => (c as { name: string }).name)).toEqual(['FINAI_CLOSE', 'FINAI_COMPARE', 'FINAI_DELIVERY', 'FINAI_SPIKES']);
+    expect(library.createIndicator.mock.calls.map(([c]) => (c as { name: string }).name)).toEqual(['FINAI_CLOSE', 'FINAI_PREV_CLOSE', 'FINAI_COMPARE', 'FINAI_DELIVERY', 'FINAI_SPIKES']);
   });
 
   it('ignores a kind it does not know', () => {
@@ -1114,8 +1114,8 @@ describe('createKlineEngine compare', () => {
     library.createIndicator.mockClear();
     createKlineEngine(document.createElement('div'));
     const made = library.createIndicator.mock.calls.map(([c, stack]) => [(c as { name: string }).name, stack]);
-    expect(made).toEqual([['FINAI_CLOSE', true], ['FINAI_COMPARE', true]]);
-    expect(library.createIndicator.mock.calls[1][0]).toMatchObject({ id: 'finai_compare', paneId: 'candle_pane', extendData: { lines: {} } });
+    expect(made).toEqual([['FINAI_CLOSE', true], ['FINAI_PREV_CLOSE', true], ['FINAI_COMPARE', true]]);
+    expect(library.createIndicator.mock.calls[2][0]).toMatchObject({ id: 'finai_compare', paneId: 'candle_pane', extendData: { lines: {} } });
   });
 
   it('does nothing to a chart that has no compare series when it is told there are none', () => {

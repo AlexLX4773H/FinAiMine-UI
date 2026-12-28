@@ -1,0 +1,122 @@
+import { Change } from '../../components/Change';
+import { CompanyLogo } from '../../components/CompanyLogo';
+import { EmptyState } from '../../components/EmptyState';
+import type { PredictionLatest, PredictionLatestGuess } from '../../data/contract';
+import { dateSeenFrom, inr, shortDate } from '../../lib/format';
+import { PanelFrame } from '../markets/Panel';
+import { formatPreviousGuess } from './helpers';
+import styles from './Predictions.module.css';
+
+function GuessColumn({
+  title,
+  direction,
+  rows,
+  selectedStock,
+  onSelectStock,
+}: {
+  title: string;
+  direction: 'UP' | 'DOWN';
+  rows: readonly PredictionLatestGuess[];
+  selectedStock: string | null;
+  onSelectStock: (symbol: string) => void;
+}) {
+  const up = direction === 'UP';
+  return (
+    <div className={styles.listCol}>
+      <h3 className={styles.dirHeading}>
+        <span className={up ? styles.glyphUp : styles.glyphDown} aria-hidden="true">
+          {up ? '\u25B2' : '\u25BC'}
+        </span>
+        {title}
+      </h3>
+      {rows.length === 0 ? (
+        <p className={styles.note}>{up ? 'No stocks guessed up.' : 'No stocks guessed down.'}</p>
+      ) : (
+        <ul className={styles.guessList} aria-label={title}>
+          {rows.map((g) => {
+            const active = selectedStock?.toUpperCase() === g.symbol.toUpperCase();
+            return (
+              <li key={g.symbol} className={styles.guessRow} data-selected={active ? 'true' : undefined}>
+                <div className={styles.guessLeft}>
+                  <CompanyLogo name={g.symbol} url={g.logo_url} size={20} />
+                  <div className={styles.guessWho}>
+                    <button
+                      type="button"
+                      className={styles.guessSymbol}
+                      data-stock-symbol={g.symbol.toUpperCase()}
+                      aria-pressed={active}
+                      onClick={() => onSelectStock(g.symbol)}
+                    >
+                      {g.symbol}
+                    </button>
+                    <span className={styles.guessName} title={g.name}>
+                      {g.name}
+                    </span>
+                  </div>
+                </div>
+                <div className={styles.guessRight}>
+                  <span className={styles.guessPrimary}>
+                    <span>{up ? 'Up' : 'Down'}</span>
+                    <Change value={g.predicted_return_pct} pct glyph />
+                  </span>
+                  <span className={styles.guessMeta}>
+                    {`${inr(g.implied_close)} · for about ${dateSeenFrom(g.target_date, g.as_of_date)}`}
+                  </span>
+                  <span className={styles.guessMeta}>{formatPreviousGuess(g.previous)}</span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Side-by-side Going up and Going down lists, each sorted by magnitude descending. */
+export function LatestGuessesPanel({
+  latest,
+  selectedStock,
+  onSelectStock,
+  onRetry,
+}: {
+  latest: PredictionLatest;
+  selectedStock: string | null;
+  onSelectStock: (symbol: string) => void;
+  onRetry: () => void;
+}) {
+  const bySize = (a: PredictionLatestGuess, b: PredictionLatestGuess) =>
+    Math.abs(b.predicted_return_pct) - Math.abs(a.predicted_return_pct) || a.symbol.localeCompare(b.symbol);
+  const goingUp = latest.guesses.filter((g) => g.direction === 'UP').sort(bySize);
+  const goingDown = latest.guesses.filter((g) => g.direction === 'DOWN').sort(bySize);
+  const runDate = latest.as_of ? shortDate(latest.as_of) : null;
+
+  return (
+    <PanelFrame
+      name="Latest guesses"
+      title={runDate ? `Latest guesses · ${latest.horizon} · ${runDate}` : `Latest guesses · ${latest.horizon}`}
+      onRetry={onRetry}
+    >
+      {latest.guesses.length === 0 ? (
+        <EmptyState title="No guesses yet">Guesses appear once a model run finishes for this horizon.</EmptyState>
+      ) : (
+        <div className={styles.split}>
+          <GuessColumn
+            title="Going up"
+            direction="UP"
+            rows={goingUp}
+            selectedStock={selectedStock}
+            onSelectStock={onSelectStock}
+          />
+          <GuessColumn
+            title="Going down"
+            direction="DOWN"
+            rows={goingDown}
+            selectedStock={selectedStock}
+            onSelectStock={onSelectStock}
+          />
+        </div>
+      )}
+    </PanelFrame>
+  );
+}

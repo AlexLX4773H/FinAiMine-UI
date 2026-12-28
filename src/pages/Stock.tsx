@@ -67,7 +67,9 @@ export default function Stock() {
   }, [stock.data, stock.isError, stock.error, stock.dataUpdatedAt, refetchStock, bars, niftyHistory, range]);
   // One function for as long as the symbol is the same, so the table (which only draws again for a change) is not drawn for each render of the page.
   const renderTable = useCallback(
-    ({ bars: shown, interval, columns, cell }: TableView) => <ChartTable symbol={name} interval={interval} bars={shown} columns={columns} cell={cell} />,
+    ({ bars: shown, interval, intraday, columns, cell }: TableView) => (
+      <ChartTable symbol={name} intraday={intraday} interval={interval} bars={shown} columns={columns} cell={cell} />
+    ),
     [name],
   );
   const news = useMemo(() => <StockNewsTab symbol={name} />, [name]);

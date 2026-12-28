@@ -1,0 +1,56 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--range-trigger-h, 30px);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  background: none;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-btn);
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.trigger:hover,
+.trigger[aria-expanded='true'],
+.trigger[data-state='open'] {
+  background: var(--surface-2);
+}
+
+.chevron {
+  flex: none;
+  color: var(--silver);
+}
+
+.menu {
+  --menu-min: 140px;
+  max-height: min(360px, calc(100vh - 32px));
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+}
+
+.optionMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.reason {
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: 16px;
+  white-space: normal;
+}
+
+.itemUnavailable {
+  color: var(--silver-dim);
+  cursor: not-allowed;
+}

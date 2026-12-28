@@ -1,9 +1,11 @@
-import { useId } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { EmptyState } from '../../components/EmptyState';
-import type { MarketOverview } from '../../data/contract';
+import type { MapTile, MarketOverview } from '../../data/contract';
+import type { MapRange } from '../../lib/prefs/schema';
 import { Explain } from '../glossary/Explain';
+import { hasReturnsMap, MAP_RANGE_LABELS, tileChange } from './mapColour';
 import { OverviewPanel } from './Panel';
-import { MapSkeleton, Treemap, type TreemapItem, type TreemapWords } from './Treemap';
+import { MapRangePicker, MapSkeleton, Treemap, type TreemapItem, type TreemapWords } from './Treemap';
 import styles from './Treemap.module.css';
 
 const WORDS: TreemapWords = {
@@ -14,16 +16,45 @@ const WORDS: TreemapWords = {
   othersTo: '/stocks',
 };
 
-const selectMap = (o: MarketOverview): TreemapItem[] =>
-  o.map.map((t) => ({
-    id: t.symbol, label: t.symbol, name: t.name, size: t.market_cap, ret_1d_pct: t.ret_1d_pct, to: `/stocks/${encodeURIComponent(t.symbol)}`,
-  }));
+interface MapSlice {
+  rows: readonly MapTile[];
+  hasReturns: boolean;
+  asOf: string | null;
+}
+
+const selectMap = (o: MarketOverview): MapSlice => ({
+  rows: o.map,
+  hasReturns: hasReturnsMap(o.map),
+  asOf: o.as_of,
+});
+
+function toTreemapItems(rows: readonly MapTile[], range: MapRange): TreemapItem[] {
+  return rows.map((t) => {
+    const resolved = tileChange(t, t.ret_1d_pct, range);
+    return {
+      id: t.symbol,
+      label: t.symbol,
+      name: t.name,
+      size: t.market_cap,
+      change: resolved.value,
+      missingReason: resolved.explicitNull ? 'history too short' : undefined,
+      to: `/stocks/${encodeURIComponent(t.symbol)}`,
+    };
+  });
+}
+
+function MapBody({ slice, noteId, range }: { slice: MapSlice; noteId: string; range: MapRange }) {
+  const items = useMemo(() => toTreemapItems(slice.rows, range), [slice.rows, range]);
+  return <Treemap map={items} noteId={noteId} words={WORDS} range={range} asOf={slice.asOf} />;
+}
 
 /**
- * Every Nifty 50 stock as a tile: sized by market cap, coloured by the day's change, each a link to its page.
+ * Every Nifty 50 stock as a tile: sized by market cap, coloured by the chosen range's change, each a link to its page.
  */
 export function NiftyMap() {
   const noteId = useId();
+  const [range, setRange] = useState<MapRange>('1D');
+  const rangeLabel = MAP_RANGE_LABELS[range];
   return (
     <OverviewPanel
       title={
@@ -31,17 +62,18 @@ export function NiftyMap() {
           {'Nifty 50 map \u00B7 size = '}
           <Explain term="market_cap">market cap</Explain>
           {' \u00B7 colour = '}
-          <span className={styles.nowrap}>1-day change</span>
+          <span className={styles.nowrap}>{rangeLabel}</span>
         </>
       }
       name="Nifty 50 map"
       describedBy={noteId}
       select={selectMap}
-      isEmpty={(map) => map.length === 0}
+      isEmpty={(slice) => slice.rows.length === 0}
       empty={<EmptyState title="No stocks to map yet">The map appears once the warehouse holds the Nifty 50 stocks.</EmptyState>}
       skeleton={<MapSkeleton />}
+      action={(slice) => (slice.hasReturns ? <MapRangePicker value={range} onValueChange={setRange} /> : null)}
     >
-      {(map) => <Treemap map={map} noteId={noteId} words={WORDS} />}
+      {(slice) => <MapBody slice={slice} noteId={noteId} range={slice.hasReturns ? range : '1D'} />}
     </OverviewPanel>
   );
 }

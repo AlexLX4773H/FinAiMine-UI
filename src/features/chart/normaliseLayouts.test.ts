@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import '../../styles/tokens.css';
-import { DEFAULTS } from '../../lib/prefs/schema';
+import { DEFAULTS, RANGE_KEYS } from '../../lib/prefs/schema';
 import { FUND_LAYOUT, fundLayoutKey } from './fundLayout';
 import { nextSeriesColor } from './indicators/catalog';
 import { normaliseLayout, normaliseLayouts } from './normaliseLayouts';
@@ -31,6 +31,16 @@ describe('normaliseLayout', () => {
     expect(out.indicators.map((i) => i.color)).toEqual([palette[0], palette[1], palette[3], palette[3], '#336699', palette[0]]);
     // The moved colours are used, so the next one handed out is the free slot.
     expect(nextSeriesColor(out.indicators.flatMap((i) => (i.color === null ? [] : [i.color])).slice(0, 3), palette)).toBe(palette[2]);
+  });
+
+  it('preserves every supported range key including intraday, week, month and year ranges', () => {
+    expect(RANGE_KEYS).toEqual(['1D', '2D', '1W', '2W', '1M', '2M', '3M', '6M', 'YTD', '1Y', '2Y', '3Y', '5Y', '10Y', 'All']);
+    for (const range of RANGE_KEYS) {
+      expect(normaliseLayout({ range }).range).toBe(range);
+    }
+    // Existing saved layouts keep working with the default staying 6M.
+    expect(BUILT_IN.range).toBe('6M');
+    expect(normaliseLayout({ type: 'candles', range: '6M', interval: 'D' }).range).toBe('6M');
   });
 
   it('fills what a partial layout lacks from the built-in default', () => {
@@ -156,9 +166,9 @@ describe('a fund layout in the saved layouts', () => {
     expect(normaliseLayouts({ perSymbol: { [KEY]: { compare: [] } } }).perSymbol[KEY].compare).toEqual([]);
   });
 
-  it('is an area at a daily bar size, with only formulas for indicators, whatever was saved', () => {
-    const out = normaliseLayouts({ perSymbol: { [KEY]: { type: 'candles', interval: 'W', indicators: [RSI, FORMULA, { id: 'delivery_pct', kind: 'delivery_pct', pane: 'own' }] } } });
-    expect(out.perSymbol[KEY]).toMatchObject({ type: 'area', interval: 'D' });
+  it('is an area at a daily bar size, with no intraday range and only formulas for indicators, whatever was saved', () => {
+    const out = normaliseLayouts({ perSymbol: { [KEY]: { type: 'candles', range: '1D', interval: 'W', indicators: [RSI, FORMULA, { id: 'delivery_pct', kind: 'delivery_pct', pane: 'own' }] } } });
+    expect(out.perSymbol[KEY]).toMatchObject({ type: 'area', range: '1Y', interval: 'D' });
     expect(out.perSymbol[KEY].indicators.map((i) => i.id)).toEqual(['formula']);
   });
 
