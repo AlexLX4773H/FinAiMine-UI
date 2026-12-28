@@ -132,6 +132,8 @@ export function SentimentPanel() {
         </>
       }
       name="News sentiment"
+      tileId="markets.sentiment"
+      tileLabel="News sentiment"
       select={selectSentiment}
       isEmpty={(s) => s.last_session.bullish + s.last_session.bearish + s.last_session.neutral === 0}
       empty={<EmptyState title={NO_NEWS}>Counts appear once articles about the Nifty 50 have been scored.</EmptyState>}

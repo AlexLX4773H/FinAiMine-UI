@@ -26,39 +26,48 @@ export function rebasedNifty(points: readonly PortfolioPoint[]): (number | null)
 
 function Figures({ data }: { data: PortfolioOverview }) {
   const { day, pnl } = data;
+  const costNote =
+    pnl.cost === null
+      ? 'No holding has both a recent price and a known cost.'
+      : pnl.counted < data.holdings_total
+        ? `Invested and profit or loss cover ${num(pnl.counted)} of ${plural(data.holdings_total, 'holding', 'holdings')}: only those with both a price and a known cost.`
+        : null;
   return (
-    <div className={`${nifty.figures} ${styles.figures}`}>
-      <div className={`${nifty.figure} ${styles.total}`}>
-        <span className={nifty.caption}>Value</span>
-        <span className={nifty.level}>{data.value === null ? <Missing reason={NO_PRICE} /> : inr(data.value)}</span>
-        {data.holdings_priced < data.holdings_total && (
-          <span className={styles.coverage}>{`${num(data.holdings_priced)} of ${num(data.holdings_total)} holdings priced`}</span>
-        )}
-      </div>
-      <div className={nifty.figure}>
-        <span className={nifty.caption}>
-          <Explain term="day_change" value={day.pct}>
-            Day change
-          </Explain>
-        </span>
-        <span className={nifty.move}>
-          <Change value={day.change} rupees missingReason={NO_PRICE} />
-          {day.change !== null && <Change value={day.pct} pct glyph />}
-        </span>
-      </div>
-      <div className={nifty.figure}>
-        <span className={nifty.caption}>Profit or loss</span>
-        <span className={nifty.move}>
-          <Change value={pnl.amount} rupees missingReason="No priced holding has a known cost" />
-          {pnl.amount !== null && <Change value={pnl.pct} pct glyph missingReason="The cost is zero" />}
-        </span>
-        {pnl.cost !== null && (
-          <span className={styles.coverage}>
-            {`on ${inr(pnl.cost)} paid`}
-            {pnl.counted < data.holdings_priced && ` for ${plural(pnl.counted, 'holding', 'holdings')} with a known cost`}
+    <div className={styles.figuresBlock}>
+      <div className={`${nifty.figures} ${styles.figures}`}>
+        <div className={nifty.figure}>
+          <span className={nifty.caption}>Value</span>
+          <span className={nifty.level}>{data.value === null ? <Missing reason={NO_PRICE} /> : inr(data.value)}</span>
+          {data.holdings_priced < data.holdings_total && (
+            <span className={styles.coverage}>{`${num(data.holdings_priced)} of ${plural(data.holdings_total, 'holding', 'holdings')} priced`}</span>
+          )}
+        </div>
+        <div className={nifty.figure}>
+          <span className={nifty.caption}>Invested</span>
+          <span className={nifty.level}>
+            {pnl.cost === null ? <Missing reason="No holding has both a recent price and a known cost" /> : inr(pnl.cost)}
           </span>
-        )}
+        </div>
+        <div className={nifty.figure}>
+          <span className={nifty.caption}>
+            <Explain term="day_change" value={day.pct}>
+              Day change
+            </Explain>
+          </span>
+          <span className={nifty.move}>
+            <Change value={day.change} rupees missingReason={NO_PRICE} />
+            {day.change !== null && <Change value={day.pct} pct glyph />}
+          </span>
+        </div>
+        <div className={nifty.figure}>
+          <span className={nifty.caption}>Profit or loss</span>
+          <span className={nifty.move}>
+            <Change value={pnl.amount} rupees missingReason="No priced holding has a known cost" />
+            {pnl.amount !== null && <Change value={pnl.pct} pct glyph missingReason="The cost is zero" />}
+          </span>
+        </div>
       </div>
+      {costNote && <p className={styles.coverage}>{costNote}</p>}
     </div>
   );
 }
@@ -73,6 +82,8 @@ export function ValuePanel({ data, title, onRetry }: { data: PortfolioOverview; 
     <PanelFrame
       name="Value"
       title={title}
+      tileId="portfolio.value"
+      tileLabel="Portfolio value"
       onRetry={onRetry}
       action={
         points.length > 0 ? (

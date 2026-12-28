@@ -1,0 +1,487 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Groww-inspired quarter tabs row */
+.tabList {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.tabTrigger {
+  flex: 1 0 auto;
+  min-height: 30px;
+  padding: 0 var(--space-1);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition:
+    color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.tabTrigger:hover {
+  color: var(--platinum);
+}
+
+.tabTrigger[data-state='active'] {
+  color: var(--gold-bright);
+  border-bottom-color: var(--gold);
+}
+
+.tabTrigger:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+  border-radius: var(--radius-input);
+}
+
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+.tabPanel[hidden] {
+  display: none;
+}
+
+.tabPanel:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+  border-radius: var(--radius-input);
+}
+
+/* Shareholding bars */
+.barList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.barRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.barHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.barLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--platinum);
+  font-weight: 500;
+}
+
+.barSwatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.barFigures {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.barValue {
+  color: var(--platinum);
+  font-weight: 600;
+}
+
+.barDelta {
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.track {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width var(--dur) var(--ease);
+}
+
+.fillPromoters {
+  background: var(--series-1);
+}
+
+.fillPublic {
+  background: var(--silver);
+}
+
+.fillDii {
+  background: var(--series-4);
+}
+
+.fillFii {
+  background: var(--series-3);
+}
+
+/* Older quarters disclosure table */
+.historyWrap {
+  max-height: 168px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+}
+
+.historyTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+.historyTable th,
+.historyTable td {
+  padding: 6px var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.historyTable th:first-child,
+.historyTable td:first-child {
+  text-align: left;
+  color: var(--silver);
+}
+
+.historyTable thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--silver-dim);
+  font-weight: 500;
+}
+
+.historyTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.textBtn {
+  align-self: flex-start;
+  min-height: 24px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--silver);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  border-radius: var(--radius-input);
+}
+
+.textBtn:hover {
+  color: var(--platinum);
+}
+
+.textBtn:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+
+/* Notes and source footer */
+.note {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.scopeTag {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  color: var(--silver);
+  font-size: var(--t-xs);
+  line-height: 18px;
+}
+
+.errorRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+/* Financial performance controls & headline */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  font-variant-numeric: tabular-nums;
+}
+
+.summaryLabel {
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.summaryMain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+
+.summaryValue {
+  color: var(--platinum);
+  font-size: var(--t-md);
+  line-height: var(--t-md-lh);
+  font-weight: 600;
+}
+
+.summaryChange {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--silver);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.changeWord {
+  color: var(--silver-dim);
+}
+
+.changeUp {
+  color: var(--up);
+}
+
+.changeDown {
+  color: var(--down);
+}
+
+/* Financial bar chart with honest zero baseline */
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chartPlot {
+  display: grid;
+  gap: var(--space-2);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.chartScroll {
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.barCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 44px;
+  padding: var(--space-1) 2px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-input);
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.barCol:hover {
+  background: var(--surface-2);
+}
+
+.barCol[aria-pressed='true'] {
+  background: var(--surface-2);
+  border-color: var(--gold);
+}
+
+.barCol:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+}
+
+.barSlotArea {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 112px;
+}
+
+.posHalf {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 0;
+}
+
+.zeroLine {
+  width: 100%;
+  height: 1px;
+  background: var(--border-control);
+  flex: none;
+}
+
+.negHalf {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 0;
+}
+
+.barAmount {
+  font-size: 10px;
+  line-height: 13px;
+  color: var(--silver);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin-bottom: 2px;
+}
+
+.negHalf .barAmount {
+  margin-bottom: 0;
+  margin-top: 2px;
+}
+
+.barRect {
+  width: 24px;
+  max-width: 100%;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+}
+
+.barRectRevenue {
+  background: var(--series-1);
+}
+
+.barRectProfit {
+  background: var(--up);
+}
+
+.barRectLoss {
+  border-radius: 0 0 3px 3px;
+  background-color: var(--down);
+  background-image: var(--hatch);
+  border: 1px dashed var(--down);
+  border-top: 0;
+}
+
+.barRectZero {
+  width: 24px;
+  height: 2px;
+  background: var(--silver-dim);
+}
+
+.barGap {
+  font-size: var(--t-xs);
+  line-height: 1;
+  color: var(--silver-dim);
+  padding-bottom: 4px;
+}
+
+.barPeriod {
+  margin-top: 4px;
+  color: var(--silver-dim);
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.barCol[aria-pressed='true'] .barPeriod {
+  color: var(--gold-bright);
+}
+
+.barCol[aria-pressed='true'] .barAmount {
+  color: var(--platinum);
+}
+
+/* Forced colors: preserve distinction without relying on hue */
+@media (forced-colors: active) {
+  .barRectProfit {
+    border: 2px solid CanvasText;
+  }
+
+  .barRectLoss {
+    border: 2px dashed CanvasText;
+  }
+
+  .fill {
+    background: Highlight;
+  }
+}

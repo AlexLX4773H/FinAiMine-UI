@@ -51,6 +51,7 @@ export function normalisePrefs(raw: unknown): PrefsState {
     screenerColumns: strings(source.screenerColumns) ?? base.screenerColumns,
     recent: recent(source.recent),
     sectionsClosed: strings(source.sectionsClosed) ?? [],
+    tilesClosed: strings(source.tilesClosed) ?? [],
   };
 }
 

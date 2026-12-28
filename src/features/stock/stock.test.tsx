@@ -14,11 +14,24 @@ import { StockHeader } from './StockHeader';
 import { StockNewsTab } from './StockNewsTab';
 import { VsNiftyCard, type NiftyHistory } from './VsNiftyCard';
 
-const source = vi.hoisted(() => ({ me: vi.fn(), news: vi.fn() }));
+const source = vi.hoisted(() => ({
+  me: vi.fn(),
+  news: vi.fn(),
+  stockShareholding: vi.fn(),
+  stockFinancialPerformance: vi.fn(),
+}));
 vi.mock('../../data/source', () => ({ dataSource: source }));
 
 beforeEach(() => {
   source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'reader', predictions: true });
+  source.stockShareholding.mockReset().mockResolvedValue({ symbol: 'RELIANCE', source: 'test', quarters: [] });
+  source.stockFinancialPerformance.mockReset().mockResolvedValue({
+    symbol: 'RELIANCE',
+    source: 'test',
+    scope: null,
+    quarters: [],
+    years: [],
+  });
 });
 
 const MINUS = '\u2212';
@@ -93,10 +106,10 @@ describe('the Details dock', () => {
     mount(<DetailsTab detail={d} bars={noBars} nifty={ready(noNifty)} range={null} />, store);
   const section = (name: RegExp) => screen.getByRole('region', { name });
 
-  it('keeps the six sections in order, VS NIFTY 50 on top', async () => {
+  it('keeps the eight sections in order, VS NIFTY 50 on top', async () => {
     await renderDetails(detail());
     const names = screen.getAllByRole('region').map((r) => r.getAttribute('aria-labelledby') && document.getElementById(r.getAttribute('aria-labelledby') ?? '')?.textContent);
-    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Model', 'Fundamentals', 'Sentiment · 7 days']);
+    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Model', 'Fundamentals', 'Financial performance', 'Shareholding', 'Sentiment · 7 days']);
   });
 
   it('the stock dock links to ask about it', async () => {
@@ -115,7 +128,7 @@ describe('the Details dock', () => {
     expect(model.getByText('+0.64%')).toBeInTheDocument();
     expect(model.getByText('₹2,959.93')).toBeInTheDocument();
     expect(model.getByText(/57\.4% right vs .* always guessing up/)).toBeInTheDocument();
-    expect(model.getByRole('link', { name: /See guess history/ })).toHaveAttribute('href', '/predictions?stock=RELIANCE');
+    expect(model.getByRole('link', { name: /See guess history/ })).toHaveAttribute('href', '/predictions?model=pooled-gb&stock=RELIANCE&horizon=1D');
     expect(model.getByText(NOT_ADVICE)).toBeInTheDocument();
   });
 
@@ -159,7 +172,11 @@ describe('the Details dock', () => {
     await renderDetails(detail({ fundamentals }));
     const f = within(section(/fundamentals/i));
     expect(f.getAllByText(DASH, { exact: false }).length).toBeGreaterThanOrEqual(3);
-    expect(f.getAllByText('Not available: Not reported for FY2026')).toHaveLength(3);
+    // 3 explicitly null + 4 extended optional fields absent on older Data responses.
+    expect(f.getAllByText('Not available: Not reported for FY2026')).toHaveLength(6);
+    expect(
+      f.getByText('Not available: Needs at least three profitable tracked companies in the sector'),
+    ).toBeInTheDocument();
     // A figure that is there is still shown, and none of the missing ones is a zero.
     expect(f.getByText('2.30')).toBeInTheDocument();
     expect(f.queryByText('0.00')).toBeNull();
@@ -169,7 +186,80 @@ describe('the Details dock', () => {
   it('says why every fundamental is missing when the stock has none at all', async () => {
     await renderDetails(detail({ fundamentals: null }));
     const f = within(section(/fundamentals/i));
-    expect(f.getAllByText('Not available: No fundamentals in the warehouse for this stock').length).toBe(7);
+    expect(f.getAllByText('Not available: No fundamentals in the warehouse for this stock').length).toBe(10);
+  });
+
+  it('shows extended fundamentals and plain reasons for loss-making P/E and bank debt/equity', async () => {
+    const loss = detail({
+      fundamentals: {
+        ...detail().fundamentals!,
+        pe: null,
+        eps: -12.96,
+        roe_pct: -21.08,
+        book_value: 56.4,
+        face_value: 1,
+        sector_pe: 58.4,
+        sector: 'Consumer Services',
+        industry: 'E-Retail / E-Commerce',
+        scope: 'consolidated',
+        metric_sources: { roe_pct: 'nse' },
+      },
+    });
+    const first = await renderDetails(loss);
+    const f = within(section(/fundamentals/i));
+    expect(f.getByText('ROE')).toBeInTheDocument();
+    expect(f.getByText(`${MINUS}21.08%`)).toBeInTheDocument();
+    expect(f.getByText('Book value')).toBeInTheDocument();
+    expect(f.getByText('₹56.40')).toBeInTheDocument();
+    expect(f.getByText('Sector P/E')).toBeInTheDocument();
+    expect(f.getByText('58.40')).toBeInTheDocument();
+    expect(f.getByText('Face value')).toBeInTheDocument();
+    expect(f.getByText('Not available: Not meaningful when earnings are zero or negative')).toBeInTheDocument();
+    expect(f.getByText('Source: NSE filings')).toBeInTheDocument();
+    first.unmount();
+
+    const bank = detail({
+      fundamentals: {
+        ...detail().fundamentals!,
+        debt_to_equity: null,
+        industry: 'Private Sector Bank',
+      },
+    });
+    await renderDetails(bank);
+    expect(within(section(/fundamentals/i)).getByText('Not available: Not used for banks')).toBeInTheDocument();
+  });
+
+  it('lists only the real sources from metric_sources under Fundamentals', async () => {
+    const mixed = detail({
+      fundamentals: {
+        ...detail().fundamentals!,
+        metric_sources: { roe_pct: 'NSE', dividend_yield_pct: 'Yahoo', pe: 'calculated' },
+      },
+    });
+    const first = await renderDetails(mixed);
+    expect(within(section(/fundamentals/i)).getByText('Source: NSE filings, Yahoo Finance')).toBeInTheDocument();
+    first.unmount();
+
+    const yahooOnly = detail({
+      fundamentals: {
+        ...detail().fundamentals!,
+        scope: 'consolidated',
+        metric_sources: { eps: 'Yahoo' },
+      },
+    });
+    const second = await renderDetails(yahooOnly);
+    expect(within(section(/fundamentals/i)).getByText('Source: Yahoo Finance')).toBeInTheDocument();
+    second.unmount();
+
+    const emptySources = detail({
+      fundamentals: {
+        ...detail().fundamentals!,
+        scope: 'consolidated',
+        metric_sources: {},
+      },
+    });
+    await renderDetails(emptySources);
+    expect(within(section(/fundamentals/i)).queryByText(/^Source:/)).toBeNull();
   });
 
   it('collapses a section, and remembers it across a remount', async () => {
@@ -225,7 +315,7 @@ describe('the Details dock', () => {
     const names = screen
       .getAllByRole('region')
       .map((r) => r.getAttribute('aria-labelledby') && document.getElementById(r.getAttribute('aria-labelledby') ?? '')?.textContent);
-    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Fundamentals', 'Sentiment · 7 days']);
+    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Fundamentals', 'Financial performance', 'Shareholding', 'Sentiment · 7 days']);
     expect(screen.queryByText(/No estimate for this stock yet\./)).toBeNull();
     first.unmount();
 

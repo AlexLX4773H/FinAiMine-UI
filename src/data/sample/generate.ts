@@ -1,6 +1,7 @@
 // The sample DataSource: a deterministic, contract-conforming world for sample mode and the Playwright tests.
 // Every number is synthetic. See universe.ts for what is real (names) and what is not (everything else).
 
+import { createCalculatorSampleSource } from '../../features/fundsCalculator/sample';
 import type {
   FundNav,
   FundsResponse,
@@ -12,6 +13,7 @@ import type {
 } from '../contract';
 import { ActionError, NotFoundError } from '../errors';
 import type { DataSource } from '../types';
+import { buildSampleFinancialPerformance, buildSampleShareholding } from './companyFinancials';
 import { SAMPLE_AS_OF } from './dates';
 import { buildSampleIntraday } from './intraday';
 import { newsResponse } from './news';
@@ -113,6 +115,8 @@ export function createSampleSource(seed = 20261209): DataSource {
       return { ...history, bars: inRange(history.bars, range) };
     },
     stockIntraday: async (symbol, sessions) => buildSampleIntraday(seed, get(), symbol, sessions),
+    stockShareholding: async (symbol, limit) => buildSampleShareholding(seed, get(), symbol, limit),
+    stockFinancialPerformance: async (symbol) => buildSampleFinancialPerformance(seed, get(), symbol),
     predictionsBoard: async () => buildSampleBoard(seed, get()),
     predictionsLatest: async ({ model, horizon }) => buildSampleLatest(seed, get(), model, horizon),
     predictionsStock: async (symbol, { model, horizon }) => buildSampleStockPredictions(seed, get(), symbol, model, horizon),
@@ -146,5 +150,6 @@ export function createSampleSource(seed = 20261209): DataSource {
       requested: (symbol) => requests.has(symbol),
       request: requestTracking,
     }),
+    ...createCalculatorSampleSource(seed),
   };
 }

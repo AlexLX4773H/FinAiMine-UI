@@ -1,3 +1,4 @@
+import { createCalculatorHttpSource } from '../features/fundsCalculator/api';
 import type {
   AccessRequest,
   AccessRequestRole,
@@ -305,6 +306,10 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
       });
       return readJson(res);
     },
+    stockShareholding: (symbol, limit) =>
+      get(`/api/stocks/${id(symbol)}/shareholding${query([['limit', limit]])}`),
+    stockFinancialPerformance: (symbol) =>
+      get(`/api/stocks/${id(symbol)}/financial-performance`),
     predictionsBoard: async () => {
       const res = await sendRequest(fetchFn, `${root}/api/predictions/board`, {
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
@@ -419,5 +424,6 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
     deletePortfolio: async (portfolioId, version, expectedUser, expectedAccountId) => {
       await portfolioCall(`/api/me/portfolios/${id(portfolioId)}/delete`, expectedUser, expectedAccountId, { version });
     },
+    ...createCalculatorHttpSource(baseUrl, fetchFn),
   };
 }

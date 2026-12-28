@@ -13,15 +13,18 @@ import { Explain } from '../glossary/Explain';
 import type { TermId } from '../glossary/terms';
 import { counts, Strip } from '../markets/SentimentPanel';
 import styles from './DetailsTab.module.css';
+import { FinancialPerformanceSection } from './FinancialPerformanceSection';
 import { Section } from './Section';
+import { ShareholdingSection } from './ShareholdingSection';
 import { useSections } from './useSections';
 import { VsNiftyCard, type NiftyHistory } from './VsNiftyCard';
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const NOT_ADVICE = 'Not financial advice.';
 const NOT_YET = 'Not in the warehouse yet';
 const NO_SESSION = 'Not in the warehouse for this session';
 
-type SectionId = 'vs_nifty' | 'session' | 'technicals' | 'model' | 'fundamentals' | 'sentiment';
+type SectionId = 'vs_nifty' | 'session' | 'technicals' | 'model' | 'fundamentals' | 'financial_performance' | 'shareholding' | 'sentiment';
 
 interface RowProps {
   label: ReactNode;
@@ -212,14 +215,14 @@ function ModelBody({
         <dl className={styles.list}>
           <Row label={explained('direction_accuracy', 'Next-day record', model.test_direction_accuracy_pct)}>{trackRecord}</Row>
           <Row label={explained('baseline', 'Baseline')}>always guessing up</Row>
-          <Row label="Model">{model.model_version}</Row>
+          <Row label="Model">{`Market-wide (${model.model_version})`}</Row>
           <Row label="Trained through">
             {model.train_end_date === null ? <Missing reason={NOT_YET} focusable={false} /> : fullDate(model.train_end_date)}
           </Row>
           <Row label="As of">{fullDate(model.as_of_date)}</Row>
         </dl>
       )}
-      <Link className={styles.link} to={`/predictions?stock=${encodeURIComponent(symbol)}`}>
+      <Link className={styles.link} to={`/predictions?model=pooled-gb&stock=${encodeURIComponent(symbol)}&horizon=1D`}>
         See guess history {'\u2192'}
       </Link>
       <p className={styles.advice}>{NOT_ADVICE}</p>
@@ -227,41 +230,135 @@ function ModelBody({
   );
 }
 
-const FUNDAMENTAL_ROWS: ReadonlyArray<{ key: keyof StockFundamentals; term: TermId; label: string; text: (v: number) => string }> = [
-  { key: 'pe', term: 'pe', label: 'P/E', text: (v) => num(v, 1) },
-  { key: 'pb', term: 'pb', label: 'P/B', text: (v) => num(v, 2) },
-  { key: 'eps', term: 'eps', label: 'EPS', text: rupees },
+interface FundamentalSpec {
+  key: keyof StockFundamentals;
+  term?: TermId;
+  label: string;
+  title?: string;
+  text: (v: number) => string;
+}
+
+const FUNDAMENTAL_PRIMARY: readonly FundamentalSpec[] = [
   { key: 'market_cap', term: 'market_cap', label: 'Market cap', text: inrBig },
+  { key: 'roe_pct', label: 'ROE', title: "Return on equity: past 12 months' profit as a percent of shareholders' equity", text: percent },
+  { key: 'pe', term: 'pe', label: 'P/E ratio (TTM)', text: (v) => num(v, 2) },
+  { key: 'eps', term: 'eps', label: 'EPS (TTM)', text: rupees },
+  { key: 'pb', term: 'pb', label: 'P/B ratio', text: (v) => num(v, 2) },
   { key: 'dividend_yield_pct', term: 'dividend_yield', label: 'Dividend yield', text: percent },
-  { key: 'profit_margin_pct', term: 'profit_margin', label: 'Profit margin', text: percent },
-  { key: 'debt_to_equity', term: 'debt_equity', label: 'Debt/equity', text: (v) => num(v, 2) },
+  { key: 'book_value', label: 'Book value', title: "Net worth per share: what the company owns minus what it owes, divided by its shares", text: rupees },
+  { key: 'sector_pe', label: 'Sector P/E', title: 'Middle P/E of the profitable companies tracked here in the same sector', text: (v) => num(v, 2) },
+  { key: 'debt_to_equity', term: 'debt_equity', label: 'Debt to equity', text: (v) => num(v, 2) },
+  { key: 'face_value', label: 'Face value', title: 'Original par value of one share recorded by the company', text: rupees },
 ];
 
+const FUNDAMENTAL_SECONDARY: readonly FundamentalSpec[] = [
+  { key: 'profit_margin_pct', term: 'profit_margin', label: 'Profit margin', text: percent },
+  { key: 'revenue', label: 'Revenue', text: inrBig },
+  { key: 'net_income', label: 'Net income', text: inrBig },
+];
+
+function isFundamentalInapplicable(f: StockFundamentals | null, key: keyof StockFundamentals): boolean {
+  if (f === null) return false;
+  if (key === 'pe' && typeof f.eps === 'number' && f.eps <= 0) return true;
+  if (key === 'sector_pe') return true;
+  if (key === 'debt_to_equity' && Boolean(f.industry && /\bbank\b/i.test(f.industry))) return true;
+  return false;
+}
+
+function fundamentalMissingReason(f: StockFundamentals | null, key: keyof StockFundamentals, fallback: string): string {
+  if (f === null) return fallback;
+  if (key === 'pe' && typeof f.eps === 'number' && f.eps <= 0) {
+    return 'Not meaningful when earnings are zero or negative';
+  }
+  if (key === 'debt_to_equity' && f.industry && /\bbank\b/i.test(f.industry)) {
+    return 'Not used for banks';
+  }
+  if (key === 'sector_pe') return 'Needs at least three profitable tracked companies in the sector';
+  return fallback;
+}
+
+const FUNDAMENTAL_SOURCE_LABELS: Record<string, string> = {
+  nse: 'NSE filings',
+  yahoo: 'Yahoo Finance',
+};
+
+const PREFERRED_SOURCE_ORDER = ['NSE filings', 'Yahoo Finance'];
+
+function formatMetricSources(metricSources: Record<string, string> | undefined): string[] {
+  if (!metricSources) return [];
+  const seen = new Set<string>();
+  for (const raw of Object.values(metricSources)) {
+    const trimmed = raw.trim();
+    const key = trimmed.toLowerCase();
+    if (!key || key === 'calculated') continue;
+    seen.add(FUNDAMENTAL_SOURCE_LABELS[key] ?? trimmed);
+  }
+  return [...seen].sort((a, b) => {
+    const ia = PREFERRED_SOURCE_ORDER.indexOf(a);
+    const ib = PREFERRED_SOURCE_ORDER.indexOf(b);
+    if (ia !== -1 || ib !== -1) {
+      return (ia === -1 ? Number.MAX_SAFE_INTEGER : ia) - (ib === -1 ? Number.MAX_SAFE_INTEGER : ib);
+    }
+    return a.localeCompare(b);
+  });
+}
+
 function FundamentalsBody({ f }: { f: StockFundamentals | null }) {
-  const reason = f === null ? 'No fundamentals in the warehouse for this stock' : f.period ? `Not reported for ${f.period}` : 'Not reported for this period';
-  const anyMissing = f === null || FUNDAMENTAL_ROWS.some((r) => typeof f[r.key] !== 'number');
+  const period = f?.period && ISO_DATE.test(f.period) ? fullDate(f.period) : f?.period;
+  const reason = f === null ? 'No fundamentals in the warehouse for this stock' : period ? `Not reported for ${period}` : 'Not reported for this period';
+  const anyMissing = f === null || FUNDAMENTAL_PRIMARY.some((r) => typeof f[r.key] !== 'number' && !isFundamentalInapplicable(f, r.key));
+  const sectorLine = [f?.sector, f?.industry].filter(Boolean).join(' \u00B7 ');
+  const sources = formatMetricSources(f?.metric_sources);
+  const secondaryPresent = f ? FUNDAMENTAL_SECONDARY.filter((r) => typeof f[r.key] === 'number') : [];
+
   return (
     <div className={styles.stack}>
-      {f?.period && (
-        <p className={styles.note}>
-          Figures for <span className={styles.period}>{f.period}</span>
-        </p>
+      {(sectorLine || period) && (
+        <div className={styles.fundMeta}>
+          {sectorLine && <p className={styles.note}>{sectorLine}</p>}
+          {f && period && (
+            <p className={styles.note}>
+              Figures for <span className={styles.period}>{period}</span>
+              {f.scope ? ` \u00B7 ${f.scope === 'consolidated' ? 'Consolidated' : 'Standalone'}` : ''}
+            </p>
+          )}
+        </div>
       )}
-      <dl className={styles.list}>
-        {FUNDAMENTAL_ROWS.map((r) => {
+      <dl className={styles.fundGrid}>
+        {FUNDAMENTAL_PRIMARY.map((r) => {
           const raw = f === null ? null : f[r.key];
+          const val = typeof raw === 'number' ? raw : null;
+          const cellReason = fundamentalMissingReason(f, r.key, reason);
           return (
-            <Row key={r.key} label={explained(r.term, r.label)}>
-              <Figure value={typeof raw === 'number' ? raw : null} text={r.text} reason={reason} />
-            </Row>
+            <div key={r.key} className={styles.fundCell}>
+              <dt className={styles.fundLabel} title={r.title}>
+                {r.term ? explained(r.term, r.label) : r.label}
+              </dt>
+              <dd className={styles.fundValue}>
+                <Figure value={val} text={r.text} reason={cellReason} />
+              </dd>
+            </div>
           );
         })}
       </dl>
+      {secondaryPresent.length > 0 && (
+        <dl className={styles.list}>
+          {secondaryPresent.map((r) => {
+            const val = f ? (f[r.key] as number) : null;
+            return (
+              <Row key={r.key} label={r.term ? explained(r.term, r.label) : r.label}>
+                <Figure value={val} text={r.text} reason={reason} />
+              </Row>
+            );
+          })}
+        </dl>
+      )}
       {anyMissing && (
         <p className={styles.note}>
           <span className={styles.dash}>{'\u2014'}</span> {reason}.
         </p>
       )}
+      {sources.length > 0 && <p className={styles.advice}>Source: {sources.join(', ')}</p>}
     </div>
   );
 }
@@ -357,6 +454,8 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
           <ModelBody symbol={detail.symbol} model={detail.model} forecasts={detail.forecasts} />,
         )}
       {section('fundamentals', 'Fundamentals', <FundamentalsBody f={detail.fundamentals} />)}
+      {section('financial_performance', 'Financial performance', <FinancialPerformanceSection symbol={detail.symbol} enabled={isOpen('financial_performance')} />)}
+      {section('shareholding', 'Shareholding', <ShareholdingSection symbol={detail.symbol} enabled={isOpen('shareholding')} />)}
       {section('sentiment', 'Sentiment · 7 days', <SentimentBody symbol={detail.symbol} days={detail.sentiment_daily} />)}
     </div>
   );

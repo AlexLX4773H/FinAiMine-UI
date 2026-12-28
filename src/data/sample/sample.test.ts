@@ -405,4 +405,33 @@ describe('createSampleSource', () => {
   it('returns a sample user', async () => {
     expect((await source.me()).role).toBe('admin');
   });
+
+  it('provides synthetic shareholding and financial performance including loss-making, bank, and no-filings cases', async () => {
+    const lossFund = (await source.stock(SAMPLE_EDGE.lossMaking)).fundamentals;
+    expect(lossFund?.pe).toBeNull();
+    expect(lossFund?.eps).toBeLessThan(0);
+    expect(lossFund?.roe_pct).toBeLessThan(0);
+    const lossSh = await source.stockShareholding(SAMPLE_EDGE.lossMaking);
+    expect(lossSh.quarters[0].promoters_pct).toBe(0);
+    expect(lossSh.quarters.length).toBeGreaterThanOrEqual(5);
+    const lossFp = await source.stockFinancialPerformance(SAMPLE_EDGE.lossMaking);
+    expect(lossFp.quarters.some((q) => q.profit !== null && q.profit < 0)).toBe(true);
+    expect(lossFp.years.some((y) => y.profit !== null && y.profit < 0)).toBe(true);
+
+    const bankFund = (await source.stock('HDFCBANK')).fundamentals;
+    expect(bankFund?.debt_to_equity).toBeNull();
+
+    const emptySh = await source.stockShareholding(SAMPLE_EDGE.noFilings);
+    const emptyFp = await source.stockFinancialPerformance(SAMPLE_EDGE.noFilings);
+    expect(emptySh.quarters).toEqual([]);
+    expect(emptyFp.quarters).toEqual([]);
+    expect(emptyFp.years).toEqual([]);
+  });
+
+  it('wires calculator sample methods on DataSource', async () => {
+    const found = await source.calculatorSearch('Axis');
+    expect(found.schemes.length).toBeGreaterThan(0);
+    const nav = await source.calculatorNav({ codes: [found.schemes[0].code], start: '2026-01-01', end: '2026-03-31' });
+    expect(nav.schemes[0].nav.length).toBeGreaterThan(0);
+  });
 });

@@ -1,6 +1,6 @@
 import { ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { forwardRef, type ComponentPropsWithoutRef, type MouseEvent } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useMe } from '../../data/queries';
 import { canSeePredictions } from '../../data/session';
 import { useServiceStatus } from '../services/serviceStatus';
@@ -8,6 +8,7 @@ import styles from './Sidebar.module.css';
 import {
   ASSISTANT,
   FUNDS,
+  FUNDS_CALCULATOR,
   MARKETS,
   NAV_ICON_SIZE,
   NAV_ICON_STROKE,
@@ -26,7 +27,7 @@ interface SidebarProps {
   onToggle: () => void;
 }
 
-const BASE_EXPLORE: NavItem[] = [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, TRACKING];
+const BASE_EXPLORE: NavItem[] = [MARKETS, PORTFOLIO, STOCKS, FUNDS, FUNDS_CALCULATOR, NEWS, TRACKING];
 
 const sideClass = (isActive: boolean, disabled = false) =>
   `${styles.item} ${isActive ? styles.active : ''} ${disabled ? styles.disabled : ''}`;
@@ -75,8 +76,9 @@ const WORKING = 'WORKING';
 export function Sidebar({ state, onToggle }: SidebarProps) {
   const showPredictions = canSeePredictions(useMe().data);
   const explore = showPredictions
-    ? [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, PREDICTIONS, TRACKING]
+    ? [MARKETS, PORTFOLIO, STOCKS, FUNDS, FUNDS_CALCULATOR, NEWS, PREDICTIONS, TRACKING]
     : BASE_EXPLORE;
+  const onCalculator = useLocation().pathname === FUNDS_CALCULATOR.to;
   const rail = state === 'rail';
   const labelClass = rail ? styles.srOnly : styles.label;
   const { Icon: AssistantIcon } = ASSISTANT;
@@ -107,7 +109,13 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
                   label={dataUnavailable ? `${label} is unavailable while Data is unreachable` : label}
                   muted={!rail && !dataUnavailable}
                 >
-                  <SideLink to={to} end={end} disabled={dataUnavailable}>
+                  {/* The calculator sits under /funds in the address but has its own entry, so only one of the two is lit. */}
+                  <SideLink
+                    to={to}
+                    end={end}
+                    active={to === FUNDS.to && onCalculator ? false : undefined}
+                    disabled={dataUnavailable}
+                  >
                     <Icon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden className={styles.icon} />
                     <span className={labelClass}>{label}</span>
                   </SideLink>

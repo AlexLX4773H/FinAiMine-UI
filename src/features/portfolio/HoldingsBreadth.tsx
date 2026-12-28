@@ -10,7 +10,7 @@ export function HoldingsBreadth({ data, onRetry }: { data: PortfolioOverview; on
   const { up, down, unchanged, missing } = data.breadth;
   const counted = up + down + unchanged;
   return (
-    <PanelFrame name="Holdings breadth" title="Up and down" onRetry={onRetry}>
+    <PanelFrame name="Holdings breadth" title="Up and down" tileId="portfolio.breadth" tileLabel="Up and down" onRetry={onRetry}>
       {counted === 0 ? (
         <EmptyState title="No day changes yet">They appear once your holdings have two days of prices.</EmptyState>
       ) : (

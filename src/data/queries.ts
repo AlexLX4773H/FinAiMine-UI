@@ -127,6 +127,20 @@ export const useStock = (symbol: string) =>
 export const useStockHistory = (symbol: string) =>
   useQuery({ queryKey: ['stock', symbol.toUpperCase(), 'history'], queryFn: () => dataSource.stockHistory(symbol) });
 
+export const useStockShareholding = (symbol: string, limit = 20, enabled = true) =>
+  useQuery({
+    queryKey: ['stock', symbol.toUpperCase(), 'shareholding', limit],
+    queryFn: () => dataSource.stockShareholding(symbol, limit),
+    enabled: enabled && Boolean(symbol),
+  });
+
+export const useStockFinancialPerformance = (symbol: string, enabled = true) =>
+  useQuery({
+    queryKey: ['stock', symbol.toUpperCase(), 'financial-performance'],
+    queryFn: () => dataSource.stockFinancialPerformance(symbol),
+    enabled: enabled && Boolean(symbol),
+  });
+
 export const usePredictionsBoard = (enabled = true) =>
   useQuery({
     queryKey: ['predictions', 'board'],

@@ -6,10 +6,12 @@ import {
   formatMapChange,
   LEGEND_SWATCHES,
   NEUTRAL,
+  PNL_STEPS,
   RANGE_STEPS,
   stepsForRange,
   tileChange,
   tileColour,
+  tileColourForSteps,
   ytdScaleRange,
 } from './mapColour';
 
@@ -174,5 +176,24 @@ describe('map colour scale: every label is readable on its tile', () => {
     expect(tileChange({ returns_pct: { '1Y': null } }, 2.5, '1Y')).toEqual({ value: null, explicitNull: true });
     expect(tileChange({}, 2.5, '1D')).toEqual({ value: 2.5, explicitNull: false });
     expect(tileChange({}, 2.5, '1Y')).toEqual({ value: null, explicitNull: false });
+  });
+
+  it('colours PNL_STEPS at exact and just-below boundaries, keeping null, zero and nonfinite neutral', () => {
+    expect(PNL_STEPS).toEqual([2, 10, 25, 50]);
+    for (const bad of [null, undefined, 0, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(tileColourForSteps(bad, PNL_STEPS)).toEqual(NEUTRAL);
+    }
+    PNL_STEPS.forEach((boundary, idx) => {
+      const belowUp = tileColourForSteps(boundary - 0.01, PNL_STEPS);
+      const belowDown = tileColourForSteps(-(boundary - 0.01), PNL_STEPS);
+      expect(belowUp.step).toBe(idx);
+      expect(belowDown.step).toBe(idx);
+      expect(tileColourForSteps(boundary, PNL_STEPS).step).toBe(idx + 1);
+      expect(tileColourForSteps(-boundary, PNL_STEPS).step).toBe(idx + 1);
+      expect(tileColourForSteps(boundary, PNL_STEPS).pole).toBe('up');
+      expect(tileColourForSteps(-boundary, PNL_STEPS).pole).toBe('down');
+    });
+    expect(tileColourForSteps(180, PNL_STEPS)).toEqual(tileColourForSteps(50, PNL_STEPS));
+    expect(tileColourForSteps(-180, PNL_STEPS)).toEqual(tileColourForSteps(-50, PNL_STEPS));
   });
 });

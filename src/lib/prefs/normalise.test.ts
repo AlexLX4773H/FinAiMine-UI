@@ -13,6 +13,7 @@ const GOOD: PrefsState = {
   screenerColumns: ['symbol', 'close'],
   recent: [{ kind: 'stock', id: 'TCS' }],
   sectionsClosed: ['valuation'],
+  tilesClosed: ['markets.movers'],
 };
 
 describe('normalisePrefs', () => {
@@ -32,6 +33,7 @@ describe('normalisePrefs', () => {
       screenerColumns: 'symbol',
       recent: [{ kind: 'stock', id: 'TCS' }, { kind: 'bond', id: 'X' }, 'nope', { kind: 'fund', id: '' }, { kind: 'stock', id: 'TCS' }],
       sectionsClosed: [1, 'valuation', null],
+      tilesClosed: [2, 'markets.map', 'future.panel', null],
     });
     expect(whole.sidebar).toEqual(DEFAULTS.prefs.sidebar);
     expect(whole.dock).toEqual({ wide: 'auto', desktop: 'open', compact: 'auto', mobile: 'auto' });
@@ -39,6 +41,15 @@ describe('normalisePrefs', () => {
     expect(whole.screenerColumns).toEqual(DEFAULTS.prefs.screenerColumns);
     expect(whole.recent).toEqual([{ kind: 'stock', id: 'TCS' }]);
     expect(whole.sectionsClosed).toEqual(['valuation']);
+    expect(whole.tilesClosed).toEqual(['markets.map', 'future.panel']);
+  });
+
+  it('defaults tilesClosed to empty on old prefs and keeps sectionsClosed intact', () => {
+    const { tilesClosed: _old, ...oldPrefs } = GOOD;
+    expect(normalisePrefs(oldPrefs)).toEqual({ ...GOOD, tilesClosed: [] });
+    expect(normalisePrefs({ ...GOOD, tilesClosed: 'bad' }).tilesClosed).toEqual([]);
+    expect(normalisePrefs({ ...GOOD, tilesClosed: ['unknown.future'] }).sectionsClosed).toEqual(['valuation']);
+    expect(normalisePrefs({ ...GOOD, tilesClosed: ['unknown.future'] }).tilesClosed).toEqual(['unknown.future']);
   });
 
   it('keeps fields a newer version of the app added, so saving does not strip them', () => {

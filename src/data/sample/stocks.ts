@@ -1,6 +1,7 @@
 // Builds one stock's series, then its row, detail and history from that series.
 
 import type { NewsItem, SentimentDay, StockBar, StockDetail, StockModel, StockRow } from '../contract';
+import { sampleFundamentals } from './companyFinancials';
 import { addDays, addMonths, SAMPLE_AS_OF } from './dates';
 import { addToDay, average, NEWS_DAYS, type DayStat } from './news';
 import { clamp, gaussian, mean, r2, rngFor, round, sum, walk } from './rng';
@@ -190,18 +191,15 @@ export function buildStock(
   const marketCap = Math.round(refClose * (2e8 + fr() * 9.8e9));
   const margin = r2(3 + fr() * 32);
   const revenue = Math.round(marketCap / (0.8 + fr() * 7));
-  const fundamentals = {
-    period: '2026-09-30',
+  const fundamentals = sampleFundamentals(seed, info.symbol, refClose, {
     pe,
     pb: r2(0.8 + fr() * 9),
-    eps: r2(refClose / pe),
-    market_cap: marketCap,
-    dividend_yield_pct: r2(0.1 + fr() * 3.4),
-    profit_margin_pct: margin,
-    debt_to_equity: r2(0.05 + fr() * 2),
+    marketCap,
+    margin,
     revenue,
-    net_income: Math.round((revenue * margin) / 100),
-  };
+    debtToEquity: r2(0.05 + fr() * 2),
+    dividendYield: r2(0.1 + fr() * 3.4),
+  });
 
   const avg20 = s.deliveryAvg20[last];
   const deliveryPct = s.delivery[last];

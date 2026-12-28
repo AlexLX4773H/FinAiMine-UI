@@ -65,6 +65,8 @@ export function Breadth() {
     <OverviewPanel
       name="Breadth"
       title="Breadth"
+      tileId="markets.breadth"
+      tileLabel="Breadth"
       select={selectBreadth}
       isEmpty={(b) => reported(b) === 0 && !b.missing}
       empty={<EmptyState title="No session to count yet">The count appears once a trading session is in the warehouse.</EmptyState>}

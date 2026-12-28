@@ -79,6 +79,8 @@ function Panels({ data, showModel, onRetry }: { data: PortfolioOverview; showMod
         <div className={estimates ? page.sentiment : page.wide}>
           <PanelFrame
             name="News sentiment"
+            tileId="portfolio.sentiment"
+            tileLabel="News sentiment"
             title={
               <>
                 <Explain term="sentiment_score">News sentiment</Explain>
@@ -96,7 +98,7 @@ function Panels({ data, showModel, onRetry }: { data: PortfolioOverview; showMod
         </div>
         {estimates && (
           <div className={page.model}>
-            <PanelFrame name="Model" title="Model · your stocks, next session" onRetry={onRetry}>
+            <PanelFrame name="Model" title="Market-wide · your stocks, next session" tileId="portfolio.model" tileLabel="Model" onRetry={onRetry}>
               <ModelBody model={estimates} />
             </PanelFrame>
           </div>

@@ -2,10 +2,11 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActionError } from '../../data/errors';
+import type { PredictionLatest, PredictionLatestGuess } from '../../data/contract';
 import { createSampleSource } from '../../data/sample/generate';
 import Predictions from '../../pages/Predictions';
 import { renderApp, setWidth } from '../../test/harness';
-import { PREDICTION_DRIFT_NOTE, rankModels } from './helpers';
+import { concentrationNote, directionConcentration, PREDICTION_DRIFT_NOTE, rankModels } from './helpers';
 
 const source = vi.hoisted(() => ({
   me: vi.fn(),
@@ -33,10 +34,44 @@ describe('Predictions page', () => {
 
     const live = screen.getByRole('table', { name: 'Real guesses' });
     const bt = screen.getByRole('table', { name: 'Tested on past prices' });
-    expect(within(live).getAllByRole('row')).toHaveLength(4);
-    expect(within(bt).getAllByRole('row')).toHaveLength(4);
+    expect(within(live).getAllByRole('row')).toHaveLength(5);
+    expect(within(bt).getAllByRole('row')).toHaveLength(5);
     expect(within(live).getAllByText(/\d+ of \d+/).length).toBeGreaterThan(0);
     expect(screen.getByText('Not financial advice.')).toBeInTheDocument();
+  });
+
+  it('shows active and historical groups in ModelPicker, updates URL, and avoids stale rows while loading', async () => {
+    const user = userEvent.setup();
+    await renderApp(<Predictions />, { path: '/predictions' });
+    const picker = await screen.findByRole('group', { name: 'Prediction model' });
+    const active = within(picker).getByRole('group', { name: 'Active models' });
+    const historical = within(picker).getByRole('group', { name: 'Historical models' });
+    expect(within(active).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Market-wide',
+      'Stock-specific',
+      'Sector peers',
+    ]);
+    expect(within(historical).getByRole('button', { name: /Mean Reversion/ })).toBeInTheDocument();
+
+    let resolveNext!: (v: PredictionLatest) => void;
+    source.predictionsLatest.mockImplementationOnce(
+      () =>
+        new Promise<PredictionLatest>((resolve) => {
+          resolveNext = resolve;
+        }),
+    );
+    await user.click(within(active).getByRole('button', { name: 'Stock-specific' }));
+    // Previous Market-wide latest guesses must not remain visible while Stock-specific loads.
+    expect(screen.queryByRole('heading', { level: 2, name: /Latest guesses · Market-wide/ })).toBeNull();
+    resolveNext(await sample.predictionsLatest({ model: 'stock-gb', horizon: '1D' }));
+    expect(await screen.findByRole('heading', { level: 2, name: /Latest guesses · Stock-specific · 1D/ })).toBeInTheDocument();
+  });
+
+  it('preserves historical model deep links', async () => {
+    await renderApp(<Predictions />, { path: '/predictions?model=momentum_v1' });
+    const picker = await screen.findByRole('group', { name: 'Prediction model' });
+    expect(within(picker).getByRole('button', { name: /Mean Reversion/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('heading', { level: 2, name: /Latest guesses · Mean Reversion · 1D/ })).toBeInTheDocument();
   });
 
   it('shows too few to judge on mid horizons and pending wait text + Experimental badge on 6M/1Y', async () => {
@@ -47,7 +82,7 @@ describe('Predictions page', () => {
     await user.click(screen.getByRole('radio', { name: '6M (Experimental)' }));
     expect(await screen.findAllByText('Experimental')).not.toHaveLength(0);
     const live = screen.getByRole('table', { name: 'Real guesses' });
-    expect(within(live).getAllByText(/No real results yet/).length).toBe(3);
+    expect(within(live).getAllByText(/No real results yet/).length).toBe(4);
     expect(within(live).queryByText('0.0%')).toBeNull();
   });
 
@@ -159,5 +194,91 @@ describe('Predictions page', () => {
     expect(within(btSection).getByText(/24 periods · 1 Dec 2025 – 30 Nov 2026 · Separate from real guesses/)).toBeInTheDocument();
     expect(within(btSection).queryByText(/\b0 days\b/i)).toBeNull();
     expect(within(btSection).queryByText(/\b0 stocks\b/i)).toBeNull();
+  });
+});
+
+describe('directionConcentration and concentration note', () => {
+  const guess = (symbol: string, dir: 'UP' | 'DOWN', pct: number, date = '2026-12-09'): PredictionLatestGuess => ({
+    symbol,
+    name: `${symbol} Ltd`,
+    logo_url: null,
+    as_of_date: date,
+    target_date: '2026-12-10',
+    direction: dir,
+    predicted_return_pct: pct,
+    close: 100,
+    implied_close: 100 * (1 + pct / 100),
+    previous: null,
+  });
+
+  const makeLatest = (model: string, guesses: PredictionLatestGuess[], horizon: '1D' | '3M' = '1D'): PredictionLatest => ({
+    as_of: '2026-12-09',
+    source: 'test',
+    model,
+    horizon,
+    run_at: '2026-12-09T18:10:00+05:30',
+    guesses,
+  });
+
+  it('uses integer boundaries for minimum count (20) and 90% share', () => {
+    expect(directionConcentration(19, 0)).toBeNull();
+    expect(directionConcentration(0, 19)).toBeNull();
+    expect(directionConcentration(18, 2)).toEqual({ direction: 'up', count: 18, total: 20, all: false });
+    expect(directionConcentration(2, 18)).toEqual({ direction: 'down', count: 18, total: 20, all: false });
+    expect(directionConcentration(17, 3)).toBeNull();
+    expect(directionConcentration(3, 17)).toBeNull();
+    expect(directionConcentration(73, 0)).toEqual({ direction: 'up', count: 73, total: 73, all: true });
+    expect(directionConcentration(5, 68)).toEqual({ direction: 'down', count: 68, total: 73, all: false });
+  });
+
+  it('shows pooled-gb explanation only for pooled-gb and only the first sentence for other models', () => {
+    const all73 = directionConcentration(73, 0)!;
+    expect(concentrationNote(all73, 'pooled-gb')).toBe(
+      'All 73 guesses shown point up for this period. The model looks at how the whole market has moved, so many stocks often get the same answer. Read it as one view of the market, not 73 separate signals.',
+    );
+    const down68 = directionConcentration(5, 68)!;
+    expect(concentrationNote(down68, 'pooled-gb')).toBe(
+      '68 of the 73 guesses shown point down for this period. The model looks at how the whole market has moved, so many stocks often get the same answer. Read it as one view of the market, not 73 separate signals.',
+    );
+    expect(concentrationNote(all73, 'ridge_v2')).toBe('All 73 guesses shown point up for this period.');
+    expect(concentrationNote(down68, 'ridge_v2')).toBe('68 of the 73 guesses shown point down for this period.');
+  });
+
+  it('counts direction (including rounded-zero DOWN) and mixed dates on pooled-gb, and updates when switching horizons', async () => {
+    const user = userEvent.setup();
+    const down73 = Array.from({ length: 73 }, (_, i) =>
+      guess(`S${i}`, 'DOWN', i === 0 ? 0 : -1.5, i % 2 === 0 ? '2026-12-09' : '2026-12-08'),
+    );
+    const mixed = [
+      ...Array.from({ length: 12 }, (_, i) => guess(`U${i}`, 'UP', 1.2)),
+      ...Array.from({ length: 12 }, (_, i) => guess(`D${i}`, 'DOWN', -1.2)),
+    ];
+    source.predictionsLatest.mockImplementation(async (p) =>
+      p?.horizon === '3M' ? makeLatest('pooled-gb', mixed, '3M') : makeLatest('pooled-gb', down73, '1D'),
+    );
+    await renderApp(<Predictions />, { path: '/predictions' });
+    expect(
+      await screen.findByText(
+        'All 73 guesses shown point down for this period. The model looks at how the whole market has moved, so many stocks often get the same answer. Read it as one view of the market, not 73 separate signals.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: '3M' }));
+    await screen.findByRole('heading', { level: 2, name: /Latest guesses · Market-wide · 3M/ });
+    expect(screen.queryByText(/guesses shown point/)).toBeNull();
+  });
+
+  it('shows no concentration note for empty guesses or below 20 items, and factual count for non-pooled models', async () => {
+    const twentyAllUp = Array.from({ length: 20 }, (_, i) => guess(`S${i}`, 'UP', 1.1));
+    source.predictionsLatest.mockResolvedValueOnce(makeLatest('pooled-gb', []));
+    const empty = await renderApp(<Predictions />, { path: '/predictions' });
+    expect(await screen.findByText('No guesses yet')).toBeInTheDocument();
+    expect(screen.queryByText(/guesses shown point/)).toBeNull();
+    empty.unmount();
+
+    source.predictionsLatest.mockResolvedValueOnce(makeLatest('stock-gb', twentyAllUp));
+    await renderApp(<Predictions />, { path: '/predictions?model=stock-gb' });
+    expect(await screen.findByText('All 20 guesses shown point up for this period.')).toBeInTheDocument();
+    expect(screen.queryByText(/separate signals/)).toBeNull();
   });
 });

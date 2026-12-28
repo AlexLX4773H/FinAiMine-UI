@@ -86,6 +86,11 @@ export interface PrefsState {
    * existed, so read it as `?? []` (all open): the stored value is whatever the server kept.
    */
   sectionsClosed?: string[];
+  /**
+   * Markets and My Portfolio panels the user has minimised (their stable tile ids). Absent in older saved prefs,
+   * so read it as `?? []` (all open) and keep unknown ids for newer versions or unavailable panels.
+   */
+  tilesClosed?: string[];
 }
 
 /** Drawing overlays are KLineChart's own objects; the chart module owns their shape. */
@@ -169,6 +174,7 @@ export const DEFAULTS: { [K in FixedKey]: StateValue<K> } = guarded({
     screenerColumns: DEFAULT_SCREENER_COLUMNS,
     recent: [],
     sectionsClosed: [],
+    tilesClosed: [],
   },
 });
 

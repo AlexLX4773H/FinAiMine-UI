@@ -15,6 +15,7 @@ A mix of people: some read charts confidently (they know TradingView or a broker
 The place where FinAiMine's users look at what the warehouse knows and work with it:
 
 - browse the Nifty 50 stocks, the Nifty 50 index and a short list of Indian mutual funds;
+- check mutual fund SIP and lump-sum returns in the Funds Calculator (Past performance on real AMFI NAVs and Expected return, with Direct vs Regular comparison);
 - read the news with its sentiment, on its own page;
 - upload a broker or fund holdings file and see their own portfolio the way the Nifty 50 is shown;
 - open a stock and study it on a TradingView-style chart, adding indicators, drawings, their own formulas and comparisons;
@@ -45,7 +46,9 @@ Built on FinAiMine's own Delta warehouse, so it shows what most stock apps don't
 - Read-only on market data: no orders, no trading, no broker connection. A portfolio comes from a file the person uploads and names (never prefilled and never suggested from the file name). The browser reads the file in a worker; labelled identity lines stay local, ISINs and exchanges are validated, and only identifying fields (and confirmed quantities and costs) reach the server, where Data encrypts stored portfolios with a key only its web app has. Tracking request names are visible to the admin and workspace users, not who asked or how much is held. A portfolio switcher appears from the first portfolio.
 - A portfolio belongs to one permanent `account_id` (a recreated account with the same name gets a new one) and is never shown to another account. Every portfolio and tracking call carries `X-FinAiMine-Expected-User` and `X-FinAiMine-Expected-Account`. Signing out clears the remembered portfolio id from this device. Its chart is today's holdings at past prices and says so.
 - Missing data stays missing: never zero-filled, never invented. The UI says what is missing.
-- The model target is the next-session return. Show predicted return, baseline, `beats_baseline` and test direction accuracy; never a made-up confidence number.
+- The model target is the next-session return (and multi-horizon guesses from `1D` to `1Y` on the Predictions page across Market-wide, Stock-specific and Sector peers models). Show predicted return, baseline, `beats_baseline` (both better direction than always guessing up and lower error than zero) and test direction accuracy; never a made-up confidence number.
+- Stock filings (shareholding pattern, quarterly/yearly financial performance, and extended fundamentals such as ROE, book value, face value and sector P/E) come from NSE filings. Missing or inapplicable values stay missing (`—`). No scope toggle is shown; the backend scope used (`Consolidated` or `Standalone`) is shown as read-only metadata.
+- The **Funds Calculator** supports **Past performance** (on published AMFI NAVs from the warehouse, cache or `mfapi.in`) and **Expected return** for SIPs and lump sums, with yearly step-up, Direct vs Regular comparison on the same schedule, 0.005% stamp duty from 1 Jul 2020, and XIRR (SIP) / CAGR (lump sum). Amounts stay in the browser and are never sent to the server. Exit loads, taxes and IDCW payouts are not included.
 - Not financial advice. Model and AI output carries that, stated plainly.
 - AI assistant: future scope. It runs on FinAiMine-AI (Ollama, Qwen 3 8B).
 - Each user has a watchlist, kept in a dock beside every page.
@@ -61,7 +64,7 @@ Built on FinAiMine's own Delta warehouse, so it shows what most stock apps don't
 
 ## Evidence on Hand
 
-- Real data: the Gold tables (`gold_stock_features`, `gold_sentiment_agg`, `gold_predictions`, `gold_portfolio_summary`) and Silver tables (`silver_news`, `silver_mutual_funds`, `silver_fundamentals`).
+- Real data: the Gold tables (`gold_stock_features`, `gold_sentiment_agg`, `gold_predictions`, `gold_portfolio_summary`) and Silver tables (`silver_news`, `silver_mutual_funds`, `silver_fundamentals`, `silver_shareholding`, `silver_financial_results`, `silver_company_profile`).
 - The current UI's mock data (US tickers in dollars, an "84.5% confidence" prediction) is wrong for this product and must not be reused.
 - No testimonials, user counts or performance claims exist. Do not invent any.
 

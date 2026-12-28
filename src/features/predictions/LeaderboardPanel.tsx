@@ -18,7 +18,7 @@ function RightCell({ score, live }: { score: PredictionScore; live: boolean }) {
   if (score.counted === 0) {
     return (
       <td className={styles.num}>
-        <span className={styles.muted}>{live ? firstResultNote(score) : 'No past test results'}</span>
+        <span className={`${styles.muted} ${styles.firstNote}`}>{live ? firstResultNote(score) : 'No past test results'}</span>
       </td>
     );
   }
@@ -95,9 +95,13 @@ function ScoreTable({
                     }}
                   >
                     <span>{model.label}</span>
-                    {model.active && <span className={styles.activeBadge}>Active</span>}
+                    {model.active ? (
+                      <span className={styles.activeBadge}>Active</span>
+                    ) : (
+                      <span className={styles.histBadge}>Historical</span>
+                    )}
                   </button>
-                  <span className={styles.modelMeta}>{`${model.version} · ${model.description}`}</span>
+                  <span className={styles.modelMeta}>{`Version ${model.version.replace(/^v/i, '')}`}</span>
                 </th>
                 <RightCell score={score} live={live} />
                 <td className={styles.num}>

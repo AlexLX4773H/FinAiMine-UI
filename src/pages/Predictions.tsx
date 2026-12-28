@@ -11,6 +11,7 @@ import { canSeePredictions } from '../data/session';
 import { NOT_ADVICE, PREDICTION_DRIFT_NOTE } from '../features/predictions/helpers';
 import { LatestGuessesPanel } from '../features/predictions/LatestGuessesPanel';
 import { LeaderboardPanel } from '../features/predictions/LeaderboardPanel';
+import { ModelPicker } from '../features/predictions/ModelPicker';
 import styles from '../features/predictions/Predictions.module.css';
 import { StockPredictionsPanel } from '../features/predictions/StockPredictionsPanel';
 import { sessionDate } from '../lib/format';
@@ -41,12 +42,20 @@ export default function Predictions() {
     horizons.find((h) => h.id === askedHorizon)?.id ?? horizons[0]?.id ?? '1D';
   const currentHorizon = horizons.find((h) => h.id === horizon);
   const askedModel = params.get('model');
-  const model =
-    board.data?.models.find((m) => m.id === askedModel)?.id ?? board.data?.default_model ?? board.data?.models[0]?.id;
+  const selectedModel =
+    board.data?.models.find((m) => m.id === askedModel) ??
+    board.data?.models.find((m) => m.id === board.data?.default_model) ??
+    board.data?.models[0];
+  const model = selectedModel?.id;
   const stock = params.get('stock')?.trim().toUpperCase() || null;
 
   const latest = usePredictionsLatest(model, horizon, allowed && Boolean(model));
   const stockHistory = usePredictionsStock(stock ?? undefined, model, horizon, allowed && Boolean(stock) && Boolean(model));
+  const latestData = latest.data && latest.data.model === model && latest.data.horizon === horizon ? latest.data : undefined;
+  const stockData =
+    stockHistory.data && stockHistory.data.model === model && stockHistory.data.horizon === horizon
+      ? stockHistory.data
+      : undefined;
 
   const historySlotRef = useRef<HTMLDivElement>(null);
   const historyHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -164,6 +173,14 @@ export default function Predictions() {
 
       <p className={styles.note}>{PREDICTION_DRIFT_NOTE}</p>
 
+      {board.data && board.data.models.length > 0 && model && (
+        <ModelPicker
+          models={board.data.models}
+          value={model}
+          onValueChange={(id) => updateParams({ model: id })}
+        />
+      )}
+
       {board.isError && !board.data ? (
         <PanelError error={board.error} onRetry={() => void board.refetch()} />
       ) : !board.data ? (
@@ -186,9 +203,10 @@ export default function Predictions() {
           <StockPredictionsPanel
             symbol={stock}
             horizon={horizon}
-            history={stockHistory.data}
-            loading={!stockHistory.data && !stockHistory.isError}
-            error={stockHistory.isError && !stockHistory.data ? stockHistory.error : undefined}
+            modelLabel={selectedModel?.label}
+            history={stockData}
+            loading={!stockData && !stockHistory.isError}
+            error={stockHistory.isError && !stockData ? stockHistory.error : undefined}
             headingRef={historyHeadingRef}
             onClear={handleCloseStock}
             onRetry={() => void stockHistory.refetch()}
@@ -198,7 +216,7 @@ export default function Predictions() {
 
       {model && (
         <div ref={latestRef}>
-          {latest.isError && !latest.data ? (
+          {latest.isError && !latestData ? (
             isForbidden(latest.error) ? (
               <EmptyState title="Predictions aren't available for this account">
                 You don&apos;t have permission to view model predictions.
@@ -206,9 +224,10 @@ export default function Predictions() {
             ) : (
               <PanelError error={latest.error} onRetry={() => void latest.refetch()} />
             )
-          ) : latest.data ? (
+          ) : latestData ? (
             <LatestGuessesPanel
-              latest={latest.data}
+              latest={latestData}
+              modelLabel={selectedModel?.label}
               selectedStock={stock}
               onSelectStock={handleSelectStock}
               onRetry={() => void latest.refetch()}

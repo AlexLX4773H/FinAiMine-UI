@@ -7,6 +7,7 @@ import { createSampleSource } from '../../data/sample/generate';
 import Markets from '../../pages/Markets';
 import marketStyles from '../../pages/Markets.module.css';
 import { renderApp, setWidth } from '../../test/harness';
+import { createMemoryStore } from '../../test/memoryStore';
 import { Breadth } from './Breadth';
 import { ModelPanel } from './ModelPanel';
 import { Movers } from './Movers';
@@ -23,7 +24,7 @@ vi.mock('../../features/watchlist/useWatchlist', () => ({
 
 const MINUS = '\u2212';
 const DASH = '\u2014';
-const NO_BEAT_COPY = '0 of 46 stocks beat always guessing "up".';
+const NO_BEAT_COPY = '0 of 46 stocks beat the baseline (better direction than always guessing "up" and lower error than zero).';
 
 let base: MarketOverview;
 
@@ -86,7 +87,7 @@ describe('ModelPanel', () => {
 
   it('reports the model against always guessing up', async () => {
     await renderApp(<ModelPanel />);
-    expect(screen.getByText(/15 of 46 stocks beat always guessing "up"\./)).toBeInTheDocument();
+    expect(screen.getByText(/15 of 46 stocks beat the baseline/)).toBeInTheDocument();
     expect(screen.getByText(/49\.7% right vs 51\.4%/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'always guessing up' })).toBeInTheDocument();
     expect(screen.queryByText(/Beats its baseline/i)).not.toBeInTheDocument();
@@ -428,7 +429,7 @@ describe('Markets page', () => {
       'Movers',
       'Nifty 50 map · size = market cap · colour = 1-day change',
       'News sentiment · last session',
-      'Model · next session',
+      'Market-wide · next session',
     ]);
   });
 
@@ -550,13 +551,13 @@ describe('Markets page viewer and permission states', () => {
   it('omits ModelPanel for a viewer even if overview.model is non-null', async () => {
     source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
     await renderApp(<Markets />);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Model · next session' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Market-wide · next session' })).not.toBeInTheDocument();
   });
 
   it('shows ModelPanel when the server grants predictions to a viewer', async () => {
     source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: true });
     await renderApp(<Markets />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Model · next session' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Market-wide · next session' })).toBeInTheDocument();
     const sentimentWrap = screen.getByRole('region', { name: /News sentiment/ }).parentElement as HTMLElement;
     expect(sentimentWrap).toHaveClass(marketStyles.sentiment);
   });
@@ -565,21 +566,21 @@ describe('Markets page viewer and permission states', () => {
     source.me.mockResolvedValue({ username: 'sam', role: 'reader', predictions: true });
     serve({ model: null });
     await renderApp(<Markets />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Model · next session' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Market-wide · next session' })).toBeInTheDocument();
     expect(screen.getByText('No model estimates yet')).toBeInTheDocument();
   });
 
   it('does not flash ModelPanel while /api/me is loading or has failed', async () => {
     source.me.mockReturnValue(new Promise(() => undefined));
     const pending = await renderApp(<Markets />);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Model · next session' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Market-wide · next session' })).not.toBeInTheDocument();
     const pendingWrap = screen.getByRole('region', { name: /News sentiment/ }).parentElement as HTMLElement;
     expect(pendingWrap).toHaveClass(marketStyles.wide);
     pending.unmount();
 
     source.me.mockRejectedValue(new Error('down'));
     await renderApp(<Markets />);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Model · next session' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Market-wide · next session' })).not.toBeInTheDocument();
     const failedWrap = screen.getByRole('region', { name: /News sentiment/ }).parentElement as HTMLElement;
     expect(failedWrap).toHaveClass(marketStyles.wide);
   });
@@ -748,5 +749,129 @@ describe('a panel that cannot draw', () => {
     expect(within(screen.getByRole('region', { name: 'Breadth' })).getByRole('alert')).toBeInTheDocument();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(log.mock.calls.some((c) => String(c[0]).includes('Panel "Breadth"'))).toBe(true);
+  });
+});
+
+describe('minimising panels on Markets', () => {
+  it('shows six toggles for permitted users and five without predictions', async () => {
+    const first = await renderApp(<Markets />, { controller: createMemoryStore().controller });
+    const labels = screen.getAllByRole('button', { name: /^Minimise / }).map((b) => b.getAttribute('aria-label'));
+    expect(labels).toEqual([
+      'Minimise Nifty 50',
+      'Minimise Breadth',
+      'Minimise Movers',
+      'Minimise Nifty 50 map',
+      'Minimise News sentiment',
+      'Minimise Model',
+    ]);
+    first.unmount();
+
+    source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });
+    await renderApp(<Markets />, { controller: createMemoryStore().controller });
+    const viewerLabels = screen.getAllByRole('button', { name: /^Minimise / }).map((b) => b.getAttribute('aria-label'));
+    expect(viewerLabels).toEqual([
+      'Minimise Nifty 50',
+      'Minimise Breadth',
+      'Minimise Movers',
+      'Minimise Nifty 50 map',
+      'Minimise News sentiment',
+    ]);
+  });
+
+  it('keeps the arrow last after h2 and action, supports keyboard toggle, removes action and aria-describedby when closed, and preserves Explain buttons', async () => {
+    const store = createMemoryStore();
+    const user = userEvent.setup();
+    await renderApp(<Markets />, { controller: store.controller });
+
+    const mapRegion = screen.getByRole('region', { name: /Nifty 50 map/ });
+    const mapToggle = within(mapRegion).getByRole('button', { name: 'Minimise Nifty 50 map' });
+    const mapHeader = mapRegion.querySelector('header') as HTMLElement;
+    const mapHeading = within(mapRegion).getByRole('heading', { level: 2 });
+    const mapRange = within(mapRegion).getByRole('radiogroup', { name: 'Range' });
+    expect(mapHeader.lastElementChild).toBe(mapToggle);
+    expect(mapHeading.compareDocumentPosition(mapToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mapRange.compareDocumentPosition(mapToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mapRegion).toHaveAttribute('aria-describedby');
+    expect(within(mapRegion).getByRole('button', { name: 'market cap' })).toBeInTheDocument();
+
+    // Keyboard toggle keeps focus on the same button.
+    mapToggle.focus();
+    await user.keyboard('{Enter}');
+    expect(mapToggle).toHaveFocus();
+    expect(mapToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(mapToggle).toHaveAccessibleName('Open Nifty 50 map');
+    expect(mapRegion).toHaveAttribute('data-closed', 'true');
+    expect(mapRegion).not.toHaveAttribute('aria-describedby');
+    expect(within(mapRegion).queryByRole('radiogroup', { name: 'Range' })).toBeNull();
+    const controlled = document.getElementById(mapToggle.getAttribute('aria-controls') ?? '') as HTMLElement;
+    expect(controlled).toHaveAttribute('hidden');
+    // Heading Explain button remains clickable while minimised.
+    expect(within(mapRegion).getByRole('button', { name: 'market cap' })).toBeInTheDocument();
+
+    await act(async () => {
+      await store.controller.flushAll();
+    });
+    const saved = store.puts.filter((p) => p.key === 'prefs').pop()?.value as { tilesClosed?: string[] } | undefined;
+    expect(saved?.tilesClosed).toEqual(['markets.map']);
+  });
+
+  it('retains Nifty range, map range and Movers tab across minimise/reopen and across remount for saved state', async () => {
+    const store = createMemoryStore();
+    const user = userEvent.setup();
+    const first = await renderApp(<Markets />, { controller: store.controller });
+
+    const niftyRegion = screen.getByRole('region', { name: 'Nifty 50' });
+    await user.click(within(niftyRegion).getByRole('radio', { name: '1M' }));
+    await user.click(within(niftyRegion).getByRole('button', { name: 'Minimise Nifty 50' }));
+    await user.click(within(niftyRegion).getByRole('button', { name: 'Open Nifty 50' }));
+    expect(within(niftyRegion).getByRole('radio', { name: '1M' })).toBeChecked();
+
+    const moversRegion = screen.getByRole('region', { name: 'Movers' });
+    await user.click(within(moversRegion).getByRole('tab', { name: 'Losers' }));
+    await user.click(within(moversRegion).getByRole('button', { name: 'Minimise Movers' }));
+    expect(within(screen.getByRole('region', { name: 'Breadth' })).getByRole('button', { name: 'Minimise Breadth' })).toHaveAttribute('aria-expanded', 'true');
+    await user.click(within(moversRegion).getByRole('button', { name: 'Open Movers' }));
+    expect(within(moversRegion).getByRole('tab', { name: 'Losers' })).toHaveAttribute('aria-selected', 'true');
+
+    const mapRegion = screen.getByRole('region', { name: /Nifty 50 map/ });
+    await user.click(within(mapRegion).getByRole('radio', { name: '1Y' }));
+    await user.click(within(mapRegion).getByRole('button', { name: 'Minimise Nifty 50 map' }));
+    await user.click(within(mapRegion).getByRole('button', { name: 'Open Nifty 50 map' }));
+    expect(within(mapRegion).getByRole('heading', { level: 2 })).toHaveTextContent('colour = 1-year change');
+
+    await user.click(within(screen.getByRole('region', { name: 'Breadth' })).getByRole('button', { name: 'Minimise Breadth' }));
+    first.unmount();
+
+    await renderApp(<Markets />, { controller: store.controller });
+    expect(screen.getByRole('button', { name: 'Open Breadth' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Minimise Movers' })).toHaveAttribute('aria-expanded', 'true');
+  }, 15_000);
+
+  it('stays collapsible during loading and empty states and when a panel errors', async () => {
+    source.overview.mockReset().mockImplementation(() => new Promise<MarketOverview>(() => undefined));
+    const loading = await renderApp(<Markets />, { controller: createMemoryStore().controller });
+    const loadingBtn = screen.getByRole('button', { name: 'Minimise Breadth' });
+    await userEvent.click(loadingBtn);
+    expect(loadingBtn).toHaveAttribute('aria-expanded', 'false');
+    loading.unmount();
+
+    serve({ breadth: { up: 0, down: 0, unchanged: 0, missing: 0, delivery_spikes: 0 } });
+    const empty = await renderApp(<Markets />, { controller: createMemoryStore().controller });
+    const emptyBtn = screen.getByRole('button', { name: 'Minimise Breadth' });
+    await userEvent.click(emptyBtn);
+    expect(emptyBtn).toHaveAttribute('aria-expanded', 'false');
+    empty.unmount();
+
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const quiet = (event: ErrorEvent) => event.preventDefault();
+    window.addEventListener('error', quiet);
+    serve({ breadth: null as never });
+    await renderApp(<Markets />, { controller: createMemoryStore().controller });
+    window.removeEventListener('error', quiet);
+    const errBtn = screen.getByRole('button', { name: 'Minimise Breadth' });
+    expect(within(screen.getByRole('region', { name: 'Breadth' })).getByRole('alert')).toBeInTheDocument();
+    await userEvent.click(errBtn);
+    expect(errBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(within(screen.getByRole('region', { name: 'Breadth' })).queryByRole('alert')).toBeNull();
   });
 });

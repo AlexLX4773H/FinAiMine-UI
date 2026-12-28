@@ -1,8 +1,11 @@
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Component, createContext, useContext, useId, useMemo, type ReactNode, type Ref } from 'react';
+import { Tip } from '../../app/layout/Tip';
 import { PanelError } from '../../components/PanelError';
 import type { MarketOverview } from '../../data/contract';
 import { useOverview } from '../../data/queries';
 import styles from './Panel.module.css';
+import { useTiles, type TileId } from './useTiles';
 
 /**
  * Set by the page when it shows the one notice for a failed read itself. A panel then draws the last good data
@@ -15,6 +18,10 @@ interface PanelProps<T> {
   name: string;
   /** The panel's heading, set as a small tracked label. */
   title: ReactNode;
+  /** Stable id when the panel can be minimised and remembered in preferences. */
+  tileId?: TileId;
+  /** Stable plain-text name for the minimise/open button's accessible label. */
+  tileLabel?: string;
   /** What the panel needs from the overview. Pass a function that is the same every render, so the slice is kept. */
   select: (overview: MarketOverview) => T;
   /** Nothing to draw for this slice: `empty` is shown instead. */
@@ -97,6 +104,8 @@ interface FrameProps {
   /** The panel's name as plain text, for the developer console when it fails to draw. */
   name: string;
   title: ReactNode;
+  tileId?: TileId;
+  tileLabel?: string;
   action?: ReactNode;
   className?: string;
   describedBy?: string;
@@ -107,9 +116,99 @@ interface FrameProps {
   children: ReactNode;
 }
 
-/** The card itself: a heading, a control at its end, and a body that can fail without taking the page down. */
-export function PanelFrame({ name, title, action, className, describedBy, headingRef, headingTabIndex, onRetry, children }: FrameProps) {
+/** Keeps ordinary panels free of a preferences dependency. */
+function CollapsiblePanelFrame({
+  name,
+  title,
+  tileId,
+  tileLabel,
+  action,
+  className,
+  describedBy,
+  headingRef,
+  headingTabIndex,
+  onRetry,
+  children,
+}: FrameProps & { tileId: TileId }) {
   const headingId = useId();
+  const bodyId = useId();
+  const tiles = useTiles();
+  const open = tiles.isOpen(tileId);
+  const label = tileLabel ?? name;
+  const disclosureLabel = open ? `Minimise ${label}` : `Open ${label}`;
+  return (
+    <section
+      className={`${styles.panel} ${className ?? ''}`}
+      aria-labelledby={headingId}
+      aria-describedby={open ? describedBy : undefined}
+      data-closed={open ? undefined : 'true'}
+    >
+      <header className={`${styles.head} ${styles.headCollapsible}`}>
+        <h2 id={headingId} ref={headingRef} tabIndex={headingTabIndex} className={styles.title}>
+          {title}
+        </h2>
+        {open && action ? <div className={styles.action}>{action}</div> : null}
+        <Tip label={disclosureLabel} side="top">
+          <button
+            type="button"
+            className={styles.disclosure}
+            aria-expanded={open}
+            aria-controls={bodyId}
+            aria-label={disclosureLabel}
+            onClick={() => tiles.setOpen(tileId, !open)}
+          >
+            {open ? (
+              <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
+            ) : (
+              <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
+            )}
+          </button>
+        </Tip>
+      </header>
+      <div id={bodyId} className={open ? styles.bodyOpen : undefined} hidden={!open}>
+        {open ? (
+          <PanelBoundary name={name} onRetry={onRetry}>
+            {children}
+          </PanelBoundary>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** The card itself: a heading, a control at its end, and a body that can fail without taking the page down. */
+export function PanelFrame({
+  name,
+  title,
+  tileId,
+  tileLabel,
+  action,
+  className,
+  describedBy,
+  headingRef,
+  headingTabIndex,
+  onRetry,
+  children,
+}: FrameProps) {
+  const headingId = useId();
+  if (tileId) {
+    return (
+      <CollapsiblePanelFrame
+        name={name}
+        title={title}
+        tileId={tileId}
+        tileLabel={tileLabel}
+        action={action}
+        className={className}
+        describedBy={describedBy}
+        headingRef={headingRef}
+        headingTabIndex={headingTabIndex}
+        onRetry={onRetry}
+      >
+        {children}
+      </CollapsiblePanelFrame>
+    );
+  }
   return (
     <section className={`${styles.panel} ${className ?? ''}`} aria-labelledby={headingId} aria-describedby={describedBy}>
       <header className={styles.head}>
@@ -130,7 +229,20 @@ export function PanelFrame({ name, title, action, className, describedBy, headin
  * a bad slice or a render error in one never takes the page down. (A failed read is the page's to report once, when
  * it says so through `PageShowsReadErrors`.)
  */
-export function OverviewPanel<T>({ name, title, select, isEmpty, empty, skeleton, action, className, describedBy, children }: PanelProps<T>) {
+export function OverviewPanel<T>({
+  name,
+  title,
+  tileId,
+  tileLabel,
+  select,
+  isEmpty,
+  empty,
+  skeleton,
+  action,
+  className,
+  describedBy,
+  children,
+}: PanelProps<T>) {
   const query = useOverview();
   const { data } = query;
   // Chosen once per read, so a slice that is an object or array stays the same between renders.
@@ -149,6 +261,8 @@ export function OverviewPanel<T>({ name, title, select, isEmpty, empty, skeleton
     <PanelFrame
       name={name}
       title={title}
+      tileId={tileId}
+      tileLabel={tileLabel}
       className={className}
       describedBy={describedBy}
       action={showAction ? action(selected.value) : undefined}

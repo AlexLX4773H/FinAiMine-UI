@@ -18,13 +18,14 @@ It holds no market data itself. It is a React app served by nginx, which passes 
 
 | Page | What it shows |
 |---|---|
-| **Markets** | The Nifty 50, a market map with selectable timeframes (`1D` to `All`), gainers and losers, market breadth, sentiment and a model summary |
-| **My Portfolio** | Your own holdings from an uploaded file: named page heading, value, day change, profit or loss, a chart against the Nifty 50, movers, a map with selectable timeframes (`1D` to `All`), news sentiment and model estimates |
+| **Markets** | The Nifty 50, a market map with selectable timeframes (`1D` to `All`), gainers and losers, market breadth, sentiment and a Market-wide model summary. Every panel has a top-right arrow to minimise or reopen it, saved per account |
+| **My Portfolio** | Your own holdings from an uploaded file: named page heading, value, invested cost, day change, profit or loss, a chart against the Nifty 50, movers, a map coloured by price change (`1D` to `All`) or your profit or loss, news sentiment and Market-wide model estimates. Every panel can be minimised and reopened with its top-right arrow, saved per account |
 | **Stocks** | A screener for tracked stocks, with company logos, filters and columns you choose |
-| **Stock detail** | A full chart, fundamentals, news and performance against the Nifty 50 |
+| **Stock detail** | A full chart, two-column Fundamentals (with ROE, Book value, Face value, Sector P/E and TTM ratios), Financial performance (Quarterly/Yearly Revenue and Profit with losses below zero), Shareholding pattern tabs (Promoters, Public, DIIs, FIIs), news and performance against the Nifty 50 |
 | **Funds** | NAV history and returns for tracked mutual funds |
+| **Funds Calculator** | Past-performance and expected-return calculators for mutual fund SIPs and lump sums, with Direct vs Regular comparison |
 | **News** | Recent headlines with a sentiment label |
-| **Predictions** | Model leaderboard (real guesses kept separate from past-price tests), latest up/down guesses across horizons (`1D` to `1Y`), and per-stock guess history (when enabled for your account) |
+| **Predictions** | Model picker across Market-wide (`pooled-gb`), Stock-specific (`stock-gb`), Sector peers (`sector-gb`) and historical models, leaderboard (real guesses kept separate from past-price tests), latest up/down guesses across horizons (`1D` to `1Y`) with a plain note when most guesses point the same way, and per-stock guess history (when enabled for your account) |
 | **Watchlist** | Your own list of stocks and funds, also docked beside every page |
 | **Tracking** | Search for a stock, ETF or fund that isn't tracked yet, ask for it to be added, and follow the request. Upload a holdings file to ask for many at once |
 | **Assistant** | Ask questions in plain language and see which data was looked up |
@@ -33,8 +34,10 @@ It holds no market data itself. It is a React app served by nginx, which passes 
 The stock chart supports intraday views (`1D` and `2D` at 5-minute bars, `1W` merged to 15-minute bars in IST, polled gently only while open and visible) and daily ranges from `2W` to `All` (fund charts start at `1W` on daily NAVs). Ranges switch to a dropdown menu when the bar is narrow. It supports daily/weekly/monthly bars (turned off when the range is too short), and common indicators such as SMA, EMA, RSI, MACD and Bollinger Bands. It also has some built on FinAiMine's own data: NSE delivery percentage, delivery spikes, news sentiment and return against the Nifty 50 (daily views only). You can draw on it, compare securities, write formulas and save layouts.
 
 - **Prices are end of day**, in rupees, from NSE sessions. Nothing here is a live tick.
+- **Company filings** (shareholding pattern, quarterly/yearly financial performance, and extended ratios) come from NSE filings. Missing figures stay `—` (for example, P/E for loss-making companies, debt to equity for banks, and filings for ETFs).
 - **Missing values are shown as missing**, never as zero.
-- **Model estimates appear with their baseline**, so you can judge whether they are useful.
+- **Model estimates appear with their baseline**, so you can judge whether they are useful. Markets, Portfolio and Stock Details show the default **Market-wide** model (`pooled-gb`); the Predictions page lets authorised users switch between **Market-wide**, **Stock-specific** (`stock-gb`) and **Sector peers** (`sector-gb`).
+- **Funds Calculator** has two modes: **Past performance** (uses real AMFI NAVs from the warehouse, cache or `mfapi.in`, shows XIRR for SIPs and CAGR for lump sums, deducts 0.005% stamp duty from 1 Jul 2020, supports yearly step-up, and compares Direct vs Regular plans over the exact same schedule) and **Expected return** (projects a SIP or lump sum at the rate you enter, with optional yearly step-up). Amounts you enter stay in your browser and are never sent to the server. Exit loads, taxes and IDCW payouts are not included.
 
 You can't place orders here, and nothing it shows is financial advice.
 
@@ -58,7 +61,7 @@ Limits are 10 MB, 500 holdings and 60 PDF pages. Government and corporate bonds,
 
 **What leaves your device.** The browser reads the file itself in a worker. The file, its name, lines above or below the holdings table (such as your name, client code, PAN, address or demat number) and any PDF password are never sent. Labelled identity/footer lines are skipped locally, ISINs are checked for shape and check digit (invalid ones stay local as `bad_isin`), `exchange` is sent only when it is `NSE` or `BSE`, and a name-only row is sent only when the table has a quantity column with a sensible quantity. Symbols and names that look like a PAN, an e-mail address, 9+ digits or a labelled identifier (`Client ID: AB1234`, `Demat IN12345678`) are dropped before sending. The quantities and costs you confirm are then saved on FinAiMine-Data under your account's permanent `account_id`, encrypted with a key only its web app has. Other dashboard users can't see them. Signing out removes your remembered portfolio id from this device. Someone with access to the server's web app or key can read stored portfolios, including Contributors who can run code on it.
 
-**What the figures mean.** Stocks use the latest close and funds their latest NAV, with the dates shown. Profit or loss counts only holdings whose cost is known. The chart applies today's holdings to past prices, so it isn't your account's history.
+**What the figures mean.** Stocks use the latest close and funds their latest NAV, with the dates shown. **Invested** and **Profit or loss** cover only holdings that have both a recent price and a known cost; unpriced holdings are excluded, and in **All portfolios** a merged holding's cost is treated as unknown if any contributing portfolio lacks a cost. When nothing was paid in total, **Invested** is ₹0 and the percentage is left blank. The holdings map can switch between **Price change** (how the share or fund moved over the chosen range, not your gain) and **My profit or loss** (what each holding is worth now compared with what you paid for it). The chart applies today's holdings to past prices, so it isn't your account's history.
 
 **Logos** are links to Wikimedia or company websites, found by FinAiMine-Data. Your browser loads each picture directly from that host with `referrerPolicy="no-referrer"`, so the host sees your IP address but not the page you were on. A company without a confirmed logo shows its initials.
 

@@ -4,7 +4,7 @@ import { EmptyState } from '../../components/EmptyState';
 import type { PredictionLatest, PredictionLatestGuess } from '../../data/contract';
 import { dateSeenFrom, inr, shortDate } from '../../lib/format';
 import { PanelFrame } from '../markets/Panel';
-import { formatPreviousGuess } from './helpers';
+import { concentrationNote, directionConcentration, formatPreviousGuess } from './helpers';
 import styles from './Predictions.module.css';
 
 function GuessColumn({
@@ -76,11 +76,13 @@ function GuessColumn({
 /** Side-by-side Going up and Going down lists, each sorted by magnitude descending. */
 export function LatestGuessesPanel({
   latest,
+  modelLabel,
   selectedStock,
   onSelectStock,
   onRetry,
 }: {
   latest: PredictionLatest;
+  modelLabel?: string;
   selectedStock: string | null;
   onSelectStock: (symbol: string) => void;
   onRetry: () => void;
@@ -89,33 +91,40 @@ export function LatestGuessesPanel({
     Math.abs(b.predicted_return_pct) - Math.abs(a.predicted_return_pct) || a.symbol.localeCompare(b.symbol);
   const goingUp = latest.guesses.filter((g) => g.direction === 'UP').sort(bySize);
   const goingDown = latest.guesses.filter((g) => g.direction === 'DOWN').sort(bySize);
+  const concentration = directionConcentration(goingUp.length, goingDown.length);
   const runDate = latest.as_of ? shortDate(latest.as_of) : null;
+  const headingParts = ['Latest guesses', modelLabel, latest.horizon, runDate].filter(Boolean);
 
   return (
     <PanelFrame
       name="Latest guesses"
-      title={runDate ? `Latest guesses · ${latest.horizon} · ${runDate}` : `Latest guesses · ${latest.horizon}`}
+      title={headingParts.join(' \u00B7 ')}
       onRetry={onRetry}
     >
       {latest.guesses.length === 0 ? (
         <EmptyState title="No guesses yet">Guesses appear once a model run finishes for this horizon.</EmptyState>
       ) : (
-        <div className={styles.split}>
-          <GuessColumn
-            title="Going up"
-            direction="UP"
-            rows={goingUp}
-            selectedStock={selectedStock}
-            onSelectStock={onSelectStock}
-          />
-          <GuessColumn
-            title="Going down"
-            direction="DOWN"
-            rows={goingDown}
-            selectedStock={selectedStock}
-            onSelectStock={onSelectStock}
-          />
-        </div>
+        <>
+          {concentration && (
+            <p className={styles.concentrationNote}>{concentrationNote(concentration, latest.model)}</p>
+          )}
+          <div className={styles.split}>
+            <GuessColumn
+              title="Going up"
+              direction="UP"
+              rows={goingUp}
+              selectedStock={selectedStock}
+              onSelectStock={onSelectStock}
+            />
+            <GuessColumn
+              title="Going down"
+              direction="DOWN"
+              rows={goingDown}
+              selectedStock={selectedStock}
+              onSelectStock={onSelectStock}
+            />
+          </div>
+        </>
       )}
     </PanelFrame>
   );

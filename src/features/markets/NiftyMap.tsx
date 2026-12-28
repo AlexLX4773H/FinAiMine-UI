@@ -66,6 +66,8 @@ export function NiftyMap() {
         </>
       }
       name="Nifty 50 map"
+      tileId="markets.map"
+      tileLabel="Nifty 50 map"
       describedBy={noteId}
       select={selectMap}
       isEmpty={(slice) => slice.rows.length === 0}

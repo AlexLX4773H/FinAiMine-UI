@@ -104,6 +104,12 @@
   overflow-wrap: anywhere;
 }
 
+.mapRange {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-3);
+}
+
 .mapNote {
   margin-top: var(--space-2);
 }
@@ -203,13 +209,25 @@
   }
 }
 
-/* The total on a line of its own, then what it moved and what it made. */
-.figures {
-  align-items: flex-start;
+/* Two paired rows: Value with Invested, then Day change with Profit or loss; stacks when narrow. */
+.figuresBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
-.total {
-  flex-basis: 100%;
+.figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  align-items: start;
+  column-gap: var(--space-7);
+  row-gap: var(--space-3);
+}
+
+@media (max-width: 599px) {
+  .figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .holding {

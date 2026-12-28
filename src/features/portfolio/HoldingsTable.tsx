@@ -124,7 +124,14 @@ export function HoldingsTable({ data, onRetry }: { data: PortfolioOverview; onRe
   const compact = useBand() === 'mobile';
   const cols = useMemo(() => columns(data, compact), [data, compact]);
   return (
-    <PanelFrame name="Holdings" title={`Holdings · ${num(data.holdings_total)}`} className={styles.table} onRetry={onRetry}>
+    <PanelFrame
+      name="Holdings"
+      title={`Holdings · ${num(data.holdings_total)}`}
+      tileId="portfolio.holdings"
+      tileLabel="Holdings"
+      className={styles.table}
+      onRetry={onRetry}
+    >
       <DataTable label="Holdings" columns={cols} rows={data.holdings} getKey={(h) => h.key} sort={sort} onSortChange={setSort} />
     </PanelFrame>
   );

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useBand } from '../app/layout/bands';
 import { useDockSlot } from '../app/layout/DockContext';
 import { usePalette } from '../app/palette/PaletteContext';
+import button from '../components/button.module.css';
 import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
@@ -101,7 +102,18 @@ export default function Fund() {
   return (
     <div className={styles.page} data-page data-stacked={stacked ? 'true' : undefined}>
       {fund.data ? (
-        <FundHeader fund={fund.data.fund} />
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-2)' }}>
+          <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+            <FundHeader fund={fund.data.fund} />
+          </div>
+          <Link
+            to={`/funds/calculator?code=${encodeURIComponent(fund.data.fund.code)}`}
+            className={button.tool}
+            style={{ textDecoration: 'none', flexShrink: 0 }}
+          >
+            Open in calculator
+          </Link>
+        </div>
       ) : (
         <div className={styles.headerLoading}>
           {fund.isError ? (

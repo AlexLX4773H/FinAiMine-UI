@@ -96,6 +96,9 @@ export function clipPctFor(range: MapRange, asOf?: string | null): number {
 export const CLIP_PCT = RANGE_STEPS['1D'][3];
 export const STEP_FROM: StepThresholds = RANGE_STEPS['1D'];
 
+/** Personal profit-or-loss thresholds: wider than 1D so routine holdings swings stay readable. */
+export const PNL_STEPS: StepThresholds = [2, 10, 25, 50];
+
 /** Formats a map change so large moves like +1,234% still fit on a tile. */
 export function formatMapChange(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '\u2014';
@@ -166,15 +169,19 @@ function colourOf(pole: Pole, step: number): TileColour {
   return { step, pole, text: arm.text, background: mixed(pole, arm.percent), color: ink(arm.text) };
 }
 
-/** The colour of a tile for a change in % over `range`. A missing change is neutral, as is a move below the first step. */
-export function tileColour(change: number | null | undefined, range: MapRange = '1D', asOf?: string | null): TileColour {
+/** The colour of a tile for a change in % against explicit inclusive thresholds. */
+export function tileColourForSteps(change: number | null | undefined, steps: StepThresholds): TileColour {
   if (change == null || !Number.isFinite(change)) return NEUTRAL;
-  const steps = stepsForRange(range, asOf);
   const size = Math.abs(change);
   let step = 0;
   for (let i = 0; i < steps.length; i += 1) if (size >= steps[i]) step = i + 1;
   if (step === 0) return NEUTRAL;
   return colourOf(change < 0 ? 'down' : 'up', step);
+}
+
+/** The colour of a tile for a change in % over `range`. A missing change is neutral, as is a move below the first step. */
+export function tileColour(change: number | null | undefined, range: MapRange = '1D', asOf?: string | null): TileColour {
+  return tileColourForSteps(change, stepsForRange(range, asOf));
 }
 
 export interface Swatch extends TileColour {

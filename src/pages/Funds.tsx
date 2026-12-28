@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useBand } from '../app/layout/bands';
+import button from '../components/button.module.css';
 import { DataTable, type SortState } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
@@ -50,11 +51,16 @@ export default function Funds() {
       <header className={styles.header}>
         <h1 className={styles.title}>Funds</h1>
         {/* The date of the latest NAV. Each row has its own, and can be older. */}
-        {data ? (
-          data.as_of && <p className={styles.asOf}>{`NAV of ${sessionDate(data.as_of)}`}</p>
-        ) : (
-          !isError && <Skeleton width={152} height={16} />
-        )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-3)' }}>
+          {data ? (
+            data.as_of && <p className={styles.asOf}>{`NAV of ${sessionDate(data.as_of)}`}</p>
+          ) : (
+            !isError && <Skeleton width={152} height={16} />
+          )}
+          <Link to="/funds/calculator" className={button.tool} style={{ textDecoration: 'none' }}>
+            Funds Calculator
+          </Link>
+        </div>
       </header>
       {isError && !data ? (
         <div className={styles.failure}>

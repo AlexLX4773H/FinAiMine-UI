@@ -55,8 +55,12 @@
   align-self: start;
 }
 
-.nifty > * {
+.nifty > :not([data-closed='true']) {
   height: 100%;
+}
+
+.grid > :has(> [data-closed='true']) {
+  align-self: start;
 }
 
 /* The lower pair keep their own heights: the model's two lists make it much taller than the sentiment panel,

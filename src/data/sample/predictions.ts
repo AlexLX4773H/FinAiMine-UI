@@ -29,9 +29,10 @@ export const SAMPLE_HORIZONS: readonly PredictionHorizon[] = [
 ];
 
 const MODELS = [
-  { id: 'ridge_v2', label: 'Linear Ridge', version: 'v2.1', description: 'Momentum, delivery and volatility features', active: true },
-  { id: 'lgbm_v1', label: 'Gradient Boost', version: 'v1.4', description: 'Non-linear tree ensemble on daily bars', active: false },
-  { id: 'momentum_v1', label: 'Mean Reversion', version: 'v1.0', description: 'Short-term pullback and RSI baseline', active: false },
+  { id: 'pooled-gb', label: 'Market-wide', version: 'v1.0', description: 'One model across all tracked stocks and market moves', active: true },
+  { id: 'stock-gb', label: 'Stock-specific', version: 'v1.0', description: 'One model per stock, adding shareholding for 3M–1Y', active: true },
+  { id: 'sector-gb', label: 'Sector peers', version: 'v1.0', description: 'One model per sector group using peer moves', active: true },
+  { id: 'momentum_v1', label: 'Mean Reversion', version: 'v1.0', description: 'Retired short-term pullback and RSI baseline', active: false },
 ] as const;
 
 const HORIZON_CALENDAR_DAYS: Record<PredictionHorizonId, number> = {
@@ -176,11 +177,17 @@ export function buildSampleLatest(
   const chosenModel = MODELS.find((m) => m.id === model)?.id ?? MODELS[0].id;
   const h = SAMPLE_HORIZONS.find((x) => x.id === horizon) ?? SAMPLE_HORIZONS[0];
   const guesses: PredictionLatestGuess[] = [];
-  for (const s of world.stocks) {
-    if (s.row.close === null) continue;
+  world.stocks.forEach((s, idx) => {
+    if (s.row.close === null) return;
     const rand = rngFor(seed, `latest:${chosenModel}:${h.id}:${s.row.symbol}`);
     const scale = Math.sqrt(h.sessions);
-    const predicted = r2((rand() - 0.47) * 2.2 * scale);
+    // Keep the default 1D horizon mixed; give pooled-gb 3M a deterministic concentrated split for Playwright.
+    const predicted =
+      chosenModel === 'pooled-gb' && h.id === '3M'
+        ? idx % 25 === 0
+          ? r2(-(0.5 + rand() * 1.6 * scale))
+          : r2(0.4 + rand() * 2.1 * scale)
+        : r2((rand() - 0.47) * 2.2 * scale);
     const direction = predicted >= 0 ? 'UP' : 'DOWN';
     const hasPrev = rand() > 0.18;
     const prevPred = hasPrev ? r2((rand() - 0.5) * 2.0 * scale) : 0;
@@ -202,7 +209,7 @@ export function buildSampleLatest(
           }
         : null,
     });
-  }
+  });
 
   return {
     as_of: SAMPLE_AS_OF,

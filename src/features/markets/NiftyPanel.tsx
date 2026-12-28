@@ -86,6 +86,8 @@ export function NiftyPanel() {
     <OverviewPanel
       name="Nifty 50"
       title="Nifty 50"
+      tileId="markets.nifty"
+      tileLabel="Nifty 50"
       className={styles.panel}
       select={selectNifty}
       isEmpty={(n) => n.close == null && n.bars_1y.length === 0}

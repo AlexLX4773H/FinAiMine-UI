@@ -480,4 +480,26 @@ describe('createHttpSource', () => {
     expect(await refused(404, 'Not Found')).toBeInstanceOf(UnavailableError);
     expect(await refused(401, 'login required')).toBeInstanceOf(AuthError);
   });
+
+  it('calls shareholding and financial-performance endpoints with no scope parameter', async () => {
+    const sh = stub(json({ symbol: 'SWIGGY', source: 'silver_shareholding', quarters: [] }));
+    await createHttpSource(BASE, sh).stockShareholding('SWIGGY', 12);
+    expect(calledUrl(sh)).toBe(`${BASE}/api/stocks/SWIGGY/shareholding?limit=12`);
+
+    const fp = stub(json({ symbol: 'SWIGGY', source: 'silver_financial_results', scope: 'consolidated', quarters: [], years: [] }));
+    await createHttpSource(BASE, fp).stockFinancialPerformance('SWIGGY');
+    expect(calledUrl(fp)).toBe(`${BASE}/api/stocks/SWIGGY/financial-performance`);
+    expect(calledUrl(fp)).not.toContain('scope=');
+  });
+
+  it('registers calculator HTTP methods on DataSource', async () => {
+    const s = stub(json({ schemes: [] }));
+    await createHttpSource(BASE, s).calculatorSearch('Axis', 10);
+    expect(calledUrl(s)).toBe(`${BASE}/api/funds/calculator/search?q=Axis&limit=10`);
+
+    const n = stub(json({ schemes: [] }));
+    await createHttpSource(BASE, n).calculatorNav({ codes: ['120503'], start: '2025-01-01', end: '2025-12-31' });
+    expect(calledUrl(n)).toBe(`${BASE}/api/funds/calculator/nav`);
+    expect((n.mock.calls[0][1] as RequestInit).method).toBe('POST');
+  });
 });

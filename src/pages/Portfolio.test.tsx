@@ -14,6 +14,7 @@ import { ACCOUNT_ID_MESSAGE, EMPTY_NAME_MESSAGE, LONG_NAME_MESSAGE, RESERVED_NAM
 import { readLastPortfolioId, writeLastPortfolioId } from '../features/portfolio/lastPortfolio';
 import { rebasedNifty } from '../features/portfolio/ValuePanel';
 import { createTestClient, renderApp, setWidth } from '../test/harness';
+import { createMemoryStore } from '../test/memoryStore';
 import Portfolio from './Portfolio';
 import Tracking from './Tracking';
 
@@ -662,6 +663,226 @@ describe('My Portfolio', () => {
     const map = await screen.findByRole('region', { name: /Map · size = value/ });
     expect(within(map).queryByRole('radiogroup', { name: 'Range' })).toBeNull();
     expect(within(map).queryByRole('button', { name: /^Range:/ })).toBeNull();
+    // Mode toggle remains available even on older servers.
+    expect(within(map).getByRole('radiogroup', { name: 'Colour by' })).toBeInTheDocument();
+  });
+
+  it('shows all seven toggles when predictions are allowed, keeps Markets state independent, and retains controls across minimise/reopen', async () => {
+    const store = createMemoryStore();
+    store.seed('prefs', {
+      sidebar: { wide: 'auto', desktop: 'auto', compact: 'auto', mobile: 'auto' },
+      dock: { wide: 'auto', desktop: 'auto', compact: 'auto', mobile: 'auto' },
+      explanations: true,
+      screenerColumns: [],
+      recent: [],
+      sectionsClosed: [],
+      tilesClosed: ['markets.movers', 'markets.map'],
+    });
+    const user = userEvent.setup();
+    await renderApp(<Portfolio />, { path: '/portfolio', controller: store.controller });
+    const labels = (await screen.findAllByRole('button', { name: /^Minimise / })).map((b) => b.getAttribute('aria-label'));
+    expect(labels).toEqual([
+      'Minimise Portfolio value',
+      'Minimise Up and down',
+      'Minimise Holdings',
+      'Minimise Movers',
+      'Minimise Map',
+      'Minimise News sentiment',
+      'Minimise Model',
+    ]);
+
+    // Retain HoldingsMovers tab across minimise/reopen.
+    const movers = screen.getByRole('region', { name: 'Movers' });
+    await user.click(within(movers).getByRole('tab', { name: 'Losers' }));
+    await user.click(within(movers).getByRole('button', { name: 'Minimise Movers' }));
+    await user.click(within(movers).getByRole('button', { name: 'Open Movers' }));
+    expect(within(movers).getByRole('tab', { name: 'Losers' })).toHaveAttribute('aria-selected', 'true');
+
+    // Retain Value range and HoldingsMap mode/range across minimise/reopen.
+    const value = screen.getByRole('region', { name: 'Portfolio value' });
+    await user.click(within(value).getByRole('radio', { name: '1M' }));
+    await user.click(within(value).getByRole('button', { name: 'Minimise Portfolio value' }));
+    await user.click(within(value).getByRole('button', { name: 'Open Portfolio value' }));
+    expect(within(value).getByRole('radio', { name: '1M' })).toBeChecked();
+
+    // Retain HoldingsTable sort across minimise/reopen.
+    const tableRegion = screen.getByRole('region', { name: /^Holdings · / });
+    await user.click(within(tableRegion).getByRole('button', { name: /Quantity/ }));
+    await user.click(within(tableRegion).getByRole('button', { name: 'Minimise Holdings' }));
+    await user.click(within(tableRegion).getByRole('button', { name: 'Open Holdings' }));
+    expect(within(tableRegion).getByRole('columnheader', { name: /Quantity/ })).toHaveAttribute('aria-sort', 'descending');
+
+    await act(async () => {
+      await store.controller.flushAll();
+    });
+    const saved = store.puts.filter((p) => p.key === 'prefs').pop()?.value as { tilesClosed?: string[] } | undefined;
+    expect(saved?.tilesClosed).toEqual(['markets.movers', 'markets.map']);
+  });
+
+  it('orders Value, Invested, Day change, Profit or loss with full, partial, null and zero coverage states', async () => {
+    const base = await source.portfolio('all', 'sample', SAMPLE_ACCOUNT);
+
+    // Full coverage: no Invested/P&L coverage note.
+    holder.source.portfolio = vi.fn(async () => ({
+      ...base,
+      holdings_total: 10,
+      holdings_priced: 10,
+      pnl: { amount: 25000, pct: 12.5, cost: 200000, counted: 10 },
+    }));
+    const fullView = await renderApp(<Portfolio />, { path: '/portfolio' });
+    const fullValue = await screen.findByRole('region', { name: 'Portfolio value' });
+    const captions = ['Value', 'Invested', 'Day change', 'Profit or loss'].map((c) => within(fullValue).getByText(c));
+    for (let i = 1; i < captions.length; i += 1) {
+      expect(captions[i - 1].compareDocumentPosition(captions[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(within(fullValue).getByText('₹2,00,000.00')).toBeInTheDocument();
+    expect(within(fullValue).queryByText(/on ₹/)).toBeNull();
+    expect(within(fullValue).queryByText(/cover /)).toBeNull();
+    fullView.unmount();
+
+    // Partial coverage: single note under figures.
+    holder.source.portfolio = vi.fn(async () => ({
+      ...base,
+      holdings_total: 10,
+      holdings_priced: 9,
+      pnl: { amount: 25000, pct: 12.5, cost: 200000, counted: 8 },
+    }));
+    const partialView = await renderApp(<Portfolio />, { path: '/portfolio' });
+    const partialValue = await screen.findByRole('region', { name: 'Portfolio value' });
+    expect(
+      within(partialValue).getByText('Invested and profit or loss cover 8 of 10 holdings: only those with both a price and a known cost.'),
+    ).toBeInTheDocument();
+    partialView.unmount();
+
+    // Null cost: Missing with explanation.
+    holder.source.portfolio = vi.fn(async () => ({
+      ...base,
+      pnl: { amount: null, pct: null, cost: null, counted: 0 },
+    }));
+    const nullView = await renderApp(<Portfolio />, { path: '/portfolio' });
+    const nullValue = await screen.findByRole('region', { name: 'Portfolio value' });
+    expect(within(nullValue).getByText('No holding has both a recent price and a known cost.')).toBeInTheDocument();
+    nullView.unmount();
+
+    // Zero cost: displays ₹0.00, pct stays missing with reason.
+    holder.source.portfolio = vi.fn(async () => ({
+      ...base,
+      holdings_total: 2,
+      holdings_priced: 2,
+      pnl: { amount: 12000, pct: null, cost: 0, counted: 2 },
+    }));
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    const zeroValue = await screen.findByRole('region', { name: 'Portfolio value' });
+    expect(within(zeroValue).getByText('₹0.00')).toBeInTheDocument();
+    expect(within(zeroValue).getByText('+₹12,000.00')).toBeInTheDocument();
+    expect(within(zeroValue).getByText('Not available: The cost is zero')).toBeInTheDocument();
+  });
+
+  it('switches the holdings map between price change and my profit or loss, handles opposite signs, unknown cost, zero cost and all-unknown cost', async () => {
+    const base = await source.portfolio('all', 'sample', SAMPLE_ACCOUNT);
+    const makeHolding = (patch: Partial<(typeof base.holdings)[number]>) => ({
+      ...base.holdings[0],
+      ...patch,
+    });
+    holder.source.portfolio = vi.fn(async () => ({
+      ...base,
+      holdings: [
+        makeHolding({
+          key: 'EQ:TCS',
+          symbol: 'TCS',
+          name: 'Tata Consultancy Services',
+          value: 22500,
+          day_pct: -1.5,
+          returns_pct: { '1D': -1.5, '1Y': -5 },
+          cost: 20000,
+          pnl: 2500,
+          pnl_pct: 12.5,
+        }),
+        makeHolding({
+          key: 'EQ:INFY',
+          symbol: 'INFY',
+          name: 'Infosys',
+          value: 15000,
+          day_pct: 2,
+          returns_pct: { '1D': 2, '1Y': 10 },
+          cost: null,
+          pnl: null,
+          pnl_pct: null,
+        }),
+        makeHolding({
+          key: 'EQ:BONUS',
+          symbol: 'BONUS',
+          name: 'Bonus Shares',
+          value: 12000,
+          day_pct: 0,
+          returns_pct: { '1D': 0, '1Y': 0 },
+          cost: 0,
+          pnl: 12000,
+          pnl_pct: null,
+        }),
+      ],
+    }));
+
+    const user = userEvent.setup();
+    const view = await renderApp(<Portfolio />, { path: '/portfolio' });
+    const map = await screen.findByRole('region', { name: /Map · size = value/ });
+    expect(map).toHaveAccessibleDescription('The holdings table lists each holding and its current value.');
+
+    // Choose 1Y in price mode, then switch to profit mode (range hidden) and back (1Y restored).
+    await user.click(within(map).getByRole('radio', { name: '1Y' }));
+    await user.click(within(map).getByRole('radio', { name: 'My profit or loss' }));
+    expect(within(map).getByRole('heading', { level: 2 })).toHaveTextContent('colour = my profit or loss');
+    expect(within(map).queryByRole('radiogroup', { name: 'Range' })).toBeNull();
+    expect(within(map).getByRole('group', { name: 'Colour scale' })).toHaveTextContent(
+      'Steps at 2%, 10%, 25% and 50% (my profit or loss). Grey means under 2% either way or no percentage available. Hatched tiles show losses.',
+    );
+
+    const tcsTile = within(map).getByRole('link', { name: 'TCS +12.5% +₹2,500.00 · Profit' });
+    expect(tcsTile).toHaveAttribute('data-pole', 'up');
+    expect(tcsTile).toHaveAttribute('data-step', '2');
+    await user.hover(tcsTile);
+    expect((await screen.findAllByText(/Tata Consultancy Services · Profit \+₹2,500\.00 \(\+12\.5%\) · Paid ₹20,000\.00 · Value now ₹22,500\.00/))[0]).toBeInTheDocument();
+    await user.unhover(tcsTile);
+
+    // Each tile's name starts with exactly what the tile shows, so it can be found by its visible words (WCAG 2.5.3).
+    expect(tcsTile).toHaveTextContent('TCS +12.5% +₹2,500.00');
+    for (const tile of within(map).getAllByRole('link')) {
+      expect(tile.getAttribute('aria-label')?.startsWith(tile.textContent ?? '')).toBe(true);
+    }
+
+    const infyTile = within(map).getByRole('link', { name: 'INFY No buy price' });
+    expect(infyTile).toHaveAttribute('data-step', '0');
+    expect(infyTile).toHaveTextContent('No buy price');
+
+    const bonusTile = within(map).getByRole('link', { name: 'BONUS +₹12,000.00 · Profit · Nothing was paid, so there is no percentage' });
+    expect(bonusTile).toHaveAttribute('data-step', '0');
+    await act(async () => {
+      bonusTile.focus();
+    });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Bonus Shares · Profit +₹12,000.00 · Paid ₹0.00 · Value now ₹12,000.00 · Nothing was paid, so there is no percentage.',
+    );
+
+    // Switching back restores 1Y.
+    await user.click(within(map).getByRole('radio', { name: 'Price change' }));
+    expect(within(map).getByRole('heading', { level: 2 })).toHaveTextContent('colour = 1-year change');
+    view.unmount();
+
+    // When no priced holding has any known cost, mode stays enabled with neutral tiles and the exact note.
+    holder.source.portfolio = vi.fn(async () => ({
+      ...base,
+      holdings: [
+        makeHolding({ key: 'EQ:A', symbol: 'A', name: 'Alpha', value: 10000, cost: null, pnl: null, pnl_pct: null }),
+        makeHolding({ key: 'EQ:B', symbol: 'B', name: 'Beta', value: 8000, cost: null, pnl: null, pnl_pct: null }),
+      ],
+    }));
+    await renderApp(<Portfolio />, { path: '/portfolio' });
+    const noCostMap = await screen.findByRole('region', { name: /Map · size = value/ });
+    await user.click(within(noCostMap).getByRole('radio', { name: 'My profit or loss' }));
+    expect(noCostMap).toHaveTextContent('None of these holdings has a buy price, so there is nothing to colour.');
+    for (const link of within(noCostMap).getAllByRole('link')) {
+      expect(link).toHaveAttribute('data-step', '0');
+    }
   });
 });
 

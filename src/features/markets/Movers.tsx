@@ -178,6 +178,8 @@ export function Movers() {
     <OverviewPanel
       name="Movers"
       title="Movers"
+      tileId="markets.movers"
+      tileLabel="Movers"
       className={styles.panel}
       select={selectMovers}
       empty={null}

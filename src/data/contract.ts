@@ -1,3 +1,17 @@
+export type {
+  CalculatorNavItem,
+  CalculatorNavPoint,
+  CalculatorNavRequest,
+  CalculatorNavResponse,
+  CalculatorNavSource,
+  CalculatorNavStatus,
+  CalculatorOption,
+  CalculatorPlan,
+  CalculatorScheme,
+  CalculatorSearchResponse,
+  CalculatorSource,
+} from '../features/fundsCalculator/types';
+
 // TypeScript mirror of docs/superpowers/specs/2026-12-10-platform-api-contract.md.
 // FinAiMine-AI mirrors the same contract in api/schemas.py. Change both together, contract file first.
 // Units: prices in rupees, `_pct` fields are percent numbers (1.24 = +1.24%), `_pts` are percentage points.
@@ -308,6 +322,63 @@ export interface StockFundamentals {
   debt_to_equity: number | null;
   revenue: number | null;
   net_income: number | null;
+  /** Optional extensions from newer Data servers with NSE filings. */
+  scope?: 'consolidated' | 'standalone' | null;
+  price_as_of?: string | null;
+  ttm_end?: string | null;
+  balance_as_of?: string | null;
+  profile_as_of?: string | null;
+  industry?: string | null;
+  sector?: string | null;
+  sector_pe?: number | null;
+  roe_pct?: number | null;
+  book_value?: number | null;
+  face_value?: number | null;
+  issued_shares?: number | null;
+  metric_sources?: Record<string, string>;
+}
+
+// GET /api/stocks/{symbol}/shareholding?limit=20
+export interface ShareholdingQuarter {
+  quarter_end: string;
+  published_at: string | null;
+  promoters_pct: number | null;
+  dii_pct: number | null;
+  fii_pct: number | null;
+  public_pct: number | null;
+  mutual_funds_pct: number | null;
+  government_pct: number | null;
+  coverage: 'complete' | 'partial' | 'invalid';
+  source: string;
+}
+
+export interface ShareholdingResponse {
+  symbol: string;
+  source: string;
+  quarters: ShareholdingQuarter[];
+}
+
+// GET /api/stocks/{symbol}/financial-performance
+export interface FinancialPeriod {
+  period_start: string | null;
+  period_end: string;
+  published_at: string | null;
+  revenue: number | null;
+  profit: number | null;
+  revenue_change: number | null;
+  revenue_change_pct: number | null;
+  profit_change: number | null;
+  profit_change_pct: number | null;
+  comparison_end: string | null;
+  source: string;
+}
+
+export interface FinancialPerformanceResponse {
+  symbol: string;
+  source: string;
+  scope: 'consolidated' | 'standalone' | null;
+  quarters: FinancialPeriod[];
+  years: FinancialPeriod[];
 }
 
 export type SentimentDay = DayCounts & { avg: number | null };

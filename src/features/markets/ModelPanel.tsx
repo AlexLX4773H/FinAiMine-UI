@@ -75,7 +75,7 @@ export function ModelBody({ model }: { model: OverviewModel }) {
     <div className={styles.body}>
       <div className={styles.status}>
         <p className={styles.lead}>
-          {`${num(model.rows_beating)} of ${num(model.rows_total)} stocks beat always guessing "up".`}
+          {`${num(model.rows_beating)} of ${num(model.rows_total)} stocks beat the baseline (better direction than always guessing "up" and lower error than zero).`}
         </p>
         <Accuracy model={model} />
       </div>
@@ -117,7 +117,9 @@ export function ModelPanel() {
   return (
     <OverviewPanel
       name="Model"
-      title="Model · next session"
+      title="Market-wide · next session"
+      tileId="markets.model"
+      tileLabel="Model"
       select={selectModel}
       isEmpty={(m) => m === null || m.rows_total === 0}
       empty={<EmptyState title="No model estimates yet">Estimates appear after the daily model run has finished.</EmptyState>}

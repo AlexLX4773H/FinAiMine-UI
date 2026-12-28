@@ -11,7 +11,34 @@ import { num } from '../../lib/format';
 export const MIN_COUNTED_FOR_RANK = 30;
 export const NOT_ADVICE = 'Not financial advice.';
 export const PREDICTION_DRIFT_NOTE =
-  'The estimate leaves out the usual upward drift of shares, so it can say down; longer-term down guesses have been wrong more often than right in past data.';
+  'Every model adjusts for the usual rise in share prices over time. Each can predict either direction, and many stocks can get the same answer. In past tests, longer-term down guesses were wrong more often than right.';
+
+export interface DirectionConcentration {
+  direction: 'up' | 'down';
+  count: number;
+  total: number;
+  all: boolean;
+}
+
+/**
+ * Reports when at least 90% of 20 or more displayed guesses share one direction.
+ * Uses integer comparisons to avoid floating-point rounding at the boundary.
+ */
+export function directionConcentration(up: number, down: number): DirectionConcentration | null {
+  const total = up + down;
+  if (total < 20) return null;
+  if (up * 10 >= total * 9) return { direction: 'up', count: up, total, all: up === total };
+  if (down * 10 >= total * 9) return { direction: 'down', count: down, total, all: down === total };
+  return null;
+}
+
+export function concentrationNote(info: DirectionConcentration, model: string): string {
+  const first = info.all
+    ? `All ${num(info.total)} guesses shown point ${info.direction} for this period.`
+    : `${num(info.count)} of the ${num(info.total)} guesses shown point ${info.direction} for this period.`;
+  if (model !== 'pooled-gb') return first;
+  return `${first} The model looks at how the whole market has moved, so many stocks often get the same answer. Read it as one view of the market, not ${num(info.total)} separate signals.`;
+}
 
 export const REASON_COPY: Record<Exclude<PredictionReason, null>, string> = {
   repeat: 'A later run the same day; the first one counts',

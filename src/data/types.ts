@@ -1,7 +1,9 @@
+import type { CalculatorSource } from '../features/fundsCalculator/types';
 import type {
   AccessRequestBody,
   DateRange,
   EmailUpdateBody,
+  FinancialPerformanceResponse,
   FundDetail,
   FundNav,
   FundsResponse,
@@ -25,6 +27,7 @@ import type {
   PredictionStockHistory,
   Profile,
   SearchResponse,
+  ShareholdingResponse,
   StockDetail,
   StockHistory,
   StockIntraday,
@@ -35,7 +38,7 @@ import type {
 } from './contract';
 
 /** What every page reads from. Implemented by the HTTP source and the sample source. */
-export interface DataSource {
+export interface DataSource extends CalculatorSource {
   me(): Promise<Me>;
   profile(expectedUser: string): Promise<Profile>;
   updateEmail(body: EmailUpdateBody, expectedUser: string): Promise<OkResponse>;
@@ -47,6 +50,8 @@ export interface DataSource {
   stock(symbol: string): Promise<StockDetail>;
   stockHistory(symbol: string, range?: DateRange): Promise<StockHistory>;
   stockIntraday(symbol: string, sessions: IntradaySessions): Promise<StockIntraday>;
+  stockShareholding(symbol: string, limit?: number): Promise<ShareholdingResponse>;
+  stockFinancialPerformance(symbol: string): Promise<FinancialPerformanceResponse>;
   predictionsBoard(): Promise<PredictionBoard>;
   predictionsLatest(params: { model?: string; horizon?: PredictionHorizonId }): Promise<PredictionLatest>;
   predictionsStock(symbol: string, params: { model?: string; horizon?: PredictionHorizonId }): Promise<PredictionStockHistory>;

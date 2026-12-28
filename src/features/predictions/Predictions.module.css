@@ -51,6 +51,14 @@
   line-height: 19px;
 }
 
+.concentrationNote {
+  margin: 0 0 var(--space-3);
+  max-width: 78ch;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: 19px;
+}
+
 .advice {
   margin: 0;
   color: var(--silver-dim);
@@ -85,6 +93,108 @@
   line-height: 1;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.histBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: 1;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Model picker */
+.pickerWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+
+.pickerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.pickerGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pickerGroupLabel {
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pickerBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  background: none;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.pickerBtn:hover {
+  color: var(--platinum);
+  background: var(--surface-2);
+}
+
+.pickerBtn[aria-pressed='true'] {
+  background: var(--surface-2);
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+.pickerBtn:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+
+.pickerHistTag {
+  color: var(--silver-dim);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.pickerDesc {
+  margin: 0;
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.pickerSelectedName {
+  color: var(--silver);
+  font-weight: 500;
 }
 
 .groups {
@@ -165,6 +275,13 @@
   white-space: nowrap;
 }
 
+/* Let the "no results yet" note wrap, so model names keep their width. */
+.num .firstNote {
+  width: 8rem;
+  margin-left: auto;
+  white-space: normal;
+}
+
 .modelRow {
   cursor: pointer;
 }
@@ -188,6 +305,7 @@
   color: var(--platinum);
   font: inherit;
   font-weight: 600;
+  min-width: 9rem;
   text-align: left;
   cursor: pointer;
 }

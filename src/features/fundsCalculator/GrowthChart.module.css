@@ -1,0 +1,201 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chart {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-rows: var(--plot-h) auto;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.yAxis {
+  position: relative;
+}
+
+.tick {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  white-space: nowrap;
+}
+
+.plot {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.grid {
+  stroke: var(--border);
+  stroke-width: 1px;
+}
+
+.area {
+  fill: var(--gold);
+  fill-opacity: 0.09;
+  stroke: none;
+}
+
+.value {
+  stroke: var(--gold);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.invested {
+  stroke: var(--silver);
+  stroke-width: 1.5px;
+  stroke-dasharray: 4 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.compare {
+  stroke: var(--series-1);
+  stroke-width: 1.5px;
+  stroke-dasharray: 2 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.crosshair {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--silver-dim);
+  pointer-events: none;
+}
+
+.dot,
+.dotInvested {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
+}
+
+.dot {
+  background: var(--gold);
+}
+
+.dotInvested {
+  background: var(--silver);
+}
+
+.readout {
+  position: absolute;
+  top: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.readoutDate {
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+}
+
+.readoutValue {
+  color: var(--platinum);
+  font-weight: 600;
+}
+
+.readoutSub {
+  color: var(--silver);
+}
+
+.readoutCompare {
+  color: var(--series-1);
+}
+
+.xAxis {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.legend li::before {
+  content: '';
+  width: 14px;
+  height: 0;
+  border-top: 2px solid var(--silver);
+}
+
+.legend li[data-line='value']::before {
+  border-top-color: var(--gold);
+}
+
+.legend li[data-line='invested']::before {
+  border-top-style: dashed;
+  border-top-color: var(--silver);
+}
+
+.legend li[data-line='compare']::before {
+  border-top-style: dotted;
+  border-top-color: var(--series-1);
+}
+
+.empty {
+  padding: var(--space-6) var(--space-3);
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .chart {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+}

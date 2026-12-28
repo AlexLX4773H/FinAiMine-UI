@@ -8,7 +8,25 @@ test('predictions page renders leaderboard, latest guesses, stock history and no
   await expect(page.getByRole('heading', { level: 1, name: 'Predictions' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Real guesses' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Tested on past prices' })).toBeVisible();
-  await expect(page.getByText(/leaves out the usual upward drift/)).toBeVisible();
+  await expect(page.getByText(/adjusts for the usual rise in share prices over time/)).toBeVisible();
+
+  // ModelPicker lists active models first and historical models separately, updating URL & heading.
+  const picker = page.getByRole('group', { name: 'Prediction model' });
+  await expect(picker.getByRole('group', { name: 'Active models' }).getByRole('button')).toHaveCount(3);
+  await expect(picker.getByRole('group', { name: 'Historical models' }).getByRole('button', { name: /Mean Reversion/ })).toBeVisible();
+  await picker.getByRole('button', { name: 'Stock-specific' }).click();
+  await expect(page).toHaveURL(/model=stock-gb/);
+  await expect(page.getByRole('heading', { level: 2, name: /Latest guesses · Stock-specific · 1D/ })).toBeVisible();
+  await picker.getByRole('button', { name: 'Market-wide' }).click();
+  await expect(page).toHaveURL(/model=pooled-gb/);
+
+  // Default 1D horizon is mixed (no concentration note); 3M is deterministically concentrated.
+  await expect(page.getByText(/guesses shown point/)).toHaveCount(0);
+  await page.getByRole('radio', { name: '3M' }).click();
+  await expect(page.getByText(/of the \d+ guesses shown point up for this period\./)).toBeVisible();
+  await page.getByRole('radio', { name: '1D' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: /Latest guesses · Market-wide · 1D/ })).toBeVisible();
+  await expect(page.getByText(/guesses shown point/)).toHaveCount(0);
 
   // Open one stock's history: panel opens above Latest guesses, receives heading focus, and Close returns focus.
   const upList = page.getByRole('list', { name: 'Going up' });

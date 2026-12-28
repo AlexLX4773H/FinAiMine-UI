@@ -24,6 +24,7 @@ function changeFromBefore(current: PredictionStockGuess, previous: PredictionSto
 export function StockPredictionsPanel({
   symbol,
   horizon,
+  modelLabel,
   history,
   loading = false,
   error,
@@ -33,6 +34,7 @@ export function StockPredictionsPanel({
 }: {
   symbol?: string;
   horizon?: PredictionHorizonId;
+  modelLabel?: string;
   history?: PredictionStockHistory | null;
   loading?: boolean;
   error?: unknown;
@@ -83,7 +85,9 @@ export function StockPredictionsPanel({
       ) : (
         <>
           <div className={styles.stockHead}>
-            <p className={styles.stockSummary}>{`${history.name} · ${summary}`}</p>
+            <p className={styles.stockSummary}>
+              {[history.name, modelLabel, summary].filter(Boolean).join(' \u00B7 ')}
+            </p>
           </div>
 
           {guesses.length === 0 ? (

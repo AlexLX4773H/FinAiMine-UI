@@ -196,6 +196,42 @@ test('maps switch timeframes cleanly without horizontal overflow', async ({ page
   }
   await expect(holdingsMap.getByRole('heading', { level: 2 })).toContainText('colour = 1-year change');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // Switch to My profit or loss (range hidden), verify tooltip/heading/Invested/axe, then switch back (1Y restored).
+  const modeGroup = holdingsMap.getByRole('radiogroup', { name: 'Colour by' });
+  await modeGroup.getByRole('radio', { name: 'My profit or loss' }).click();
+  await expect(holdingsMap.getByRole('heading', { level: 2 })).toContainText('colour = my profit or loss');
+  await expect(holdingsMap.getByRole('radiogroup', { name: 'Range' })).toHaveCount(0);
+  await expect(holdingsMap.getByRole('button', { name: /^Range:/ })).toHaveCount(0);
+  await expect(holdingsMap.getByRole('group', { name: 'Colour scale' })).toContainText('Steps at 2%, 10%, 25% and 50% (my profit or loss).');
+  await expect(holdingsMap.getByText('Each tile compares what your holding is worth now with what you paid for it.')).toBeVisible();
+
+  const valuePanel = page.getByRole('region', { name: 'Portfolio value' });
+  await expect(valuePanel.getByText('Invested', { exact: true })).toBeVisible();
+  await expect(valuePanel.getByText(/Invested and profit or loss cover /)).toBeVisible();
+
+  const firstTile = holdingsMap.getByRole('link').first();
+  await firstTile.focus();
+  await expect(firstTile).toBeFocused();
+  await firstTile.hover();
+  await expect(page.getByRole('tooltip').first()).toBeVisible();
+
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  // Same rule as a11y.spec.ts: unlabelled desktop treemap tiles are exempt under WCAG 2.5.8 (essential layout).
+  const counted = violations
+    .map((v) => (v.id === 'target-size' ? { ...v, nodes: v.nodes.filter((n) => !n.html.includes('data-label="none"')) } : v))
+    .filter((v) => v.nodes.length > 0);
+  expect(
+    counted
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .map((v) => ({ id: v.id, targets: v.nodes.slice(0, 5).map((n) => n.target.join(' ')) })),
+  ).toEqual([]);
+
+  await modeGroup.getByRole('radio', { name: 'Price change' }).click();
+  await expect(holdingsMap.getByRole('heading', { level: 2 })).toContainText('colour = 1-year change');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   expect(errors).toEqual([]);
 });
 

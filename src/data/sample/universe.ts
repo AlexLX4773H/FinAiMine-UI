@@ -84,6 +84,10 @@ export const SAMPLE_EDGE = {
   noDelivery: 'JIOFIN',
   /** A stock whose latest session has a null close (and null prices and volume). */
   nullClose: 'SHRIRAMFIN',
+  /** A Swiggy-like loss-making company with 0% promoters and negative earnings/profit. */
+  lossMaking: 'ETERNAL',
+  /** An ETF-like instrument with no shareholding or financial result filings. */
+  noFilings: 'JIOFIN',
   /** A fund with under 3 years of NAV history: no 3-year or 5-year CAGR. */
   shortFund: '900106',
   /** The fund whose name is exactly 70 characters. */

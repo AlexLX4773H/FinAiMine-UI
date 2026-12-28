@@ -1,5 +1,5 @@
 import * as Tabs from '@radix-ui/react-tabs';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useBand } from '../../app/layout/bands';
 import { Change } from '../../components/Change';
 import { DataTable, type Column } from '../../components/DataTable';
@@ -36,12 +36,13 @@ function columns(compact: boolean): Column<PortfolioHolding>[] {
 
 /** What moved on the latest day: by its effect on the total, and by percentage. */
 export function HoldingsMovers({ holdings, onRetry }: { holdings: PortfolioHolding[]; onRetry: () => void }) {
+  const [active, setActive] = useState<string>(LISTS[0].id);
   const compact = useBand() === 'mobile';
   const cols = useMemo(() => columns(compact), [compact]);
   const lists = useMemo(() => LISTS.map((l) => ({ ...l, rows: l.pick([...holdings]).slice(0, SHOWN) })), [holdings]);
   return (
-    <PanelFrame name="Holdings movers" title="Movers" className={movers.panel} onRetry={onRetry}>
-      <Tabs.Root defaultValue={LISTS[0].id} className={movers.tabs}>
+    <PanelFrame name="Holdings movers" title="Movers" tileId="portfolio.movers" tileLabel="Movers" className={movers.panel} onRetry={onRetry}>
+      <Tabs.Root value={active} onValueChange={setActive} className={movers.tabs}>
         <Tabs.List className={movers.list} aria-label="Movers">
           {lists.map((l) => (
             <Tabs.Trigger key={l.id} value={l.id} className={movers.tab}>
