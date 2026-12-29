@@ -1,12 +1,15 @@
-import { Search } from 'lucide-react';
+import { RotateCcw, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useShortcut } from '../../lib/keys';
+import { usePref } from '../../lib/prefs/usePref';
 import { SEARCH_HINT } from '../../lib/shortcutHint';
 import { FALLBACK_OPENER_ATTRIBUTE } from '../../features/search/CommandPalette';
 import { usePalette } from '../palette/PaletteContext';
 import { useServiceStatus } from '../services/serviceStatus';
 import { useBand } from './bands';
 import { FreshnessPill } from './FreshnessPill';
+import { hasCustomPanelWidths, withoutPanelWidths } from './panelWidths';
+import { Tip } from './Tip';
 import styles from './TopBar.module.css';
 import { UserMenu } from './UserMenu';
 import { Wordmark } from './Wordmark';
@@ -23,8 +26,14 @@ export function TopBar() {
   const mobile = useBand() === 'mobile';
   const { open } = usePalette();
   const { dataUnavailable } = useServiceStatus();
+  const [prefs, updatePrefs] = usePref('prefs');
+  const customWidths = hasCustomPanelWidths(prefs.panelWidths);
   const openSearch = () => {
     if (!dataUnavailable) open('go');
+  };
+  const resetWidths = () => {
+    if (!customWidths) return;
+    updatePrefs(withoutPanelWidths);
   };
 
   useShortcut('mod+k', openSearch, { allowInFields: true, enabled: !dataUnavailable });
@@ -67,6 +76,26 @@ export function TopBar() {
         </button>
       )}
       <div className={styles.spacer} />
+      {!mobile && (
+        <Tip
+          label={
+            customWidths
+              ? 'Reset both side bars to their standard width'
+              : 'Side bars are at their standard width'
+          }
+          side="bottom"
+        >
+          <button
+            type="button"
+            className={styles.resetWidths}
+            aria-disabled={!customWidths || undefined}
+            onClick={resetWidths}
+          >
+            <RotateCcw size={14} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
+            <span className={styles.resetLabel}>Reset widths</span>
+          </button>
+        </Tip>
+      )}
       <FreshnessPill short={mobile} />
       <UserMenu initial={mobile} />
     </header>

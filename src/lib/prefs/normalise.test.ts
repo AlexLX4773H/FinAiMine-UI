@@ -55,6 +55,25 @@ describe('normalisePrefs', () => {
   it('keeps fields a newer version of the app added, so saving does not strip them', () => {
     expect(normalisePrefs({ ...GOOD, density: 'tight' })).toEqual({ ...GOOD, density: 'tight' });
   });
+
+  it('normalises panelWidths: rounds, clamps, drops junk, keeps unknown fields, and tolerates old prefs', () => {
+    expect('panelWidths' in normalisePrefs(GOOD)).toBe(false);
+    expect('panelWidths' in normalisePrefs({ ...GOOD, panelWidths: 'bad' })).toBe(false);
+    expect('panelWidths' in normalisePrefs({ ...GOOD, panelWidths: [] })).toBe(false);
+    expect('panelWidths' in normalisePrefs({ ...GOOD, panelWidths: { sidebar: NaN, dock: Infinity } })).toBe(false);
+
+    expect(normalisePrefs({ ...GOOD, panelWidths: { sidebar: 260.6, dock: 410.2 } }).panelWidths).toEqual({
+      sidebar: 261,
+      dock: 410,
+    });
+    expect(normalisePrefs({ ...GOOD, panelWidths: { sidebar: 10, dock: 9999 } }).panelWidths).toEqual({
+      sidebar: 180,
+      dock: 640,
+    });
+    expect(
+      normalisePrefs({ ...GOOD, panelWidths: { sidebar: 'wide', dock: -Infinity, futurePanel: 200 } }).panelWidths,
+    ).toEqual({ futurePanel: 200 });
+  });
 });
 
 describe('normaliseFormulas', () => {

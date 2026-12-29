@@ -20,8 +20,11 @@
 
 /* The sidebar and dock columns animate between their widths; the page takes the rest. */
 .body {
+  --sidebar-open-w: 220px;
+  --dock-open-w: 320px;
   --sidebar-w: 0px;
   --dock-w: 0px;
+  position: relative;
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--dock-w);
   min-height: 0;
@@ -32,8 +35,13 @@
   transition: grid-template-columns var(--dur) var(--ease);
 }
 
+/* Turn off the column transition while dragging so the border follows the pointer live. */
+.body[data-resizing='true'] {
+  transition: none;
+}
+
 .body[data-sidebar='expanded'] {
-  --sidebar-w: 220px;
+  --sidebar-w: var(--sidebar-open-w);
 }
 
 .body[data-sidebar='rail'] {
@@ -41,7 +49,7 @@
 }
 
 .body[data-dock='open'] {
-  --dock-w: 320px;
+  --dock-w: var(--dock-open-w);
 }
 
 /* Collapsed, and the compact drawer's resting state, are both the 36px strip. */

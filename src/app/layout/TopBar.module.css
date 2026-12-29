@@ -104,6 +104,59 @@
   min-width: 0;
 }
 
+.resetWidths {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-3);
+  background: none;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-btn);
+  color: var(--platinum);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.resetWidths:hover:not([aria-disabled='true']) {
+  background: var(--surface-2);
+}
+
+.resetWidths[aria-disabled='true'] {
+  color: var(--silver-dim);
+  border-color: var(--border);
+  cursor: default;
+}
+
+/* Under 1200px show the icon only so the top bar keeps room for search, freshness and the user menu. */
+@media (max-width: 1199px) {
+  .resetWidths {
+    width: 32px;
+    padding: 0;
+  }
+
+  .resetLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
 @media (max-width: 959px) {
   .topbar {
     gap: var(--space-2);

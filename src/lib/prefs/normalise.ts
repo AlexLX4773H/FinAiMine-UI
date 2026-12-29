@@ -7,8 +7,9 @@
 // This is the gate, not a schema version: the `version` the server stores beside a value is its optimistic-concurrency
 // counter (API contract), and the wire format is not changed. Layouts and drawings have their own readers
 // (`normaliseLayouts`, the drawings hook) at the chart.
+import { normalisePanelWidth } from '../../app/layout/panelWidths';
 import { seriesSlot } from '../../features/chart/theme';
-import { DEFAULTS, type Band, type FormulasState, type PrefsState, type SavedFormula, type WatchItem } from './schema';
+import { DEFAULTS, type Band, type FormulasState, type PanelWidths, type PrefsState, type SavedFormula, type WatchItem } from './schema';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -39,12 +40,25 @@ function recent(raw: unknown): WatchItem[] {
   return items;
 }
 
+function panelWidths(raw: unknown): PanelWidths | undefined {
+  if (!isRecord(raw)) return undefined;
+  const { sidebar: rawSidebar, dock: rawDock, ...unknown } = raw;
+  const next: PanelWidths & Record<string, unknown> = { ...unknown };
+  const sidebar = normalisePanelWidth('sidebar', rawSidebar);
+  const dock = normalisePanelWidth('dock', rawDock);
+  if (sidebar !== undefined) next.sidebar = sidebar;
+  if (dock !== undefined) next.dock = dock;
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
 /** The saved settings, whole: every field is its own where it is valid and the default where it is not. */
 export function normalisePrefs(raw: unknown): PrefsState {
   const source = isRecord(raw) ? raw : {};
+  const { panelWidths: rawPanelWidths, ...rest } = source;
   const base = DEFAULTS.prefs;
+  const widths = panelWidths(rawPanelWidths);
   return {
-    ...source,
+    ...rest,
     sidebar: perBand(source.sidebar, ['auto', 'expanded', 'rail'], base.sidebar),
     dock: perBand(source.dock, ['auto', 'open', 'closed'], base.dock),
     explanations: typeof source.explanations === 'boolean' ? source.explanations : base.explanations,
@@ -52,6 +66,7 @@ export function normalisePrefs(raw: unknown): PrefsState {
     recent: recent(source.recent),
     sectionsClosed: strings(source.sectionsClosed) ?? [],
     tilesClosed: strings(source.tilesClosed) ?? [],
+    ...(widths !== undefined ? { panelWidths: widths } : {}),
   };
 }
 

@@ -13,7 +13,7 @@
 /* Fixed widths, so labels do not reflow while the column animates. */
 .groups,
 .footer {
-  width: 220px;
+  width: var(--sidebar-open-w, 220px);
 }
 
 .sidebar[data-state='rail'] .groups,

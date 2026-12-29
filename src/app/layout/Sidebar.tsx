@@ -72,7 +72,7 @@ const SideLink = forwardRef<
 
 const WORKING = 'WORKING';
 
-/** The left navigation: 220px with labels, or a 56px icon rail with tooltips. */
+/** The left navigation: resizable open bar with labels (220px default), or a 56px icon rail with tooltips. */
 export function Sidebar({ state, onToggle }: SidebarProps) {
   const showPredictions = canSeePredictions(useMe().data);
   const explore = showPredictions

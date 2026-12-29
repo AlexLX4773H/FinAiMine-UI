@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from 'react';
 import { Outlet } from 'react-router-dom';
 import { useMe } from '../../data/queries';
 import { env } from '../../env';
@@ -14,15 +14,28 @@ import { AppToaster } from './AppToaster';
 import { BottomBar } from './BottomBar';
 import { Dock } from './Dock';
 import { DockProvider } from './DockContext';
+import { PANEL_WIDTH_LIMITS, resolvePanelWidths, withPanelWidth, type PanelSide } from './panelWidths';
+import { ResizeHandle } from './ResizeHandle';
 import { SampleRibbon } from './SampleRibbon';
 import { SaveNotice } from './SaveNotice';
 import { ServiceBanner } from './ServiceBanner';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
+const subscribeResize = (listener: () => void) => {
+  window.addEventListener('resize', listener);
+  return () => window.removeEventListener('resize', listener);
+};
+const readViewportWidth = () => window.innerWidth;
+
+function useViewportWidth(): number {
+  return useSyncExternalStore(subscribeResize, readViewportWidth);
+}
+
 /** The frame every page lives in: top bar, service status banner, sidebar (or bottom bar on mobile), the page, and the dock. */
 export function AppShell() {
   const band = useBand();
+  const viewportWidth = useViewportWidth();
   useDocumentTitle();
   const mainRef = useRef<HTMLElement>(null);
   useFocusOnRouteChange(mainRef);
@@ -32,9 +45,46 @@ export function AppShell() {
   const [prefs, updatePrefs, prefsStatus] = usePref('prefs');
   // On compact windows the dock is a modal drawer; whether it is open is never saved, so a reload never opens it.
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [preview, setPreview] = useState<{ side: PanelSide; width: number } | null>(null);
+  const [draggingSide, setDraggingSide] = useState<PanelSide | null>(null);
   const sidebar = effectiveSidebar(band, prefs.sidebar[band]);
   const dock = effectiveDock(band, prefs.dock[band], drawerOpen);
+  const effectiveDockState = dataOutage ? 'page' : dock;
   const mobile = band === 'mobile';
+
+  const effectiveSaved = preview
+    ? { ...prefs.panelWidths, [preview.side]: preview.width }
+    : prefs.panelWidths;
+  const { sidebarOpenWidth, dockOpenWidth, sidebarMax, dockMax } = resolvePanelWidths({
+    viewportWidth,
+    sidebarState: sidebar,
+    dockState: effectiveDockState,
+    saved: effectiveSaved,
+  });
+
+  const handlePreview = useCallback((side: PanelSide, width: number | null) => {
+    setPreview((current) => {
+      if (width === null) return current?.side === side ? null : current;
+      return { side, width };
+    });
+  }, []);
+
+  const handleDraggingChange = useCallback((side: PanelSide, dragging: boolean) => {
+    setDraggingSide((current) => {
+      if (dragging) return side;
+      return current === side ? null : current;
+    });
+  }, []);
+
+  const commitPanelWidth = (side: PanelSide, width: number) => {
+    if (withPanelWidth(prefs, side, width) === prefs) return;
+    updatePrefs((prev) => withPanelWidth(prev, side, width));
+  };
+
+  const bodyStyle = {
+    '--sidebar-open-w': `${sidebarOpenWidth}px`,
+    '--dock-open-w': `${dockOpenWidth}px`,
+  } as CSSProperties;
 
   useEffect(() => {
     if (band !== 'compact') setDrawerOpen(false);
@@ -89,8 +139,28 @@ export function AppShell() {
           <SampleRibbon />
           <SaveNotice />
         </div>
-        <div className={styles.body} data-sidebar={sidebar} data-dock={dataOutage ? 'page' : dock} data-animate={animate}>
+        <div
+          className={styles.body}
+          style={bodyStyle}
+          data-sidebar={sidebar}
+          data-dock={effectiveDockState}
+          data-animate={animate}
+          data-resizing={draggingSide !== null ? 'true' : undefined}
+        >
           {sidebar !== 'hidden' && <Sidebar state={sidebar} onToggle={toggleSidebar} />}
+          {sidebar === 'expanded' && (
+            <ResizeHandle
+              side="sidebar"
+              label="Resize left bar"
+              value={sidebarOpenWidth}
+              min={PANEL_WIDTH_LIMITS.sidebar.min}
+              max={sidebarMax}
+              defaultValue={PANEL_WIDTH_LIMITS.sidebar.default}
+              onPreview={(width) => handlePreview('sidebar', width)}
+              onCommit={(width) => commitPanelWidth('sidebar', width)}
+              onDraggingChange={(dragging) => handleDraggingChange('sidebar', dragging)}
+            />
+          )}
           <main className={styles.main} id="main" ref={mainRef} tabIndex={-1}>
             {dataOutage ? (
               <Unavailable embedded onRetry={retryData} busy={services.checking || me.isFetching} />
@@ -98,6 +168,19 @@ export function AppShell() {
               <Outlet />
             )}
           </main>
+          {!dataOutage && dock === 'open' && (
+            <ResizeHandle
+              side="dock"
+              label="Resize right bar"
+              value={dockOpenWidth}
+              min={PANEL_WIDTH_LIMITS.dock.min}
+              max={dockMax}
+              defaultValue={PANEL_WIDTH_LIMITS.dock.default}
+              onPreview={(width) => handlePreview('dock', width)}
+              onCommit={(width) => commitPanelWidth('dock', width)}
+              onDraggingChange={(dragging) => handleDraggingChange('dock', dragging)}
+            />
+          )}
           {!dataOutage && dock !== 'page' && <Dock state={dock} onSetOpen={setDockOpen} />}
         </div>
         {mobile && <BottomBar />}

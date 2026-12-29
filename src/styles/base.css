@@ -88,3 +88,10 @@ html[data-auth-masked='true'] body > * {
   visibility: hidden !important;
   pointer-events: none !important;
 }
+
+/* Keep the resize cursor and prevent text selection while dragging a side bar border. */
+html[data-panel-resizing='true'],
+html[data-panel-resizing='true'] * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}

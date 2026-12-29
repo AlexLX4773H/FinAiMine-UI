@@ -1,7 +1,7 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -15,12 +15,19 @@ import { createPrefsController, type PrefsController } from '../../lib/prefs/con
 import type { PrefsStore } from '../../lib/prefs/store';
 import { createFakeStateServer } from '../../test/fakeStateServer';
 import { createServerStore } from '../../lib/prefs/store';
-import { createTestClient, renderApp, setWidth } from '../../test/harness';
+import { createTestClient, renderApp, setWidth as setBand } from '../../test/harness';
 import { PaletteProvider } from '../palette/PaletteContext';
 import { AppShell } from './AppShell';
 import bottomBarStyles from './BottomBar.module.css';
 import { useDockSlot } from './DockContext';
 import sidebarStyles from './Sidebar.module.css';
+
+/** Sets the band and the real window width together: the side bars are measured against the window. */
+function setWidth(width: number) {
+  vi.stubGlobal('innerWidth', width);
+  setBand(width);
+  window.dispatchEvent(new Event('resize'));
+}
 
 // The top bar asks for the user and the data date; neither answers here, so nothing in the shell changes mid-test.
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn(), stocks: vi.fn(), funds: vi.fn() }));
@@ -123,6 +130,7 @@ afterEach(() => {
   controller?.dispose();
   controller = null;
   client = null;
+  vi.unstubAllGlobals();
 });
 
 describe('AppShell', () => {
@@ -712,5 +720,241 @@ describe('AppShell', () => {
 
     await user.click(screen.getByRole('link', { name: 'Stocks' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Stocks page' })).toHaveFocus();
+  });
+
+  describe('resizable side bars', () => {
+    it('shows handles only when expanded/open, hides them on rail, strip, compact drawer, mobile, and hides dock handle during Data outage', async () => {
+      // Wide (1500): both expanded/open -> both handles shown.
+      const wide = await mountShell(1500);
+      expect(screen.getByRole('separator', { name: 'Resize left bar' })).toBeInTheDocument();
+      expect(screen.getByRole('separator', { name: 'Resize right bar' })).toBeInTheDocument();
+      expect(screen.getByRole('separator', { name: 'Resize left bar' })).toHaveAttribute('aria-orientation', 'vertical');
+      expect(screen.getByRole('separator', { name: 'Resize left bar' })).toHaveAttribute('aria-valuetext', '220 pixels wide');
+      expect(screen.getByRole('separator', { name: 'Resize right bar' })).toHaveAttribute('aria-valuetext', '320 pixels wide');
+      wide.dispose();
+      cleanup();
+
+      // Desktop (1300): sidebar is rail, dock is open -> only dock handle.
+      const desktop = await mountShell(1300);
+      expect(screen.queryByRole('separator', { name: 'Resize left bar' })).toBeNull();
+      expect(screen.getByRole('separator', { name: 'Resize right bar' })).toBeInTheDocument();
+      desktop.dispose();
+      cleanup();
+
+      // Compact (1000): rail + strip, and drawer stays non-resizable.
+      const user = userEvent.setup();
+      await mountShell(1000);
+      expect(screen.queryByRole('separator')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Open dock' }));
+      expect(screen.getByRole('dialog', { name: 'Dock' })).toBeInTheDocument();
+      expect(screen.queryByRole('separator')).toBeNull();
+      await user.keyboard('{Escape}');
+      cleanup();
+
+      // Mobile (390): no handles.
+      await mountShell(390);
+      expect(screen.queryByRole('separator')).toBeNull();
+      cleanup();
+
+      // Data outage at wide (1500): sidebar expanded keeps handle; dock not rendered so no dock handle.
+      setWidth(1500);
+      controller = createPrefsController(emptyStore);
+      await renderApp(
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route index element={<h1>Markets page</h1>} />
+          </Route>
+        </Routes>,
+        { controller, services: { dataUnavailable: true, data: 'unreachable' } },
+      );
+      expect(screen.getByRole('separator', { name: 'Resize left bar' })).toBeInTheDocument();
+      expect(screen.queryByRole('separator', { name: 'Resize right bar' })).toBeNull();
+    });
+
+    it('drags sidebar with rAF coalescing, disables transitions while dragging, saves once on pointerup, and cleans up', async () => {
+      const put = vi.fn<PrefsStore['put']>(async (_key, _value, version) => version + 1);
+      setWidth(1600);
+      controller = createPrefsController({ get: async () => ({ value: null, version: 0 }), put }, 0);
+      const updateSpy = vi.spyOn(controller, 'update');
+      const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+      const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+
+      try {
+        await renderApp(
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route index element={<h1>Markets page</h1>} />
+            </Route>
+          </Routes>,
+          { controller },
+        );
+        const frames: FrameRequestCallback[] = [];
+        const body = screen.getByRole('main').parentElement as HTMLElement;
+        const left = screen.getByRole('separator', { name: 'Resize left bar' });
+
+        fireEvent.pointerDown(left, { button: 0, pointerId: 1, clientX: 220 });
+        expect(document.documentElement).toHaveAttribute('data-panel-resizing', 'true');
+        expect(body).toHaveAttribute('data-resizing', 'true');
+        expect(left).toHaveAttribute('data-dragging', 'true');
+
+        // Start spying after mount/pointerDown so only resize-move frames are counted.
+        rafSpy.mockImplementation((cb) => {
+          frames.push(cb);
+          return frames.length;
+        });
+
+        // Multiple moves before a frame coalesce into a single rAF.
+        fireEvent.pointerMove(left, { pointerId: 1, clientX: 260 });
+        fireEvent.pointerMove(left, { pointerId: 1, clientX: 300 });
+        expect(frames).toHaveLength(1);
+        expect(updateSpy).not.toHaveBeenCalled();
+
+        act(() => frames.shift()?.(16));
+        expect(body.style.getPropertyValue('--sidebar-open-w')).toBe('300px');
+        expect(updateSpy).not.toHaveBeenCalled();
+
+        fireEvent.pointerUp(left, { pointerId: 1, clientX: 300 });
+        expect(updateSpy).toHaveBeenCalledTimes(1);
+        expect(prefs(controller).panelWidths).toEqual({ sidebar: 300 });
+        expect(document.documentElement).not.toHaveAttribute('data-panel-resizing');
+        expect(body).not.toHaveAttribute('data-resizing');
+        expect(left).not.toHaveAttribute('data-dragging');
+        expect(cancelSpy).not.toHaveBeenCalled();
+      } finally {
+        rafSpy.mockRestore();
+        cancelSpy.mockRestore();
+      }
+    });
+
+    it('dragging the dock left makes it wider, right-clicks are ignored, and a plain click saves nothing', async () => {
+      const c = await mountShell(1600);
+      const updateSpy = vi.spyOn(c, 'update');
+      const right = screen.getByRole('separator', { name: 'Resize right bar' });
+
+      // Secondary mouse button is ignored.
+      fireEvent.pointerDown(right, { button: 2, pointerId: 1, clientX: 1280 });
+      expect(document.documentElement).not.toHaveAttribute('data-panel-resizing');
+      fireEvent.pointerMove(right, { pointerId: 1, clientX: 1180 });
+      fireEvent.pointerUp(right, { pointerId: 1, clientX: 1180 });
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      // Plain click without movement changes and saves nothing.
+      fireEvent.pointerDown(right, { button: 0, pointerId: 2, clientX: 1280 });
+      fireEvent.pointerUp(right, { pointerId: 2, clientX: 1280 });
+      expect(document.documentElement).not.toHaveAttribute('data-panel-resizing');
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      // Drag left by 80px -> dock widens from 320 to 400.
+      fireEvent.pointerDown(right, { button: 0, pointerId: 3, clientX: 1280 });
+      fireEvent.pointerMove(right, { pointerId: 3, clientX: 1200 });
+      fireEvent.pointerUp(right, { pointerId: 3, clientX: 1200 });
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      expect(prefs(c).panelWidths).toEqual({ dock: 400 });
+    });
+
+    it('Escape cancels a drag and restores the width; pointercancel, lostpointercapture and unmount clean up', async () => {
+      const c = await mountShell(1600);
+      const updateSpy = vi.spyOn(c, 'update');
+      const body = screen.getByRole('main').parentElement as HTMLElement;
+      const left = screen.getByRole('separator', { name: 'Resize left bar' });
+
+      const frames: FrameRequestCallback[] = [];
+      const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+        frames.push(cb);
+        return frames.length;
+      });
+      try {
+        // Escape during drag restores width and saves nothing.
+        fireEvent.pointerDown(left, { button: 0, pointerId: 1, clientX: 220 });
+        fireEvent.pointerMove(left, { pointerId: 1, clientX: 340 });
+        act(() => frames.shift()?.(16));
+        expect(body.style.getPropertyValue('--sidebar-open-w')).toBe('340px');
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(body.style.getPropertyValue('--sidebar-open-w')).toBe('220px');
+        expect(document.documentElement).not.toHaveAttribute('data-panel-resizing');
+        expect(body).not.toHaveAttribute('data-resizing');
+        expect(updateSpy).not.toHaveBeenCalled();
+
+        // pointercancel cleans up and saves nothing.
+        fireEvent.pointerDown(left, { button: 0, pointerId: 2, clientX: 220 });
+        fireEvent.pointerMove(left, { pointerId: 2, clientX: 300 });
+        fireEvent.pointerCancel(left, { pointerId: 2 });
+        expect(document.documentElement).not.toHaveAttribute('data-panel-resizing');
+        expect(updateSpy).not.toHaveBeenCalled();
+
+        // lostpointercapture cleans up and saves nothing.
+        fireEvent.pointerDown(left, { button: 0, pointerId: 3, clientX: 220 });
+        fireEvent.pointerMove(left, { pointerId: 3, clientX: 300 });
+        fireEvent.lostPointerCapture(left, { pointerId: 3 });
+        expect(document.documentElement).not.toHaveAttribute('data-panel-resizing');
+        expect(updateSpy).not.toHaveBeenCalled();
+      } finally {
+        rafSpy.mockRestore();
+      }
+
+      // Unmount while dragging cleans up document attribute.
+      fireEvent.pointerDown(left, { button: 0, pointerId: 4, clientX: 220 });
+      expect(document.documentElement).toHaveAttribute('data-panel-resizing', 'true');
+      act(() => {
+        c.update('prefs', (prev) => ({ ...prev, sidebar: { ...prev.sidebar, wide: 'rail' } }));
+      });
+      expect(screen.queryByRole('separator', { name: 'Resize left bar' })).toBeNull();
+      expect(document.documentElement).not.toHaveAttribute('data-panel-resizing');
+    });
+
+    it('supports keyboard resizing, Home/End/Enter, double-click reset, and stops propagation of handled keys', async () => {
+      const c = await mountShell(1600);
+      const outerKey = vi.fn();
+      document.addEventListener('keydown', outerKey);
+      try {
+        const left = screen.getByRole('separator', { name: 'Resize left bar' });
+        fireEvent.keyDown(left, { key: 'ArrowRight' });
+        expect(prefs(c).panelWidths).toEqual({ sidebar: 236 });
+        fireEvent.keyDown(left, { key: 'ArrowLeft' });
+        expect(prefs(c).panelWidths).toBeUndefined();
+        fireEvent.keyDown(left, { key: 'End' });
+        expect(prefs(c).panelWidths).toEqual({ sidebar: 400 });
+        fireEvent.keyDown(left, { key: 'Home' });
+        expect(prefs(c).panelWidths).toEqual({ sidebar: 180 });
+        fireEvent.keyDown(left, { key: 'Enter' });
+        expect(prefs(c).panelWidths).toBeUndefined();
+
+        const right = screen.getByRole('separator', { name: 'Resize right bar' });
+        // For the dock, Left makes it wider and Right makes it narrower.
+        fireEvent.keyDown(right, { key: 'ArrowLeft' });
+        expect(prefs(c).panelWidths).toEqual({ dock: 336 });
+        fireEvent.keyDown(right, { key: 'ArrowRight' });
+        expect(prefs(c).panelWidths).toBeUndefined();
+        fireEvent.keyDown(right, { key: 'End' });
+        expect(prefs(c).panelWidths).toEqual({ dock: 640 });
+        fireEvent.doubleClick(right);
+        expect(prefs(c).panelWidths).toBeUndefined();
+        expect(outerKey).not.toHaveBeenCalled();
+      } finally {
+        document.removeEventListener('keydown', outerKey);
+      }
+    });
+
+    it('updates aria-valuemax when the window shrinks without overwriting saved widths, and restores them when it grows', async () => {
+      const c = await mountShell(1600, '/', (ctrl) =>
+        ctrl.update('prefs', (prev) => ({
+          ...prev,
+          sidebar: { ...prev.sidebar, desktop: 'expanded' },
+          dock: { ...prev.dock, desktop: 'open' },
+          panelWidths: { sidebar: 400, dock: 640 },
+        })),
+      );
+      expect(screen.getByRole('separator', { name: 'Resize right bar' })).toHaveAttribute('aria-valuemax', '640');
+      expect(screen.getByRole('separator', { name: 'Resize right bar' })).toHaveAttribute('aria-valuenow', '640');
+
+      act(() => setWidth(1200));
+      expect(screen.getByRole('separator', { name: 'Resize right bar' })).toHaveAttribute('aria-valuemax', '320');
+      expect(screen.getByRole('separator', { name: 'Resize right bar' })).toHaveAttribute('aria-valuenow', '320');
+      expect(prefs(c).panelWidths).toEqual({ sidebar: 400, dock: 640 });
+
+      act(() => setWidth(1600));
+      expect(screen.getByRole('separator', { name: 'Resize right bar' })).toHaveAttribute('aria-valuemax', '640');
+      expect(screen.getByRole('separator', { name: 'Resize right bar' })).toHaveAttribute('aria-valuenow', '640');
+    });
   });
 });

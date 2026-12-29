@@ -323,7 +323,7 @@ describe('TopBar user menu', () => {
     expect(prefs(c).explanations).toBe(true);
   });
 
-  it('Reset layout writes "auto" to every band of sidebar and dock, and nothing else', async () => {
+  it('Reset layout writes "auto" to every band of sidebar and dock, clears custom widths, and nothing else', async () => {
     const user = userEvent.setup();
     const seeded = createPrefsController(emptyStore);
     seeded.update('prefs', (p) => ({
@@ -331,6 +331,7 @@ describe('TopBar user menu', () => {
       explanations: false,
       sidebar: { wide: 'rail', desktop: 'expanded', compact: 'rail', mobile: 'auto' },
       dock: { wide: 'closed', desktop: 'open', compact: 'open', mobile: 'closed' },
+      panelWidths: { sidebar: 300, dock: 500 },
     }));
     await mount(1500, { controller: seeded });
     const menu = await open(user);
@@ -338,6 +339,7 @@ describe('TopBar user menu', () => {
     const all = { wide: 'auto', desktop: 'auto', compact: 'auto', mobile: 'auto' };
     expect(prefs(seeded).sidebar).toEqual(all);
     expect(prefs(seeded).dock).toEqual(all);
+    expect(prefs(seeded).panelWidths).toBeUndefined();
     expect(prefs(seeded).explanations).toBe(false);
     expect(screen.queryByRole('menu')).toBeNull();
   });
@@ -550,5 +552,51 @@ describe('TopBar on mobile', () => {
     source.overview.mockResolvedValue({ as_of: null });
     await mount(390);
     expect(screen.getByRole('button', { name: 'Data date unknown' })).toHaveTextContent(/^Date \?$/);
+  });
+
+  it('hides the Reset widths button on mobile', async () => {
+    await mount(390);
+    expect(screen.queryByRole('button', { name: 'Reset widths' })).toBeNull();
+  });
+});
+
+describe('TopBar Reset widths button', () => {
+  it('stays visible and aria-disabled at standard widths, with an explanatory tooltip, saving nothing', async () => {
+    const user = userEvent.setup();
+    await mount(1500);
+    const updateSpy = vi.spyOn(controller!, 'update');
+    const button = screen.getByRole('button', { name: 'Reset widths' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).not.toBeDisabled();
+
+    await user.hover(button);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Side bars are at their standard width');
+    await user.click(button);
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it('resets both custom widths in one save and keeps keyboard focus on the button', async () => {
+    const user = userEvent.setup();
+    const seeded = createPrefsController(emptyStore);
+    seeded.update('prefs', (p) => ({ ...p, panelWidths: { sidebar: 300, dock: 450 } }));
+    await mount(1500, { controller: seeded });
+    const updateSpy = vi.spyOn(seeded, 'update');
+
+    const button = screen.getByRole('button', { name: 'Reset widths' });
+    expect(button).not.toHaveAttribute('aria-disabled');
+    button.focus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Reset both side bars to their standard width');
+
+    await user.keyboard('{Enter}');
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(prefs(seeded).panelWidths).toBeUndefined();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveFocus();
+  });
+
+  it('keeps the Reset widths accessible name at compact desktop widths (960px)', async () => {
+    await mount(960);
+    expect(screen.getByRole('button', { name: 'Reset widths' })).toBeInTheDocument();
   });
 });

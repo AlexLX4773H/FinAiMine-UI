@@ -33,6 +33,7 @@ import {
   type UiCsrfToken,
 } from '../auth/uiAuth';
 import { useServiceStatus } from '../services/serviceStatus';
+import { withoutPanelWidths } from './panelWidths';
 import styles from './UserMenu.module.css';
 
 const SIGN_OUT_FAILED_MESSAGE = "Couldn't sign out right now. Try again.";
@@ -56,7 +57,7 @@ async function waitForSaves(flush: () => Promise<void>): Promise<void> {
 /** A fresh object each time: saved state is never shared between keys. */
 const autoBands = () => ({ wide: 'auto', desktop: 'auto', compact: 'auto', mobile: 'auto' }) as const;
 
-const resetLayout = (prev: PrefsState): PrefsState => ({ ...prev, sidebar: autoBands(), dock: autoBands() });
+const resetLayout = (prev: PrefsState): PrefsState => ({ ...withoutPanelWidths(prev), sidebar: autoBands(), dock: autoBands() });
 
 /** The signed-in user's menu. `initial` shows the first letter of the name instead of the name (mobile). */
 export function UserMenu({ initial }: { initial: boolean }) {

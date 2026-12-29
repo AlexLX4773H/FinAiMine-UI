@@ -53,7 +53,7 @@ Built on FinAiMine's own Delta warehouse, so it shows what most stock apps don't
 - AI assistant: future scope. It runs on FinAiMine-AI (Ollama, Qwen 3 8B).
 - Each user has a watchlist, kept in a dock beside every page.
 - Watchlists, chart layouts, drawings and formulas belong to the signed-in user and are saved on the server (FinAiMine-AI). Until that exists, they are saved in the browser under the user's name.
-- Layout (owner's choice): a sidebar like the Data workspace's with icons, which collapses to an icon rail on smaller windows, plus a watchlist dock on the right that can also be collapsed.
+- Layout (owner's choice): a sidebar like the Data workspace's with icons, which collapses to an icon rail on smaller windows, plus a watchlist dock on the right that can also be collapsed. Both open bars can be dragged to adjust their width, with a reset button in the top bar.
 
 ## Brand Commitments
 

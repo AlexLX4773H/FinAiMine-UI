@@ -1,0 +1,62 @@
+/* Full-height drag handle sitting over a side bar's inner 1px border as a sibling inside .body. */
+.handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--dur) var(--ease);
+}
+
+/* Sidebar handle straddles the 1px right border of the left bar. */
+.handle[data-side='sidebar'] {
+  left: calc(var(--sidebar-w) - 4px);
+}
+
+.handle[data-side='sidebar']::before {
+  left: 2px;
+}
+
+/* Dock handle stays wholly on the dock's side so it never covers the page scrollbar immediately to its left. */
+.handle[data-side='dock'] {
+  right: calc(var(--dock-w) - 8px);
+}
+
+.handle[data-side='dock']::before {
+  left: 0;
+}
+
+.handle:hover::before,
+.handle:focus-visible::before,
+.handle[data-dragging='true']::before {
+  background: var(--gold);
+}
+
+.handle:focus-visible {
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  .handle:hover::before,
+  .handle:focus-visible::before,
+  .handle[data-dragging='true']::before {
+    background: Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .handle::before {
+    transition: none;
+  }
+}

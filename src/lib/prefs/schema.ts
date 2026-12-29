@@ -75,6 +75,11 @@ export interface FormulasState {
   items: SavedFormula[];
 }
 
+export interface PanelWidths {
+  sidebar?: number;
+  dock?: number;
+}
+
 export interface PrefsState {
   sidebar: Record<Band, 'auto' | 'expanded' | 'rail'>;
   dock: Record<Band, 'auto' | 'open' | 'closed'>;
@@ -91,6 +96,11 @@ export interface PrefsState {
    * so read it as `?? []` (all open) and keep unknown ids for newer versions or unavailable panels.
    */
   tilesClosed?: string[];
+  /**
+   * Custom open widths in pixels for the left and right side bars, shared across width bands. Absent means standard
+   * widths (220 / 320); returning a side to its standard width removes its field.
+   */
+  panelWidths?: PanelWidths;
 }
 
 /** Drawing overlays are KLineChart's own objects; the chart module owns their shape. */
