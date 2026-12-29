@@ -34,7 +34,10 @@ const library = vi.hoisted(() => ({
   panes: {} as Record<string, { top: number; height: number }>,
   /** The rows the adapter gave the data loader, as `getDataList` answers with them. */
   dataList: [] as Array<{ timestamp: number; close: number }>,
-  loader: undefined as undefined | { getBars: (p: { callback: (rows: unknown[], more: boolean) => void }) => void },
+  loader: undefined as undefined | {
+    getBars: (p: { callback: (rows: unknown[], more: boolean) => void }) => void;
+    subscribeBar: (p: { callback: (row: { timestamp: number; close: number }) => void }) => void;
+  },
   /** The first bar whose centre is inside the plot: the bars before it are off the left edge. */
   edge: 0,
   overrideYAxis: vi.fn(),
@@ -60,7 +63,13 @@ vi.mock('klinecharts', () => {
       library.resetData();
       library.loader?.getBars({
         callback: (rows) => {
-          library.dataList = rows as typeof library.dataList;
+          library.dataList = [...rows] as typeof library.dataList;
+        },
+      });
+      library.loader?.subscribeBar({
+        callback: (row) => {
+          if (library.dataList[library.dataList.length - 1]?.timestamp === row.timestamp) library.dataList.pop();
+          library.dataList.push(row);
         },
       });
     },
@@ -349,9 +358,15 @@ describe('fitLayout', () => {
     }
   });
 
-  it('says so when the range cannot fill the plot', () => {
-    // A few bars are capped at the widest space, so earlier bars show; too many do not fit at the narrowest.
-    expect(fitLayout(800, 5)).toEqual({ space: 48, offset: 8, fills: false });
+  it('keeps capped bars at the left edge once all earlier bars are in view', () => {
+    expect(fitLayout(800, 1)).toEqual({ space: 48, offset: 752, fills: true });
+    expect(fitLayout(800, 5)).toEqual({ space: 48, offset: 560, fills: true });
+    expect(fitLayout(800, 5, 10)).toEqual({ space: 48, offset: 320, fills: false });
+    expect(fitLayout(800, 5, 30)).toEqual({ space: 48, offset: 8, fills: false });
+    expect(fitLayout(248, 5, 30)).toEqual({ space: 48, offset: 8, fills: true });
+  });
+
+  it('cannot show the whole range at the narrowest space', () => {
     expect(fitLayout(800, 2500)).toEqual({ space: 0.4, offset: 8, fills: false });
   });
 });
@@ -479,6 +494,59 @@ describe('createKlineEngine range window', () => {
     library.setBarSpace.mockClear();
     library.resetData.mockClear();
     library.overrideIndicator.mockClear();
+  });
+
+  it('uses the loaded history before leaving a gap, including after a resize and a new symbol', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars([]);
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+    engine.setBars(history(10));
+    engine.setRange(day(5));
+    expect(library.setOffsetRightDistance).toHaveBeenLastCalledWith(320);
+    library.width = 390;
+    engine.resize();
+    await settled();
+    expect(library.setOffsetRightDistance).toHaveBeenLastCalledWith(8);
+    engine.setBars(history(1));
+    expect(library.setOffsetRightDistance).toHaveBeenLastCalledWith(342);
+    engine.destroy();
+  });
+
+  it('uses the gap for live bars, then narrows the bars as the session grows', () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    const session = Array.from({ length: 18 }, (_, i) => bar(day(0), { t: 1796787900 + i * 300 }));
+    engine.setIntraday?.(true);
+    engine.setBars(session.slice(0, 1));
+    library.resetData.mockClear();
+    for (let n = 2; n <= session.length; n++) {
+      engine.updateBars?.(session.slice(0, n));
+      const space = library.setBarSpace.mock.lastCall?.[0];
+      const offset = library.setOffsetRightDistance.mock.lastCall?.[0];
+      expect(space).toBeLessThanOrEqual(48);
+      expect(n * space + offset).toBeCloseTo(800);
+      expect(library.dataList).toHaveLength(n);
+    }
+    expect(library.resetData).not.toHaveBeenCalled();
+    const crosshair = vi.fn();
+    engine.onCrosshair(crosshair);
+    library.visible = { from: 0, to: session.length };
+    engine.moveCrosshair(-1);
+    expect(crosshair).toHaveBeenLastCalledWith(expect.objectContaining({ t: session[16].t }));
+    engine.destroy();
+  });
+
+  it.each(['onScroll', 'onZoom'])('leaves live updates alone after %s until reset', (action) => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(2));
+    library.actions.get(action)?.({});
+    library.setBarSpace.mockClear();
+    engine.updateBars?.(history(3));
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+    engine.scrollToEnd();
+    expect(library.setOffsetRightDistance).toHaveBeenLastCalledWith(656);
+    engine.updateBars?.(history(4));
+    expect(library.setOffsetRightDistance).toHaveBeenLastCalledWith(608);
+    engine.destroy();
   });
 
   it('fits the bars from the chosen date on, and not the whole history', () => {

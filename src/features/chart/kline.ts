@@ -137,12 +137,16 @@ function indicatorStyles(cfg: IndicatorConfig, colors: ChartColors) {
  * How the chosen range's bars are laid across a plot `width` pixels wide: the bar space, the gap kept right of the last
  * bar, and whether the range then fills the plot from its left edge with nothing before it. The bars take the width less
  * the right gap, in whole pixels (crisp one-pixel outlines) when that leaves little blank, and exactly otherwise; any blank
- * goes on the right, so the first bar is never pushed off the left edge and no earlier one shows.
+ * goes on the right, so the first bar is never pushed off the left edge unless the range needs earlier bars to fill the plot.
  */
-export function fitLayout(width: number, count: number): { space: number; offset: number; fills: boolean } {
+export function fitLayout(width: number, count: number, loaded = count): { space: number; offset: number; fills: boolean } {
   const room = width - RIGHT_OFFSET_PX;
   const exact = room / Math.max(count, 1);
-  if (exact >= MAX_FIT_BAR_SPACE) return { space: MAX_FIT_BAR_SPACE, offset: RIGHT_OFFSET_PX, fills: false };
+  if (exact > MAX_FIT_BAR_SPACE) {
+    // Earlier bars fill the spare room first. Only the space left after all loaded bars goes on the right.
+    const offset = Math.max(RIGHT_OFFSET_PX, width - loaded * MAX_FIT_BAR_SPACE);
+    return { space: MAX_FIT_BAR_SPACE, offset, fills: count > 0 && loaded === count };
+  }
   if (exact < MIN_BAR_SPACE) return { space: MIN_BAR_SPACE, offset: RIGHT_OFFSET_PX, fills: false };
   const whole = Math.floor(exact);
   const slack = room - whole * count;
@@ -623,24 +627,18 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     return first < 0 ? rows.length : rows.length - first;
   };
 
-  /**
-   * True when the fit shows the chosen range's first bar at the left edge and nothing before it: only then is the range the
-   * window starts at what is on screen. A range of a few bars is capped at the widest bar space, and one too long for the
-   * narrowest cannot all be shown; the view then holds earlier bars, or lacks the first ones.
-   */
+  // Only report the chosen dates when the first bar of the range sits at the left edge with nothing before it.
   let windowFills = true;
 
   /** Fits the chosen range to the plot and scrolls to the latest bar. The bars before the range are there to scroll back to. */
   const fit = () => {
     const size = chart.getSize(PRICE_PANE, 'main');
     if (!size || rows.length === 0) return;
-    const layout = fitLayout(size.width, windowSize());
+    const layout = fitLayout(size.width, windowSize(), rows.length);
     windowFills = layout.fills;
     fitting = true;
     try {
       chart.setBarSpace(layout.space);
-      // What the whole bars do not use goes on the right, so the first bar of the range sits at the left edge and no
-      // bar before it shows.
       chart.setOffsetRightDistance(layout.offset);
       chart.scrollToRealTime(0);
     } finally {
@@ -736,6 +734,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     for (let i = startIdx; i < nextRows.length; i += 1) {
       pushBar(nextRows[i]);
     }
+    // A new bar takes up some of the gap on the right until the bars need to narrow to fit.
+    if (fitted && rows.length > startIdx + 1) fit();
     scheduleRange();
     settleLayout();
   };
@@ -978,7 +978,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     },
 
     scrollToEnd() {
-      chart.scrollToRealTime(0);
+      fit();
+      scheduleRange();
     },
 
     resize() {

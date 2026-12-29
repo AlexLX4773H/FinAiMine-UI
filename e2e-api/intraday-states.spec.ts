@@ -200,3 +200,35 @@ test('shows empty loading status on delayed /intraday without daily data and dis
   await expect(page.getByTestId('intraday-status')).toBeVisible();
   await expect(page.getByTestId('chart-legend')).toContainText('1,195.25');
 });
+
+test('starts a short intraday session at the left of the plot', async ({ page }) => {
+  await stubBaseApi(page);
+  await page.route('**/api/stocks/SYNTHCO/intraday**', (route) => route.fulfill({ json: INTRADAY_OK }));
+  await page.goto('/stocks/SYNTHCO');
+  const chart = page.getByRole('group', { name: 'SYNTHCO price chart' });
+  await expect(chart).toBeVisible();
+  await selectRange(page, '1D');
+  await expect(page.getByTestId('chart-legend')).toContainText('1,195.25');
+
+  // All three candles are green. Count solid pixels down each column to skip the horizontal price line.
+  const firstCandle = () => chart.locator('canvas').evaluateAll((canvases) => {
+    for (const canvas of canvases) {
+      if (canvas.clientWidth < 180 || canvas.clientHeight < 100) continue;
+      const { width, height } = canvas;
+      const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
+      for (let x = 0; x < width; x++) {
+        let green = 0;
+        for (let y = 0; y < height; y++) {
+          const i = (y * width + x) * 4;
+          if (pixels[i] === 111 && pixels[i + 1] === 191 && pixels[i + 2] === 115 && pixels[i + 3] === 255) green++;
+        }
+        if (green > 10) return x * canvas.clientWidth / width;
+      }
+    }
+    return Infinity;
+  });
+  await expect.poll(firstCandle).toBeLessThan(25);
+  if (process.env.SHOT_DIR && (page.viewportSize()?.width ?? 0) > 1000) {
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/few-bars.png` });
+  }
+});
