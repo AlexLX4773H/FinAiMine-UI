@@ -136,6 +136,7 @@ describe('scoped UI auth and multi-tab switching', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open search' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     client.setQueryData(['us', 'watchlist-marker'], { symbol: 'AAPL' });
+    writeLastPortfolioId('alice', 'acc-1', 'p2');
 
     source.me.mockRejectedValue(new AuthError());
     await act(async () => {
@@ -145,6 +146,8 @@ describe('scoped UI auth and multi-tab switching', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(client.getQueryData(['us', 'watchlist-marker'])).toBeUndefined();
     expect(getActiveUiUser()).toBeNull();
+    // Not a sign-out: the same account finds its chosen portfolio again.
+    expect(readLastPortfolioId('alice', 'acc-1')).toBe('p2');
   });
 
   it('re-checks /api/me on cross-tab storage event, clears stale caches, and remounts shell for new user', async () => {

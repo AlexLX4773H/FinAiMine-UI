@@ -14,9 +14,9 @@ import {
   setActiveUiUser,
   subscribeUiAuthChanged,
 } from '../../data/session';
-import { resetChatRuns } from '../../features/assistant/ChatRunProvider';
+import { resetChatRuns, saveUnsentQuestion } from '../../features/assistant/ChatRunProvider';
 import { clearPendingDraft } from '../../features/assistant/pendingDraft';
-import { clearAllLastPortfolioIds, clearLastPortfolioId } from '../../features/portfolio/lastPortfolio';
+import { clearLastPortfolioId } from '../../features/portfolio/lastPortfolio';
 import SignIn from '../../pages/SignIn';
 import { useServiceStatus } from '../services/serviceStatus';
 import { clearCachedUiCsrf } from './uiAuth';
@@ -96,7 +96,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const role = current?.role ?? null;
   const predictions = current?.predictions ?? null;
   const usAccess = current?.us_access === true;
-  const signedOut = me.error instanceof AuthError;
+  // Stays true through an outage on the sign-in page: the last user is still cached, and must not come back with it.
+  const refusedRef = useRef(false);
+  if (me.error instanceof AuthError) refusedRef.current = true;
+  else if (me.isSuccess) refusedRef.current = false;
+  const signedOut = refusedRef.current;
 
   const accountChanged =
     username !== null &&
@@ -164,9 +168,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
       setMasked(false);
       if (prev !== null) {
         clearCachedUiCsrf();
+        saveUnsentQuestion(prev.username, prev.accountId);
         resetChatRuns();
         clearUiSessionCaches(queryClient);
-        clearAllLastPortfolioIds();
         notifyUiAuthChanged();
       }
       lastAuthRef.current = null;

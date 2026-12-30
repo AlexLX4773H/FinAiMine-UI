@@ -65,6 +65,8 @@ const ChatRunContext = createContext<ChatRunApi | null>(null);
 const runStore = new Map<string, StoredRun>();
 const listeners = new Set<() => void>();
 const pendingCacheWrites: Array<() => void> = [];
+/** Questions asked that the server has not accepted yet, oldest first. */
+const unsentQuestions = new Set<PendingChatDraft>();
 
 let mountedProviders = 0;
 let pageUnloading = false;
@@ -222,6 +224,12 @@ function showAnswerReady(sessionId: string, market: CountryId): void {
   if (market === 'us') usAnswerToasts.add(id);
 }
 
+/** Goes to a new chat when the deleted one is the one at the current address, wherever in the page it was deleted. */
+export function leaveDeletedChat(sessionId: string): void {
+  if (stripCountryPrefix(pathnameRef).replace(/\/+$/, '') !== `/assistant/${sessionId}`) return;
+  navigateRef?.(pathFor(countryOf(pathnameRef), '/assistant'));
+}
+
 /** Abort a chat's in-flight turn. Used by Stop, delete, US access loss, and pagehide. */
 export function abortChatRun(sessionId: string, reason: AbortReason = 'delete'): void {
   const run = runStore.get(sessionId);
@@ -251,11 +259,18 @@ function abortAllRuns(reason: AbortReason): void {
   for (const id of runStore.keys()) abortChatRun(id, reason);
 }
 
+/** The session ended before the server took a question: keep it for after sign-in. Call before `resetChatRuns`. */
+export function saveUnsentQuestion(owner: string, accountId: string | undefined): void {
+  // There is room for one, and each save replaces the last: the newest stays.
+  for (const question of unsentQuestions) savePendingDraft(question, owner, accountId);
+}
+
 /** Drop every in-tab run and bump the epoch so late responses cannot enter a new user's cache. */
 export function resetChatRuns(): void {
   runEpoch += 1;
   abortAllRuns('pagehide');
   runStore.clear();
+  unsentQuestions.clear();
   pendingCacheWrites.length = 0;
   pageUnloading = false;
   notify();
@@ -309,6 +324,7 @@ async function consumeTurn(
   run: StoredRun,
   epoch: number,
   owner: string | null,
+  draft: PendingChatDraft,
 ): Promise<boolean> {
   const client = queryClientRef;
   let sawEvent = false;
@@ -317,6 +333,7 @@ async function consumeTurn(
       const current = runStore.get(sessionId);
       if (!current || current.controller !== run.controller) return true;
       sawEvent = true;
+      unsentQuestions.delete(draft);
 
       const nextState = runReducer(current.state, { type: 'event', event, at: Date.now() });
       current.state = nextState;
@@ -380,16 +397,10 @@ async function consumeTurn(
       error instanceof UsAccessDeniedError ||
       error instanceof BusyError
     ) {
-      const market = current.market;
       runStore.delete(sessionId);
       notify();
       if (epoch !== runEpoch) return true;
-      handleAuthOrBusy(
-        error,
-        client,
-        { sessionId, text, context, ...(market === 'us' ? { market: 'us' } : {}) },
-        owner,
-      );
+      handleAuthOrBusy(error, client, draft, owner);
       return false;
     }
 
@@ -414,6 +425,8 @@ async function consumeTurn(
     notify();
     if (sawEvent) invalidateSessionQueries(sessionId, current);
     return true;
+  } finally {
+    unsentQuestions.delete(draft);
   }
 }
 
@@ -477,6 +490,13 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       const activeCountry = countryOf(currentPathRef.current);
       if (!id) {
         let session: ChatSession;
+        const draft: PendingChatDraft = {
+          sessionId: null,
+          text,
+          context,
+          ...(activeCountry === 'us' ? { market: 'us' } : {}),
+        };
+        unsentQuestions.add(draft);
         try {
           session =
             activeCountry === 'us'
@@ -485,14 +505,10 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
         } catch (error) {
           if (epoch !== runEpoch) return false;
           // No run exists yet, so there is nothing to mark failed: say it, and let send() resolve.
-          const draft: PendingChatDraft = {
-            sessionId: null,
-            text,
-            context,
-            ...(activeCountry === 'us' ? { market: 'us' } : {}),
-          };
           if (!handleAuthOrBusy(error, queryClient, draft, owner)) toast.error(SEND_FAILED);
           return false;
+        } finally {
+          unsentQuestions.delete(draft);
         }
         if (epoch !== runEpoch) return false;
         market = session.market ?? 'in';
@@ -531,7 +547,9 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       runStore.delete(id);
       runStore.set(id, stored);
       notify();
-      return consumeTurn(sourceRef.current, id, text, context, stored, epoch, owner);
+      const draft: PendingChatDraft = { sessionId: id, text, context, ...(market === 'us' ? { market: 'us' } : {}) };
+      unsentQuestions.add(draft);
+      return consumeTurn(sourceRef.current, id, text, context, stored, epoch, owner, draft);
     },
     [navigate, queryClient],
   );

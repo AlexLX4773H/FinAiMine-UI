@@ -71,8 +71,9 @@ export default function Assistant() {
   const messages = sessionQuery.data?.messages;
   const runMarket = sessionId ? runMarkets[sessionId] : undefined;
   const sessionMarket: CountryId | null = session ? (session.market ?? 'in') : (runMarket ?? null);
-  // An account with both countries can open either's chat at this address: nothing is asked before it is known which.
-  const countryUnknown = Boolean(sessionId) && sessionMarket === null && sessionQuery.isPending && canSeeUs(me);
+  // An account with both countries can open either's chat at this address: nothing is asked before it is known which,
+  // also when the chat could not be loaded (the page offers to try again).
+  const countryUnknown = Boolean(sessionId) && sessionMarket === null && canSeeUs(me);
   const deniedUsSession = Boolean(sessionId && sessionMarket === 'us' && !canSeeUs(me));
   const wrongCountry = Boolean(sessionId && sessionMarket && sessionMarket !== country.id && !deniedUsSession);
 

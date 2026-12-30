@@ -373,6 +373,8 @@ export function DataTable<Row>({
     prevWindowedRef.current = windowed;
     if (!windowed) {
       pendingFocusRef.current = null;
+      // Kept, it would hide the row focused in the short list from the check below once the list is long again.
+      setPinnedKey(null);
       const held = focusedInfoRef.current;
       // The list just became short enough to draw whole: its rows are new elements, so the focused one is gone.
       if (wasWindowed && held && document.activeElement === document.body) {

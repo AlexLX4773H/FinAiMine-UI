@@ -11,7 +11,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Link, useMatch, useNavigate } from 'react-router-dom';
+import { Link, useMatch } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useCountry, useCountryPath } from '../../app/country/CountryContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
@@ -62,7 +62,6 @@ interface ChatRowProps {
 }
 
 function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
-  const navigate = useNavigate();
   const countryPath = useCountryPath();
   const rename = useRenameSession();
   const remove = useDeleteSession();
@@ -81,15 +80,6 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
   }, [confirming]);
-
-  // Whether this chat is still the open one when a slow delete has finished.
-  const openNow = useRef(selected);
-  useEffect(() => {
-    openNow.current = selected;
-    return () => {
-      openNow.current = false;
-    };
-  }, [selected]);
 
   const problem = titleProblem(draft);
 
@@ -147,14 +137,9 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
   };
 
   const confirmDelete = () => {
-    remove.mutateAsync(session.id).then(
-      () => {
-        if (openNow.current) void navigate(countryPath('/assistant'));
-      },
-      () => toast.error(CHAT_DELETE_FAILED),
-    );
+    // A promise, not `mutate`'s own callback: that one is not called once the list has been closed.
+    remove.mutateAsync(session.id).catch(() => toast.error(CHAT_DELETE_FAILED));
   };
-
 
   return (
     <li className={styles.row} data-selected={selected || undefined}>

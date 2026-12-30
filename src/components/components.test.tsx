@@ -1551,6 +1551,43 @@ describe('DataTable windowing', () => {
     expect(container.querySelector('tbody tr[data-row-key="S310"]')).toHaveFocus();
   });
 
+  it('keeps focus through many random filters that take the list over and under the threshold', () => {
+    const rows = makeRows(130);
+    const table = (shown: Row[]) => (
+      <DataTable label="Stocks" columns={makeCols()} rows={shown} getKey={(r) => r.symbol} windowFrom={100} onRowActivate={() => undefined} />
+    );
+    // A fixed sequence, so a failure can be repeated.
+    let seed = 7;
+    const next = (below: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * below);
+    };
+    const { container, rerender } = render(table(rows));
+    const lost: string[] = [];
+    for (let round = 0; round < 25; round += 1) {
+      rerender(table(rows));
+      let long = true;
+      const steps: string[] = [];
+      for (let step = 0; step < 6; step += 1) {
+        const drawn = [...container.querySelectorAll<HTMLElement>('tbody tr')].filter((row) => row.tabIndex === 0);
+        if (step === 0 || next(2) === 0) {
+          const row = drawn[next(drawn.length)];
+          act(() => row?.focus());
+          steps.push(`focus ${row?.dataset.rowKey}`);
+        }
+        const from = next(110);
+        long = !long;
+        rerender(table(long ? rows : rows.slice(from, from + 20)));
+        steps.push(long ? 'all' : `${from}+20`);
+        if (document.activeElement === document.body) {
+          lost.push(steps.join(', '));
+          break;
+        }
+      }
+    }
+    expect(lost).toEqual([]);
+  });
+
   it('starts at the top when a filter takes a scrolled list under the threshold', () => {
     const rows = makeRows(503);
     const table = (shown: Row[], key: string) => (

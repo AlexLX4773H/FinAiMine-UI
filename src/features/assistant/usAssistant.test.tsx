@@ -2,6 +2,7 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ import { ServiceStatusContext, type ServiceStatusValue } from '../../app/service
 import { ChatSourceProvider } from '../../data/chat/ChatSourceContext';
 import type { ChatSource } from '../../data/chat/types';
 import type { ChatEvent, ChatSession, ChatSessionDetail, Me } from '../../data/contract';
-import { AuthError, NotFoundError, UsAccessDeniedError } from '../../data/errors';
+import { AuthError, NotFoundError, UnavailableError, UsAccessDeniedError } from '../../data/errors';
 import { createQueryClient } from '../../data/queries';
 import { clearUsCaches, US_ACCESS_DENIED_MESSAGE } from '../../data/session';
 import { dataSourceFor } from '../../data/source';
@@ -29,6 +30,8 @@ import { ChatsPanel } from './ChatsPanel';
 import {
   CHAT_DELETE,
   CHAT_DELETE_CONFIRM_ACTION,
+  CHAT_RENAME,
+  CHAT_TITLE_LABEL,
   COMPOSER_LABEL,
   COMPOSER_PLACEHOLDER,
   COMPOSER_PLACEHOLDER_US,
@@ -884,6 +887,22 @@ describe('A chat whose country is not known yet', () => {
     expect(screen.getByText('WORKING')).toBeInTheDocument();
   });
 
+  it('keeps holding it back when the chat could not be loaded', async () => {
+    const source = spySource({
+      getSession: async () => {
+        throw new UnavailableError();
+      },
+    });
+    const user = userEvent.setup();
+    const client = createTestClient();
+    mountWithRoutes('/assistant/us-down', source, { client });
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'How is AAPL?');
+    await waitFor(() => expect(client.getQueryState(['chat', 'session', 'us-down'])?.status).toBe('error'), { timeout: 8000 });
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), '{Enter}');
+    expect(source.send).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(COMPOSER_LABEL)).toHaveValue('How is AAPL?');
+  }, 12_000);
+
   it('does not hold back an account that has only India', async () => {
     const source = spySource({ getSession: () => new Promise(() => undefined), send: makeControlledSend().send });
     const user = userEvent.setup();
@@ -929,6 +948,33 @@ describe('A US chat the server says does not exist', () => {
     expect(await screen.findByText("There's no chat at this address.")).toBeInTheDocument();
     await waitFor(() => expect(me).toHaveBeenCalled());
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it.each(['rename', 'delete'] as const)('a %s that gets a 404 checks access too', async (action) => {
+    vi.spyOn(dataSourceFor('in'), 'me').mockResolvedValue(lost);
+    const toastError = vi.spyOn(toast, 'error');
+    const gone = async () => {
+      throw new NotFoundError('No such chat.');
+    };
+    const usSession = makeSession({ id: 'us-gone', title: 'Gone', market: 'us' });
+    const source = spySource({
+      listSessions: async () => ({ sessions: [usSession], next_cursor: null }),
+      renameSession: gone,
+      deleteSession: gone,
+    });
+    const client = createTestClient();
+    client.setQueryData(['me'], WRITER);
+    const user = userEvent.setup();
+    await renderApp(<ChatsPanel />, { path: '/us/assistant', chatSource: source, client });
+    await user.click(screen.getByRole('button', { name: /Gone/ }));
+    if (action === 'rename') {
+      await user.click(screen.getByRole('menuitem', { name: CHAT_RENAME }));
+      await user.type(screen.getByLabelText(CHAT_TITLE_LABEL), ' now{Enter}');
+    } else {
+      await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
+      await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE_CONFIRM_ACTION }));
+    }
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(US_ACCESS_DENIED_MESSAGE, expect.anything()));
   });
 });
 
@@ -1001,6 +1047,52 @@ describe('Going to the other country while something is still under way', () => 
       await new Promise((r) => setTimeout(r, 10));
     });
     expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/);
+  });
+
+  it.each([
+    { base: '/assistant', works: true },
+    { base: '/us/assistant', works: true },
+    { base: '/assistant', works: false },
+  ])('a slow delete at $base with the list closed: worked is $works, so the chat is left or the failure is told', async ({ base, works }) => {
+    const toastError = vi.spyOn(toast, 'error');
+    const slow = deferred<void>();
+    const open = makeSession({ id: 'del', title: 'Delete me', market: base === '/assistant' ? 'in' : 'us' });
+    const source = spySource({
+      listSessions: async () => ({ sessions: [open], next_cursor: null }),
+      deleteSession: () => slow.promise,
+    });
+    function ClosableList() {
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setShown(false)}>
+            Close list
+          </button>
+          {shown && <ChatsPanel />}
+        </>
+      );
+    }
+    const client = createTestClient();
+    client.setQueryData(['me'], WRITER);
+    const user = userEvent.setup();
+    await renderApp(
+      <>
+        <LocationProbe />
+        <ClosableList />
+      </>,
+      { path: `${base}/del`, chatSource: source, client },
+    );
+    await user.click(screen.getByRole('button', { name: /Delete me/ }));
+    await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
+    await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE_CONFIRM_ACTION }));
+    await user.click(screen.getByRole('button', { name: 'Close list' }));
+    await act(async () => {
+      if (works) slow.resolve();
+      else slow.reject(new UnavailableError());
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(screen.getByTestId('path').textContent).toBe(works ? base : `${base}/del`);
+    expect(toastError).toHaveBeenCalledTimes(works ? 0 : 1);
   });
 });
 

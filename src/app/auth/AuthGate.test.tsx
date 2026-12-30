@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthError, UnavailableError } from '../../data/errors';
@@ -153,5 +153,16 @@ describe('AuthGate', () => {
     await client.refetchQueries({ queryKey: ['me'] });
     expect(await screen.findByRole('heading', { name: 'Sign in with your FinAiMine account' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'The shell' })).toBeNull();
+
+    // An outage does not bring back the page of the person who was signed out; signing in again (in another tab) does.
+    source.me.mockRejectedValueOnce(new UnavailableError());
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['me'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByRole('heading', { name: 'The shell' })).toBeNull();
+    source.me.mockResolvedValueOnce(ME);
+    await act(() => client.refetchQueries({ queryKey: ['me'] }));
+    expect(await screen.findByRole('heading', { name: 'The shell' })).toBeInTheDocument();
   });
 });

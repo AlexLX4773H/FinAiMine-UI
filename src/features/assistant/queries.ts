@@ -12,7 +12,7 @@ import type { ChatContext, ChatSession, ChatSessionDetail } from '../../data/con
 import { NotFoundError } from '../../data/errors';
 import { shouldRetry, useMe } from '../../data/queries';
 import { canSeeUs, reportUsAccessDenied } from '../../data/session';
-import { abortChatRun } from './ChatRunProvider';
+import { abortChatRun, leaveDeletedChat } from './ChatRunProvider';
 
 const CHAT_STATUS_STALE_MS = 30_000;
 const CHAT_STATUS_OFFLINE_POLL_MS = 10_000;
@@ -89,11 +89,22 @@ export function useCreateSession(): UseMutationResult<ChatSession, Error, ChatCo
   });
 }
 
+/** For a chat the server says doesn't exist: without access it says so of every US chat, so find out which it is. */
+function useCheckUsAccess(): (error: Error) => void {
+  const client = useQueryClient();
+  const country = useCountry();
+  return (error) => {
+    if (country.id === 'us' && error instanceof NotFoundError) reportUsAccessDenied(client);
+  };
+}
+
 export function useRenameSession(): UseMutationResult<ChatSession, Error, { id: string; title: string }> {
   const source = useChatSource();
   const client = useQueryClient();
+  const checkUsAccess = useCheckUsAccess();
   return useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) => source.renameSession(id, title),
+    onError: checkUsAccess,
     onSuccess: (session) => {
       client.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], (prev) =>
         prev ? { ...prev, session } : prev,
@@ -106,12 +117,16 @@ export function useRenameSession(): UseMutationResult<ChatSession, Error, { id: 
 export function useDeleteSession(): UseMutationResult<void, Error, string> {
   const source = useChatSource();
   const client = useQueryClient();
+  const checkUsAccess = useCheckUsAccess();
   return useMutation({
     mutationFn: async (id: string) => {
       abortChatRun(id);
       await source.deleteSession(id);
     },
+    onError: checkUsAccess,
     onSuccess: (_void, id) => {
+      // Here and not in the row: its list may have been closed while the delete was under way.
+      leaveDeletedChat(id);
       client.removeQueries({ queryKey: ['chat', 'session', id] });
       void client.invalidateQueries({ predicate: (q) => isSessionsListKey(q.queryKey) });
     },
