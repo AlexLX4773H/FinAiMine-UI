@@ -3,15 +3,14 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
-  type UseMutationResult,
 } from '@tanstack/react-query';
 import { useCountry } from '../../app/country/CountryContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import { useChatSource } from '../../data/chat/ChatSourceContext';
-import type { ChatContext, ChatSession, ChatSessionDetail } from '../../data/contract';
+import type { ChatContext, ChatSessionDetail } from '../../data/contract';
 import { NotFoundError } from '../../data/errors';
 import { shouldRetry, useMe } from '../../data/queries';
-import { canSeeUs, reportUsAccessDenied } from '../../data/session';
+import { canSeeUs, captureSession, reportUsAccessDenied } from '../../data/session';
 import { abortChatRun, leaveDeletedChat } from './ChatRunProvider';
 
 const CHAT_STATUS_STALE_MS = 30_000;
@@ -75,14 +74,17 @@ export const useChatSession = (id: string | undefined) => {
   });
 };
 
-export function useCreateSession(): UseMutationResult<ChatSession, Error, ChatContext | null> {
+export function useCreateSession() {
   const source = useChatSource();
   const country = useCountry();
   const client = useQueryClient();
   return useMutation({
+    mutationKey: [country.id, 'chat', 'create'],
+    onMutate: () => captureSession(client, country.id),
     mutationFn: (context: ChatContext | null) =>
       country.id === 'us' ? source.createSession(context, 'us') : source.createSession(context),
-    onSuccess: (session) => {
+    onSuccess: (session, _, current) => {
+      if (!current()) return;
       client.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], { session, messages: [] });
       void client.invalidateQueries({ queryKey: [country.id, 'chat', 'sessions'] });
     },
@@ -98,14 +100,20 @@ function useCheckUsAccess(): (error: Error) => void {
   };
 }
 
-export function useRenameSession(): UseMutationResult<ChatSession, Error, { id: string; title: string }> {
+export function useRenameSession() {
   const source = useChatSource();
   const client = useQueryClient();
   const checkUsAccess = useCheckUsAccess();
+  const country = useCountry();
   return useMutation({
+    mutationKey: [country.id, 'chat', 'rename'],
+    onMutate: () => captureSession(client, country.id),
     mutationFn: ({ id, title }: { id: string; title: string }) => source.renameSession(id, title),
-    onError: checkUsAccess,
-    onSuccess: (session) => {
+    onError: (error, _, current) => {
+      if (current?.()) checkUsAccess(error);
+    },
+    onSuccess: (session, _, current) => {
+      if (!current()) return;
       client.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], (prev) =>
         prev ? { ...prev, session } : prev,
       );
@@ -114,17 +122,23 @@ export function useRenameSession(): UseMutationResult<ChatSession, Error, { id: 
   });
 }
 
-export function useDeleteSession(): UseMutationResult<void, Error, string> {
+export function useDeleteSession() {
   const source = useChatSource();
   const client = useQueryClient();
   const checkUsAccess = useCheckUsAccess();
+  const country = useCountry();
   return useMutation({
+    mutationKey: [country.id, 'chat', 'delete'],
+    onMutate: () => captureSession(client, country.id),
     mutationFn: async (id: string) => {
       abortChatRun(id);
       await source.deleteSession(id);
     },
-    onError: checkUsAccess,
-    onSuccess: (_void, id) => {
+    onError: (error, _, current) => {
+      if (current?.()) checkUsAccess(error);
+    },
+    onSuccess: (_void, id, current) => {
+      if (!current()) return;
       // Here and not in the row: its list may have been closed while the delete was under way.
       leaveDeletedChat(id);
       client.removeQueries({ queryKey: ['chat', 'session', id] });

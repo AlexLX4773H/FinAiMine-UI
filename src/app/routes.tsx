@@ -21,17 +21,17 @@ import { AuthGate } from './auth/AuthGate';
 import { COUNTRY_VISIT_KEY, countryOf } from './country/country';
 import { AppShell } from './layout/AppShell';
 
-function hasVisitedCountry(): boolean {
+function hasVisitedCountry(key: string): boolean {
   try {
-    return window.sessionStorage.getItem(COUNTRY_VISIT_KEY) === '1';
+    return window.sessionStorage.getItem(key) === '1';
   } catch {
     return false;
   }
 }
 
-function markVisitedCountry(): void {
+function markVisitedCountry(key: string): void {
   try {
-    window.sessionStorage.setItem(COUNTRY_VISIT_KEY, '1');
+    window.sessionStorage.setItem(key, '1');
   } catch {
     // Ignore storage errors (private mode).
   }
@@ -51,8 +51,10 @@ function CountryGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!me.data || prefsStatus === 'loading') return;
-    if (hasVisitedCountry()) return;
-    markVisitedCountry();
+    const owner = me.data.account_id ? 'id:' + me.data.account_id : 'name:' + me.data.username;
+    const key = COUNTRY_VISIT_KEY + ':' + owner;
+    if (hasVisitedCountry(key)) return;
+    markVisitedCountry(key);
     if (pathname === '/' && hasUs && prefs.country === 'us') {
       void navigate('/us', { replace: true });
     }

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { AuthError } from '../../data/errors';
+import { useUiSession } from '../../data/session';
+import { useCountry } from '../country/CountryContext';
 import { useMe } from '../../data/queries';
 import { CommandPalette, type PaletteMode } from '../../features/search/CommandPalette';
 
@@ -21,8 +22,16 @@ export const PaletteContext = createContext<PaletteApi | null>(null);
 export function PaletteProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ open: boolean; mode: PaletteMode }>({ open: false, mode: 'go' });
   // The palette lives outside the sign-in gate: without this its last results would stay over the sign-in page.
-  const signedOut = useMe().error instanceof AuthError;
-  if (signedOut && state.open) setState({ open: false, mode: 'go' });
+  useMe();
+  const session = useUiSession();
+  const country = useCountry();
+  const signedOut = session.phase === 'expired';
+  const scope = JSON.stringify([session.owner, country.id, country.id === 'us' && session.us, signedOut]);
+  const [previous, setPrevious] = useState(scope);
+  if (previous !== scope) {
+    setPrevious(scope);
+    if (state.open) setState({ open: false, mode: 'go' });
+  }
 
   // A click handler passes its event here, so anything that is not "add" means the default.
   const open = useCallback((mode?: PaletteMode) => setState({ open: true, mode: mode === 'add' ? 'add' : 'go' }), []);
@@ -32,7 +41,7 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
   return (
     <PaletteContext.Provider value={api}>
       {children}
-      <CommandPalette open={state.open && !signedOut} mode={state.mode} onOpenChange={onOpenChange} />
+      <CommandPalette key={scope} open={state.open && !signedOut} mode={state.mode} onOpenChange={onOpenChange} />
     </PaletteContext.Provider>
   );
 }

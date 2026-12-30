@@ -1,5 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
-import { StrictMode, type ReactNode } from 'react';
+import { StrictMode, useMemo, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeStateServer, type FakeStateServer } from '../../test/fakeStateServer';
 import { PrefsProvider } from './PrefsProvider';
@@ -511,11 +512,21 @@ describe('usePref', () => {
 
 describe('PrefsProvider', () => {
   function providerWrapper(props: { mode: 'local' | 'server'; storage: Storage; server?: FakeStateServer }) {
-    return ({ children }: { children: ReactNode }) => (
-      <PrefsProvider mode={props.mode} apiUrl={API} fetchFn={props.server?.fetchFn} storage={props.storage}>
-        {children}
-      </PrefsProvider>
-    );
+    return function TestProvider({ children }: { children: ReactNode }) {
+      const identity = me.data;
+      const client = useMemo(() => {
+        const queries = new QueryClient();
+        if (identity) queries.setQueryData(['me'], identity);
+        return queries;
+      }, [identity]);
+      return (
+        <QueryClientProvider client={client}>
+          <PrefsProvider mode={props.mode} apiUrl={API} fetchFn={props.server?.fetchFn} storage={props.storage}>
+            {children}
+          </PrefsProvider>
+        </QueryClientProvider>
+      );
+    };
   }
 
   it('local mode: loading until the user is known, then saves under that user', async () => {
@@ -763,7 +774,7 @@ describe('PrefsProvider', () => {
       const removedFromWindow = vi.spyOn(window, 'removeEventListener');
       const removedFromDocument = vi.spyOn(document, 'removeEventListener');
       unmount();
-      expect(removedFromWindow).toHaveBeenCalledWith('pagehide', expect.any(Function));
+      expect(removedFromWindow).toHaveBeenCalledWith('pagehide', expect.any(Function), true);
       expect(removedFromDocument).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
     } finally {
       Reflect.deleteProperty(document, 'visibilityState');

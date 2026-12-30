@@ -6,7 +6,7 @@ import {
   UnavailableError,
   UsAccessDeniedError,
 } from '../../data/errors';
-import { EXPECTED_USER_HEADER, readDetail, UI_SESSION_SCOPE_HEADER } from '../../data/http';
+import { EXPECTED_ACCOUNT_HEADER, EXPECTED_USER_HEADER, readDetail, UI_SESSION_SCOPE_HEADER } from '../../data/http';
 import { US_ACCESS_DENIED_MESSAGE } from '../../data/session';
 import {
   FIXED_KEYS,
@@ -150,9 +150,11 @@ const KEEPALIVE_LIMIT_BYTES = 64 * 1024;
 const encoder = new TextEncoder();
 
 /** `/api/me/state/{key}`. 401 is `AuthError`, 409 is `ConflictError`, 412 is `AccountChangedError`, 413 is `TooLargeError`; a network failure or anything else is `UnavailableError`. */
-export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch, expectedUser?: string): PrefsStore {
+export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch, expectedUser?: string, expectedAccount?: string): PrefsStore {
   const root = apiUrl.replace(/\/+$/, '');
   const expectedHeaders: Record<string, string> = expectedUser ? { [EXPECTED_USER_HEADER]: expectedUser } : {};
+
+  if (expectedAccount) expectedHeaders[EXPECTED_ACCOUNT_HEADER] = expectedAccount;
 
   // A request that never answers would leave the key "loading" for good; after this it counts as unreachable.
   async function request(key: StateKey, init: RequestInit): Promise<Response> {
@@ -192,13 +194,14 @@ export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch,
   return {
     async get<K extends StateKey>(key: K) {
       const res = await request(key, {
-        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
+        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedHeaders },
       });
       if (res.status === 401) throw new AuthError();
       if (res.status === 403 && isUsKey(key)) {
         const detail = await readDetail(res);
         throw new UsAccessDeniedError(detail ?? US_ACCESS_DENIED_MESSAGE);
       }
+      if (res.status === 412) throw new AccountChangedError();
       if (!res.ok) throw new UnavailableError(undefined, res.status);
       const body = await readBody(res);
       return { value: (body.value ?? null) as StateValue<K> | null, version: versionOf(body, res.status) };
@@ -251,10 +254,12 @@ export async function migrateLocalToServer(
   keys: StateKey[],
   isCancelled: () => boolean = () => false,
   onUsAccessDenied?: () => void,
-): Promise<void> {
+  onSessionError?: (error: AuthError | AccountChangedError) => void,
+): Promise<'complete' | 'retry'> {
+  let outcome: 'complete' | 'retry' = 'complete';
   let skipUs = false;
   for (const key of keys) {
-    if (isCancelled()) return;
+    if (isCancelled()) return 'retry';
     if (skipUs && isUsKey(key)) continue;
     try {
       const mine = await local.get(key);
@@ -262,9 +267,15 @@ export async function migrateLocalToServer(
       const theirs = await server.get(key);
       if (isCancelled() || theirs.version !== 0) continue;
       await server.put(key, mine.value, 0);
-      if (isCancelled()) return;
+      if (isCancelled()) return 'retry';
       local.remove(key);
     } catch (error) {
+      if (isCancelled()) return 'retry';
+      if (onSessionError && (error instanceof AuthError || error instanceof AccountChangedError)) {
+        onSessionError(error);
+        return 'retry';
+      }
+      outcome = 'retry';
       if (error instanceof UsAccessDeniedError) {
         skipUs = true;
         onUsAccessDenied?.();
@@ -272,4 +283,5 @@ export async function migrateLocalToServer(
       // Keep the local copy; the next sign-in tries again.
     }
   }
+  return isCancelled() ? 'retry' : outcome;
 }

@@ -1,5 +1,6 @@
 import { AccountChangedError, AuthError, ConflictError, TooLargeError, UsAccessDeniedError } from '../../data/errors';
 import { normaliseFormulas, normalisePrefs, normaliseUsPrefs } from './normalise';
+import { startupRecovery, type RecoveryOwner } from './recovery';
 import { baseKey, defaultFor, isDrawingsKey, isUsKey, type StateKey, type StateValue } from './schema';
 import type { PrefsStore } from './store';
 
@@ -101,6 +102,8 @@ export interface PrefsController {
    * starts the reads that were waited for, and saves the changes made since "starting".
    */
   setUsSaving(state: UsSaving): void;
+  /** Restart deferred work when the owner has been confirmed again. */
+  resume(): void;
   /**
    * Retires the controller for good: waiting saves are dropped, no further request is started, and the results of
    * requests already in flight are ignored. Called when the signed-in user changes, so nothing is sent as the wrong user.
@@ -117,6 +120,8 @@ export interface PrefsControllerOptions {
   onUsAccessDenied?: () => void;
   /** What may happen to `us:` keys at first. Defaults to "on". */
   usSaving?: UsSaving;
+  canRequest?: (us: boolean) => boolean;
+  recovery?: RecoveryOwner;
 }
 
 const apply = (value: unknown, fn: AnyUpdater) => fn(value);
@@ -127,13 +132,16 @@ const apply = (value: unknown, fn: AnyUpdater) => fn(value);
  */
 export function createPrefsController(store: PrefsStore, debounceMs?: number, options: PrefsControllerOptions = {}): PrefsController {
   const entries = new Map<StateKey, Entry>();
+  const startupEdits = new Map<StateKey, unknown>();
+  const recovery = options.recovery && startupRecovery(options.recovery);
   let disposed = false;
   let usSaving = options.usSaving ?? 'on';
   let failureList: readonly SaveFailure[] = [];
   const failureListeners = new Set<() => void>();
 
   /** Whether a request for this key may be sent. */
-  const canUse = (key: StateKey) => !disposed && (usSaving === 'on' || !isUsKey(key));
+  const canUse = (key: StateKey) => !disposed && (usSaving === 'on' || !isUsKey(key))
+    && (options.canRequest?.(isUsKey(key)) ?? true);
 
   function rebuildFailures(): void {
     failureList = [...entries.values()].flatMap((e) => (e.failure === null ? [] : [{ key: e.key, kind: e.failure }]));
@@ -147,6 +155,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
   }
 
   function clearUsEntries(): void {
+    startupEdits.clear();
     let failureChanged = false;
     const toNotify: Set<() => void>[] = [];
     for (const [key, entry] of [...entries]) {
@@ -289,12 +298,14 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
       // Defaults stay. The next update puts at version 0 and a 409 brings in whatever the store holds,
       // and the next subscribe reads again.
       if (canUse(key) && entries.get(key) === entry) {
+        if (error instanceof AccountChangedError) options.onAccountChanged?.();
         if (error instanceof AuthError) options.onAuthError?.();
         if (error instanceof UsAccessDeniedError) options.onUsAccessDenied?.();
         entry.readFailed = true;
         emit(entry, 'error');
       }
     }
+    if (!canUse(key)) entry.started = false;
     finish(key, entry);
   }
 
@@ -312,6 +323,10 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
         entry.version = version;
         setFailure(entry, null);
         entry.pending = entry.pending.slice(sent);
+        if (!entry.pending.length) {
+          startupEdits.delete(key);
+          recovery?.confirm(key);
+        }
         emit(entry, entry.pending.length > 0 ? 'saving' : 'ready');
         return;
       } catch (error) {
@@ -375,7 +390,31 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
     }
   }
 
+  function restoreStartupEdits() {
+    if (usSaving === 'off') return;
+    recovery?.restore((key, update) => {
+      const entry = entryFor(key);
+      if (entry.pending.length) return;
+      entry.pending.push(update);
+      entry.current = update(entry.current);
+      emit(entry, 'loading');
+    });
+  }
+  restoreStartupEdits();
+
+  function resume() {
+    for (const [key, entry] of entries) {
+      if (!canUse(key)) continue;
+      if (entry.listeners.size || entry.pending.length) start(key, entry, false);
+      if (!entry.pending.length || entry.timer !== null || entry.failure) continue;
+      if (entry.idleWaiters.length) request(key, entry, true);
+      else schedule(key, entry);
+    }
+  }
+  resume();
+
   return {
+    resume,
     subscribe(key, listener) {
       const entry = entryFor(key);
       entry.listeners.add(listener);
@@ -436,6 +475,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
       const updater = fn as AnyUpdater;
       entry.pending.push(updater);
       entry.current = updater(entry.current);
+      if (usSaving === 'starting' && isUsKey(key)) startupEdits.set(key, entry.current);
       emit(entry, entry.snapshot.status === 'loading' ? 'loading' : 'saving');
       schedule(key, entry);
     },
@@ -444,6 +484,11 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
       if (disposed) return Promise.resolve();
       const settled: Promise<void>[] = [];
       for (const [key, entry] of entries) {
+        if (startupEdits.has(key)) recovery?.save(key, startupEdits.get(key));
+        if (usSaving === 'starting' && isUsKey(key) && entry.pending.length) {
+          settled.push(new Promise<void>((resolve) => entry.idleWaiters.push(resolve)));
+          continue;
+        }
         if (!canUse(key)) continue;
         // A value the server refused for its size is not sent again as the page is hidden, unless it has changed since.
         const parked = entry.failure === 'too-large' && entry.timer === null;
@@ -459,22 +504,20 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
 
     setUsSaving(state) {
       if (disposed || usSaving === state) return;
+      const previous = usSaving;
       usSaving = state;
+      if (previous === 'off') restoreStartupEdits();
       if (state === 'off') {
         clearUsEntries();
         return;
       }
-      if (state !== 'on') return;
-      for (const [key, entry] of entries) {
-        if (!isUsKey(key)) continue;
-        if (entry.listeners.size > 0 || entry.pending.length > 0) start(key, entry, true);
-        if (entry.pending.length > 0) schedule(key, entry);
-      }
+      if (state === 'on') resume();
     },
 
     dispose() {
       disposed = true;
       for (const entry of entries.values()) {
+        entry.idleWaiters.splice(0).forEach((resolve) => resolve());
         if (entry.timer !== null) clearTimeout(entry.timer);
         entry.timer = null;
         entry.flushAfter = false;

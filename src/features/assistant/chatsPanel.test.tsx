@@ -8,7 +8,7 @@ import { renderApp } from '../../test/harness';
 import { istDayKey } from './chatDays';
 import { ChatsPanel } from './ChatsPanel';
 import { resetChatRuns, useActiveRuns, useChatRunApi } from './ChatRunProvider';
-import { spySource, type SpySource } from './assistantTestKit';
+import { chatTestClient, spySource, type SpySource } from './assistantTestKit';
 import {
   CHATS_CLOSE,
   CHATS_EMPTY,
@@ -75,7 +75,7 @@ async function mount(chatSource: ChatSource, path = '/assistant') {
       <Probe />
       <ChatsPanel />
     </>,
-    { path, chatSource },
+    { path, chatSource, client: chatTestClient() },
   );
 }
 
@@ -357,7 +357,7 @@ describe('ChatsPanel', () => {
         <Starter />
         <ChatsPanel />
       </>,
-      { path: '/assistant/c-today', chatSource: chat },
+      { path: '/assistant/c-today', chatSource: chat, client: chatTestClient() },
     );
 
     await user.click(screen.getByRole('button', { name: 'Start a run' }));

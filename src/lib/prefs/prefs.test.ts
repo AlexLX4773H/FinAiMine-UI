@@ -315,7 +315,7 @@ describe('migrateLocalToServer', () => {
 
     await expect(
       migrateLocalToServer(local, createServerStore(API, server.fetchFn), ['watchlist', 'formulas', 'drawings:M&M']),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe('retry');
 
     expect(server.stored('drawings:M&M').version).toBe(1);
     expect(storage.keys().sort()).toEqual(['finaimine:alex:formulas', 'finaimine:alex:watchlist']);

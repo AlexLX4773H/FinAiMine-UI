@@ -23,6 +23,7 @@ import type {
 } from '../../data/contract';
 import { AccountChangedError, AuthError, BusyError, NotFoundError, UsAccessDeniedError } from '../../data/errors';
 import {
+  captureSession,
   getActiveUiAccountId,
   getActiveUiUser,
   onUsAccessLost,
@@ -169,10 +170,11 @@ function writeFinalMessages(
     client.setQueryData<ChatSessionDetail>(['chat', 'session', sessionId], apply(prev));
   } else {
     const epoch = runEpoch;
+    const current = captureSession(client, 'in');
     void source.getSession(sessionId).then((detail) => {
       if (epoch !== runEpoch) return;
       writeIfOwned(() => {
-        if (epoch === runEpoch && queryClientRef) {
+        if (epoch === runEpoch && current() && queryClientRef) {
           queryClientRef.setQueryData(['chat', 'session', sessionId], detail);
         }
       });
@@ -438,6 +440,8 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
   const [snapshot, setSnapshot] = useState(snapshotRuns);
   const sourceRef = useRef(source);
   sourceRef.current = source;
+  const entryRef = useRef(location.key);
+  entryRef.current = location.key;
   const currentPathRef = useRef(location.pathname);
   currentPathRef.current = location.pathname;
 
@@ -454,7 +458,14 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
     flushPendingWrites();
     const stopUsLost = onUsAccessLost(dropRunsWithUsData);
 
-    const onPageHide = () => {
+    const onPageHide = (event: PageTransitionEvent) => {
+      runEpoch += 1;
+      if (event.persisted) {
+        // A cached page may return to this account. Preserve Indian streams and their drafts.
+        dropRunsWithUsData();
+        return;
+      }
+      unsentQuestions.clear();
       pageUnloading = true;
       pendingCacheWrites.length = 0;
       abortAllRuns('pagehide');
@@ -488,6 +499,9 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       let id = sessionId;
       let market: CountryId;
       const activeCountry = countryOf(currentPathRef.current);
+      const entry = entryRef.current;
+      const current = captureSession(queryClient, activeCountry);
+      if (!current()) return false;
       if (!id) {
         let session: ChatSession;
         const draft: PendingChatDraft = {
@@ -503,14 +517,14 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
               ? await sourceRef.current.createSession(context, 'us')
               : await sourceRef.current.createSession(context);
         } catch (error) {
-          if (epoch !== runEpoch) return false;
+          if (epoch !== runEpoch || !current()) return false;
           // No run exists yet, so there is nothing to mark failed: say it, and let send() resolve.
           if (!handleAuthOrBusy(error, queryClient, draft, owner)) toast.error(SEND_FAILED);
           return false;
         } finally {
           unsentQuestions.delete(draft);
         }
-        if (epoch !== runEpoch) return false;
+        if (epoch !== runEpoch || !current()) return false;
         market = session.market ?? 'in';
         queryClient.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], {
           session,
@@ -519,12 +533,10 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
         void queryClient.invalidateQueries({ queryKey: [market, 'chat', 'sessions'] });
         const fromAssistantIndex = stripCountryPrefix(currentPathRef.current).replace(/\/+$/, '') === '/assistant';
         const chatPath = pathFor(market, `/assistant/${session.id}`);
-        if (countryOf(currentPathRef.current) !== activeCountry) {
-          // The reader has gone to the other country meanwhile: the answer is written there, and says so when it is ready.
-        } else if (fromAssistantIndex) {
-          void navigate(chatPath, { replace: true, state: { keepFocus: true } });
-        } else {
-          void navigate(chatPath);
+        // A later navigation wins, even when it lands in the same country.
+        if (entryRef.current === entry) {
+          if (fromAssistantIndex) void navigate(chatPath, { replace: true, state: { keepFocus: true } });
+          else void navigate(chatPath);
         }
         id = session.id;
       } else {

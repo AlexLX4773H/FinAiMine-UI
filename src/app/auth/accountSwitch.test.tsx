@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -323,7 +324,7 @@ describe('scoped UI auth and multi-tab switching', () => {
     }
   });
 
-  it('does not flicker on fast focus recheck, but masks after a second while /api/me is still pending', async () => {
+  it('keeps confirmed content visible even during a slow ordinary focus check', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       let resolveMe!: (value: unknown) => void;
@@ -350,7 +351,7 @@ describe('scoped UI auth and multi-tab switching', () => {
       await act(async () => {
         vi.advanceTimersByTime(300);
       });
-      expect(document.documentElement.dataset.authMasked).toBe('true');
+      expect(document.documentElement.dataset.authMasked).toBeUndefined();
 
       await act(async () => {
         resolveMe({ username: 'alice', account_id: 'acc-1', role: 'reader', predictions: true });
@@ -478,4 +479,33 @@ describe('scoped UI auth and multi-tab switching', () => {
 
     await vi.waitFor(() => expect(screen.getByRole('button', { name: /bob/ })).toBeInTheDocument());
   });
+});
+
+it('R2 keeps a restored page masked when verification fails with a cached identity', async () => {
+  source.me.mockResolvedValue({ username: 'alice', role: 'writer', us_access: true });
+  const { client } = await renderApp(<AuthGate>private</AuthGate>);
+  source.me.mockRejectedValue(new Error('offline'));
+  await act(async () => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+  expect(client.getQueryState(['me'])?.status).toBe('error');
+  expect(document.documentElement.dataset.authMasked).toBe('true');
+});
+
+it('R3 rejects an older focus check and waits for the paused switch check to reconnect', async () => {
+  const me = { username: 'alice', role: 'writer', us_access: true };
+  source.me.mockResolvedValue(me);
+  await renderApp(<AuthGate>private</AuthGate>);
+  let finish!: () => void;
+  source.me.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(me); }));
+  const announce = (kind: string) => window.dispatchEvent(new StorageEvent('storage', { key: UI_AUTH_EVENT_KEY, newValue: kind + ':1' }));
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  await act(async () => { announce('pending'); finish(); });
+  expect.soft(document.documentElement.dataset.authMasked).toBe('true');
+  try {
+    onlineManager.setOnline(false);
+    await act(async () => { announce('pending'); announce('changed'); });
+    expect(document.documentElement.dataset.authMasked).toBe('true');
+  } finally {
+    await act(async () => { onlineManager.setOnline(true); });
+  }
+  await vi.waitFor(() => expect(document.documentElement.dataset.authMasked).toBeUndefined());
 });

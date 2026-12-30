@@ -15,6 +15,7 @@ import {
   resolveWorkspaceLinks,
   setActiveUiAccountId,
   setActiveUiUser,
+  uiSession,
 } from '../../data/session';
 import { env } from '../../env';
 import { resetChatRuns } from '../../features/assistant/ChatRunProvider';
@@ -108,6 +109,7 @@ export function UserMenu({ initial }: { initial: boolean }) {
     toast.dismiss();
     notifyUiAuthPending();
     await waitForSaves(flush);
+    uiSession(queryClient).suspend();
     clearPendingDraft();
     clearAllLastPortfolioIds();
     window.location.assign(uiSwitchAccountUrl(env.workspaceUrl, window.location.href));
@@ -120,6 +122,7 @@ export function UserMenu({ initial }: { initial: boolean }) {
     toast.dismiss();
     notifyUiAuthPending();
     await waitForSaves(flush);
+    uiSession(queryClient).suspend();
     const currentGen = getUiCsrfGeneration();
     const pending = csrfPendingRef.current;
     const pendingToken = pending && pending.gen === currentGen ? await pending.promise : null;
@@ -163,6 +166,7 @@ export function UserMenu({ initial }: { initial: boolean }) {
       void queryClient.invalidateQueries({ queryKey: ['me'] });
       return;
     }
+    void queryClient.invalidateQueries({ queryKey: ['me'] });
     toast.error(SIGN_OUT_FAILED_MESSAGE);
   };
 

@@ -11,6 +11,7 @@ import { createSampleChatSource } from '../../data/chat/sample';
 import type { ChatSource } from '../../data/chat/types';
 import type { ChatEvent, ChatMessage, ChatSession, ChatSessionDetail } from '../../data/contract';
 import { AuthError, BusyError } from '../../data/errors';
+import { dataSource } from '../../data/source';
 import Assistant from '../../pages/Assistant';
 import { urlOf } from '../../test/urlOf';
 import { ChatRunProvider, resetChatRuns } from './ChatRunProvider';
@@ -732,6 +733,7 @@ function makeMessage(over: Partial<ChatMessage>): ChatMessage {
 
 describe('ChatRunProvider over HTTP source', () => {
   beforeEach(() => {
+    vi.spyOn(dataSource, 'me').mockResolvedValue({ username: 'alex', role: 'reader', predictions: true });
     resetChatRuns();
     vi.useRealTimers();
     toast.dismiss();

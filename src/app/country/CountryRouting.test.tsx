@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -153,7 +153,7 @@ describe('US routes and redirects', () => {
     let current = '';
     const { unmount } = await mountRoutes('/', { savedCountry: 'us', onPath: (p) => (current = p) });
     await waitFor(() => expect(current).toBe('/us'));
-    expect(window.sessionStorage.getItem(COUNTRY_VISIT_KEY)).toBe('1');
+    expect(window.sessionStorage.getItem(COUNTRY_VISIT_KEY + ':name:alex')).toBe('1');
 
     // Switch back to India via dropdown: going to / should stay on /
     await user.click(screen.getByRole('button', { name: /Country.*United States/ }));
@@ -169,7 +169,7 @@ describe('US routes and redirects', () => {
     let sharedCurrent = '';
     await mountRoutes('/stocks/TCS', { savedCountry: 'us', onPath: (p) => (sharedCurrent = p) });
     expect(sharedCurrent).toBe('/stocks/TCS');
-    expect(window.sessionStorage.getItem(COUNTRY_VISIT_KEY)).toBe('1');
+    expect(window.sessionStorage.getItem(COUNTRY_VISIT_KEY + ':name:alex')).toBe('1');
   });
 
   it('without access: redirects /us, /us/stocks/AAPL and /us/assistant/x to /, ignores saved country: "us", and sends no stock request', async () => {
@@ -243,6 +243,28 @@ describe('US routes and redirects', () => {
     await waitFor(() => expect(current).toBe('/'));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(current).toBe('/');
-    expect(window.sessionStorage.getItem(COUNTRY_VISIT_KEY)).toBe('1');
+    expect(window.sessionStorage.getItem(COUNTRY_VISIT_KEY + ':name:alex')).toBe('1');
   });
+});
+
+it('R1 closes an open US search on a downgrade before India can reuse it', async () => {
+  const { client } = await mountRoutes('/us');
+  await userEvent.click(await screen.findByRole('button', { name: /^Search stocks/ }));
+  await userEvent.type(screen.getByRole('combobox'), 'AAPL private price');
+  act(() => { client.setQueryData(['me'], { username: 'alex', role: 'reader', predictions: true }); });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await userEvent.click(await screen.findByRole('button', { name: /^Search stocks/ }));
+  expect(screen.getByRole('combobox')).toHaveValue('');
+});
+
+it('R15 applies the next saved landing country even with a reused name', async () => {
+  source.me.mockResolvedValue({ username: 'alex', account_id: 'one', role: 'writer', us_access: true });
+  const first = await mountRoutes('/');
+  await screen.findByRole('button', { name: /^Search stocks/ });
+  first.unmount();
+  controller?.dispose();
+  source.me.mockResolvedValue({ username: 'alex', account_id: 'two', role: 'writer', us_access: true });
+  let path = '';
+  await mountRoutes('/', { savedCountry: 'us', onPath: (next) => { path = next; } });
+  await waitFor(() => expect(path).toBe('/us'));
 });

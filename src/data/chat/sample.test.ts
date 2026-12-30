@@ -70,6 +70,26 @@ describe('createSampleChatSource', () => {
     window.sessionStorage.removeItem(SAMPLE_ROLE_KEY);
   });
 
+  it('R9 hides saved US answers and sessions on downgrade and restores them on promotion', async () => {
+    const source = createSampleChatSource();
+    const india = await source.createSession(null);
+    const us = await source.createSession(null, 'us');
+    const { done } = await runTurn(source.send(india.id, 'Apple?', null, new AbortController().signal));
+    expect(done?.cross_country).toBe(true);
+    sessionStorage.setItem(SAMPLE_ROLE_KEY, 'reader');
+    try {
+      const answer = (await source.getSession(india.id)).messages[1];
+      expect(answer?.text).toBe(US_ACCESS_DENIED_MESSAGE);
+      expect(answer?.cross_country).toBeFalsy();
+      expect((await source.listSessions(undefined, 'us')).sessions).toEqual([]);
+      await expect(source.getSession(us.id)).rejects.toBeInstanceOf(NotFoundError);
+      await expect(source.createSession(null, 'us')).rejects.toThrow();
+    } finally {
+      sessionStorage.removeItem(SAMPLE_ROLE_KEY);
+    }
+    expect((await source.getSession(india.id)).messages[1]).toEqual(done);
+  });
+
   it('reports status as available and loaded', async () => {
     const source = createSampleChatSource();
     expect(await source.status()).toEqual({

@@ -8,7 +8,7 @@ import type {
   ChatStep,
   SourceRef,
 } from '../contract';
-import { BusyError, NotFoundError, UnavailableError } from '../errors';
+import { BusyError, NotFoundError, UnavailableError, UsAccessDeniedError } from '../errors';
 import { US_ACCESS_DENIED_MESSAGE } from '../session';
 import { SAMPLE_AS_OF } from '../sample/dates';
 import { overview } from '../sample/overview';
@@ -712,7 +712,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
   const requireSession = (id: string): StoredSession => {
     const entry = sessions.get(id);
-    if (!entry) throw new NotFoundError('No such chat.');
+    if (!entry || (entry.session.market === 'us' && sampleRole() !== 'admin')) throw new NotFoundError('No such chat.');
     return entry;
   };
 
@@ -726,6 +726,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
     listSessions: async (cursor, market) => {
       const targetMarket = market ?? 'in';
+      if (targetMarket === 'us' && sampleRole() !== 'admin') return { sessions: [], next_cursor: null };
       const ordered = [...sessions.values()]
         .filter((s) => (s.session.market ?? 'in') === targetMarket)
         .sort((a, b) => b.session.updated_at.localeCompare(a.session.updated_at) || b.seq - a.seq)
@@ -738,6 +739,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
     createSession: async (context, market) => {
       const targetMarket: CountryId = market === 'us' ? 'us' : 'in';
+      if (targetMarket === 'us' && sampleRole() !== 'admin') throw new UsAccessDeniedError(US_ACCESS_DENIED_MESSAGE);
       const now = isoForMarket(Date.now(), targetMarket);
       const id = `sample-chat-${nextSessionId++}`;
       const session: ChatSession = {
@@ -757,7 +759,10 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
       const entry = requireSession(id);
       return {
         session: cloneSession(entry.session),
-        messages: entry.messages.map(cloneMessage),
+        messages: entry.messages.map((message) => {
+          if (!message.cross_country || sampleRole() === 'admin') return cloneMessage(message);
+          return { ...message, text: US_ACCESS_DENIED_MESSAGE, steps: [], sources: [], cross_country: false };
+        }),
       };
     },
 
@@ -822,6 +827,11 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
                 : { steps: [], text: US_ACCESS_DENIED_MESSAGE }
               : selectReply(getWorld(), trimmed, context);
 
+        const checkAccess = () => {
+          if ((market === 'us' || reply.crossCountry) && sampleRole() !== 'admin') {
+            throw new UsAccessDeniedError(US_ACCESS_DENIED_MESSAGE);
+          }
+        };
         if (!stopped) {
           yield { event: 'status', data: { phase: 'thinking' } };
           if (!(await waitMs(thinkMs, signal)) || signal.aborted) {
@@ -835,6 +845,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
               stopped = true;
               break;
             }
+            checkAccess();
             const plan = reply.steps[i];
             const step: ChatStep = {
               id: `step-${i + 1}`,
@@ -852,6 +863,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
               stopped = true;
               break;
             }
+            checkAccess();
             step.state = 'done';
             step.source = plan.source;
             step.as_of = plan.as_of;
@@ -870,6 +882,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
               stopped = true;
               break;
             }
+            checkAccess();
             textSoFar += token;
             yield { event: 'token', data: { text: token } };
             if (signal.aborted) {
@@ -879,6 +892,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
           }
         }
 
+        checkAccess();
         if (isFirstTurn) {
           entry.session.title = makeTitle(trimmed);
           if (!stopped) yield { event: 'title', data: { title: entry.session.title } };
@@ -893,7 +907,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
           steps: completedSteps.map((s) => ({ ...s })),
           sources: collectSources(completedSteps),
           context: null,
-          ...(reply.crossCountry && !stopped ? { cross_country: true } : {}),
+          ...(reply.crossCountry ? { cross_country: true } : {}),
           created_at: isoForMarket(finishedAt, market),
           elapsed_ms: Math.max(0, finishedAt - startedAt),
         };

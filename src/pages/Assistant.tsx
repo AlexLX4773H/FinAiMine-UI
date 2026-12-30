@@ -21,6 +21,7 @@ import { ModelNotice, type ModelState } from '../features/assistant/ModelNotice'
 import { takePendingDraft } from '../features/assistant/pendingDraft';
 import { PhoneChats } from '../features/assistant/PhoneChats';
 import { useChatSession, useChatStatus } from '../features/assistant/queries';
+import { initialRun } from '../features/assistant/runReducer';
 import { isActive } from '../features/assistant/runPhase';
 import { StartingPrompts } from '../features/assistant/StartingPrompts';
 import { useAnnouncement } from '../features/assistant/useAnnouncement';
@@ -64,7 +65,9 @@ export default function Assistant() {
   const { aiUnavailable, dataUnavailable } = useServiceStatus();
   const serviceUnavailable = aiUnavailable || dataUnavailable;
   const chat = useChatRun(sessionId);
-  const run = chat.state;
+  // Permission changes render before the gate's cache cleanup. Keep the composer and
+  // ordinary Indian turns mounted, withholding only answers that used US data.
+  const run = !canSeeUs(me) && chat.state.final?.cross_country ? initialRun : chat.state;
   const { runMarkets } = useChatRunApi();
 
   const session = sessionQuery.data?.session;
@@ -179,7 +182,12 @@ export default function Assistant() {
     (text: string, withContext: ChatContext | null) => ask(text, withContext),
     [ask],
   );
-  const savedMessages = messages ?? NO_MESSAGES;
+  const savedMessages = useMemo(
+    () => !canSeeUs(me) && messages?.some((message) => message.cross_country)
+      ? messages.filter((message) => !message.cross_country)
+      : messages ?? NO_MESSAGES,
+    [me, messages],
+  );
   const loading = Boolean(sessionId) && !serviceUnavailable && sessionQuery.isPending && run.phase === 'idle';
   const empty = !loading && !wrongCountry && savedMessages.length === 0 && run.phase === 'idle' && !pending;
   // Not while loading: the box holds what the reader has typed.

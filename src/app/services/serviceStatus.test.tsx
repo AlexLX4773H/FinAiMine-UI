@@ -313,3 +313,21 @@ describe('ServiceStatusProvider and ServiceBanner', () => {
     expect(screen.getByLabelText(COMPOSER_LABEL)).toBeDisabled();
   });
 });
+
+it('R14 probes immediately after a country-prefixed India stock query fails', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const client = createTestClient();
+  const fetchFn = vi.fn<typeof fetch>(async () => json({ ok: true }));
+  render(<QueryClientProvider client={client}>
+    <ServiceStatusProvider enabled dataHealthUrl="/health/data" aiHealthUrl="/health/ai" fetchFn={fetchFn}>
+      <span />
+    </ServiceStatusProvider>
+  </QueryClientProvider>);
+  await flush();
+  fetchFn.mockClear();
+  vi.setSystemTime(Date.now() + 3000);
+  await act(async () => {
+    await client.fetchQuery({ queryKey: ['in', 'stocks'], queryFn: () => Promise.reject(new UnavailableError(undefined, 502)) }).catch(() => undefined);
+  });
+  expect(fetchFn.mock.calls.map(([input]) => urlOf(input))).toContain('/health/data');
+});

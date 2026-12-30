@@ -2,7 +2,7 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { Profiler, useState } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,7 @@ import { ChatSourceProvider } from '../../data/chat/ChatSourceContext';
 import type { ChatSource } from '../../data/chat/types';
 import type { ChatEvent, ChatSession, ChatSessionDetail, Me } from '../../data/contract';
 import { AuthError, NotFoundError, UnavailableError, UsAccessDeniedError } from '../../data/errors';
-import { createQueryClient } from '../../data/queries';
+import { createQueryClient, useMe } from '../../data/queries';
 import { clearUsCaches, US_ACCESS_DENIED_MESSAGE } from '../../data/session';
 import { dataSourceFor } from '../../data/source';
 import { PrefsContext } from '../../lib/prefs/usePref';
@@ -951,7 +951,7 @@ describe('A US chat the server says does not exist', () => {
   });
 
   it.each(['rename', 'delete'] as const)('a %s that gets a 404 checks access too', async (action) => {
-    vi.spyOn(dataSourceFor('in'), 'me').mockResolvedValue(lost);
+    vi.spyOn(dataSourceFor('in'), 'me').mockResolvedValueOnce(WRITER).mockResolvedValue(lost);
     const toastError = vi.spyOn(toast, 'error');
     const gone = async () => {
       throw new NotFoundError('No such chat.');
@@ -1072,7 +1072,7 @@ describe('Going to the other country while something is still under way', () => 
         </>
       );
     }
-    const client = createTestClient();
+    const client = createQueryClient();
     client.setQueryData(['me'], WRITER);
     const user = userEvent.setup();
     await renderApp(
@@ -1100,7 +1100,7 @@ describe('US access granted', () => {
   it('leaves a running Indian answer alone', async () => {
     const inSource = dataSourceFor('in');
     let granted = false;
-    vi.spyOn(inSource, 'me').mockImplementation(async () => ({ ...WRITER, us_access: granted }));
+    vi.spyOn(inSource, 'me').mockImplementation(async () => ({ ...WRITER, role: granted ? 'writer' : 'reader', us_access: granted }));
     const controlled = makeControlledSend();
     const inSession = makeSession({ id: 'in-go', market: 'in', message_count: 0 });
     const source = spySource({ getSession: async () => ({ session: inSession, messages: [] }), send: controlled.send });
@@ -1124,5 +1124,88 @@ describe('US access granted', () => {
     });
     expect(client.getQueryData<Me>(['me'])?.us_access).toBe(true);
     expect(controlled.aborted[0].aborted).toBe(false);
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    expect(controlled.aborted[0].aborted).toBe(false);
+    controlled.gate.resolve();
+    expect(await screen.findByText('Finished answer.')).toBeInTheDocument();
   });
+});
+
+it('R5 invalidates a creation across page exit and restore', async () => {
+  const slow = deferred<ChatSession>();
+  const source = spySource({ createSession: () => slow.promise });
+  const { client } = mountWithRoutes('/us/assistant', source);
+  await userEvent.type(screen.getByLabelText(COMPOSER_LABEL), 'AAPL?{Enter}');
+  expect(source.createSession).toHaveBeenCalled();
+  await act(async () => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    slow.resolve(makeSession({ id: 'old', market: 'us' }));
+  });
+  expect(source.send).not.toHaveBeenCalled();
+  expect(client.getQueryData(['chat', 'session', 'old'])).toBeUndefined();
+  expect(screen.getByTestId('path').textContent).toBe('/us/assistant');
+});
+
+it('R7 never commits the Reader identity alongside the previous US answer', async () => {
+  const client = createQueryClient();
+  client.setQueryData(['me'], WRITER);
+  const session = makeSession();
+  const answer = message({ role: 'assistant', text: 'Apple at $291', cross_country: true });
+  const source = spySource({ getSession: async () => ({ session, messages: [answer] }) });
+  function Identity() { return <span>{useMe().data?.role}</span>; }
+  const leaks: string[] = [];
+  await renderApp(
+    <Profiler id="chat" onRender={() => {
+      if (screen.queryByText('reader') && screen.queryByText(answer.text)) leaks.push(answer.text);
+    }}>
+      <AuthGate>
+        <Identity />
+        <Routes><Route path="/assistant/:sessionId" element={<Assistant />} /></Routes>
+      </AuthGate>
+    </Profiler>, { client, path: '/assistant/chat-1', chatSource: source },
+  );
+  await screen.findByText(answer.text);
+  act(() => { client.setQueryData(['me'], { ...WRITER, role: 'reader', us_access: false }); });
+  await screen.findByText('reader');
+  expect(leaks).toEqual([]);
+});
+
+it('R8 removes US rename results from mutation memory on revocation', async () => {
+  const client = createQueryClient();
+  client.setQueryData(['me'], WRITER);
+  const session = makeSession({ market: 'us' });
+  const source = spySource({
+    listSessions: async () => ({ sessions: [session], next_cursor: null }),
+    renameSession: async (_, title) => ({ ...session, title }),
+  });
+  await renderApp(<AuthGate><ChatsPanel /></AuthGate>, { path: '/us/assistant', client, chatSource: source });
+  await userEvent.click(await screen.findByRole('button', { name: /Sample chat/ }));
+  await userEvent.click(screen.getByRole('menuitem', { name: CHAT_RENAME }));
+  await userEvent.type(screen.getByLabelText(CHAT_TITLE_LABEL), 'AAPL $225{Enter}');
+  const retained = () => JSON.stringify(client.getMutationCache().getAll().map((m) => m.state));
+  await waitFor(() => expect(retained()).toContain('AAPL'));
+  act(() => { client.setQueryData(['me'], { ...WRITER, role: 'reader', us_access: false }); });
+  await waitFor(() => expect(retained()).not.toContain('AAPL'));
+});
+
+it('R11 finishes in the background after a round trip to the originating country', async () => {
+  const slow = deferred<ChatSession>();
+  const source = spySource({ createSession: () => slow.promise });
+  mountWithRoutes('/us/assistant', source);
+  await userEvent.type(screen.getByLabelText(COMPOSER_LABEL), 'AAPL?{Enter}');
+  await userEvent.click(screen.getByText('Go India Home'));
+  await userEvent.click(screen.getByText('Go US Home'));
+  await act(async () => { slow.resolve(makeSession({ id: 'late', market: 'us' })); });
+  expect(source.send).toHaveBeenCalled();
+  expect(screen.getByTestId('path').textContent).toBe('/us');
+});
+
+it('R16 withholds an account-owned draft from a legacy same-name identity', async () => {
+  savePendingDraft({ sessionId: null, text: 'private question', context: null }, 'alice', 'one');
+  mountWithRoutes('/assistant', spySource({}), { me: { ...WRITER, account_id: undefined } });
+  expect(screen.getByLabelText(COMPOSER_LABEL)).toHaveValue('');
 });

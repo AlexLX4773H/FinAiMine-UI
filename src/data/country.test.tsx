@@ -16,7 +16,7 @@ import { createHttpChatSource } from './chat/http';
 import { createSampleChatSource } from './chat/sample';
 import { urlOf } from '../test/urlOf';
 import type { Me, StockIntraday, TrackingRequest } from './contract';
-import { ActionError, UsAccessDeniedError } from './errors';
+import { AuthError, ActionError, UsAccessDeniedError } from './errors';
 import { createHttpSource, US_ACCESS_DENIED_MESSAGE } from './http';
 import {
   createQueryClient,
@@ -637,4 +637,21 @@ describe('Country isolation in queries, caching and access loss', () => {
     });
     expect(createSpy).toHaveBeenCalledWith({ kind: 'stock', symbol: 'AAPL' }, 'us');
   });
+});
+
+it('R6 ignores a tracking result after a 401 retained the last me data', async () => {
+  const slow = deferred<TrackingRequest>();
+  const send = vi.spyOn(dataSourceFor('us'), 'requestTracking').mockReturnValue(slow.promise);
+  const client = createQueryClient();
+  client.setQueryData(['me'], WRITER);
+  const hook = renderHook(() => useRequestTracking(), { wrapper: makeWrapper('/us/tracking', client) });
+  act(() => hook.result.current.mutate('AAPL'));
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  await act(async () => {
+    await client.fetchQuery({ queryKey: ['me'], staleTime: 0, queryFn: () => Promise.reject(new AuthError()) }).catch(() => undefined);
+    slow.resolve({ symbol: 'AAPL' } as TrackingRequest);
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  expect(client.getQueryState(['me'])?.error).toBeInstanceOf(AuthError);
+  expect(client.getQueryData(['us', 'tracking', 'requests', 'acc-1'])).toBeUndefined();
 });

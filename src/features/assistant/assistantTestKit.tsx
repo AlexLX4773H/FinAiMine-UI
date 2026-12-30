@@ -5,7 +5,7 @@ import { createSampleChatSource } from '../../data/chat/sample';
 import type { ChatSource } from '../../data/chat/types';
 import type { ChatEvent, ChatMessage, ChatStatus } from '../../data/contract';
 import Assistant from '../../pages/Assistant';
-import { renderApp } from '../../test/harness';
+import { createTestClient, renderApp } from '../../test/harness';
 
 export const READY: ChatStatus = { provider: 'ollama', model: 'qwen3.8:latest', available: true, loaded: true };
 
@@ -43,8 +43,16 @@ export function PageRoutes() {
   );
 }
 
+// Standalone chat tests omit AuthGate and must not depend on the developer's /api/me.
+export function chatTestClient() {
+  const client = createTestClient();
+  client.setQueryDefaults(['me'], { staleTime: Infinity });
+  client.setQueryData(['me'], { username: 'alex', role: 'reader', predictions: true });
+  return client;
+}
+
 export async function mountPage(path = '/assistant', chatSource?: ChatSource) {
-  return renderApp(<PageRoutes />, { path, chatSource });
+  return renderApp(<PageRoutes />, { path, chatSource, client: chatTestClient() });
 }
 
 /** Fake timers are switched on after the first render: `renderApp` waits on real timers. */

@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AuthError } from '../../data/errors';
 import { useMe } from '../../data/queries';
-import { canSeeUs, onUsAccessLost } from '../../data/session';
+import { canSeeUs, onUsAccessLost, sessionOwner, uiSession, useUiSession } from '../../data/session';
 import { env, type PrefsMode } from '../../env';
 import { createPrefsController, type PrefsController, type UsSaving } from './controller';
 import {
@@ -51,13 +53,24 @@ export function PrefsProvider({
   onUsAccessDenied,
 }: PrefsProviderProps) {
   const meQuery = useMe();
-  const username = meQuery.data?.username;
+  const session = uiSession(useQueryClient());
+  const generation = useUiSession();
+  const active = generation.phase === 'active' && generation.owner === sessionOwner(meQuery.data);
+  const accountId = meQuery.data?.account_id;
+  const username = generation.phase === 'expired' ? undefined : meQuery.data?.username;
   // A new account can carry an old name: everything here belongs to the account, not to the name.
-  const owner = username === undefined ? null : `${username}|${meQuery.data?.account_id ?? ''}`;
+  const owner = username === undefined ? null : sessionOwner(meQuery.data);
   const usAccess = canSeeUs(meQuery.data);
   // Accounts whose local state has been through the migration. A late answer for a previous user can't mark this one.
   const [migrated, setMigrated] = useState<Record<string, true>>({});
+  const [usAttempt, setUsAttempt] = useState<typeof generation | null>(null);
   const [usMigrated, setUsMigrated] = useState<Record<string, true>>({});
+  useEffect(() => {
+    if (owner !== null) return;
+    setMigrated({});
+    setUsMigrated({});
+    setUsAttempt(null);
+  }, [owner]);
   const migrationStarted = useRef<string | null>(null);
   const usMigrationStarted = useRef<string | null>(null);
 
@@ -67,9 +80,13 @@ export function PrefsProvider({
   accountChanged.current = onAccountChanged;
   const usAccessDenied = useRef(onUsAccessDenied);
   usAccessDenied.current = onUsAccessDenied;
+  const onSessionError = useCallback((error: Error) => {
+    if (error instanceof AuthError) authError.current?.();
+    else accountChanged.current?.();
+  }, []);
 
   useEffect(() => {
-    if (mode !== 'server' || !username || !owner) {
+    if (!active || mode !== 'server' || !username || !owner || migrated[owner]) {
       migrationStarted.current = null; // the next sign-in migrates again
       return;
     }
@@ -79,27 +96,30 @@ export function PrefsProvider({
     const local = createLocalStore(username, storage);
     void migrateLocalToServer(
       local,
-      createServerStore(apiUrl, fetchFn, username),
+      createServerStore(apiUrl, fetchFn, username, accountId),
       listLocalMigrationKeys(username, storage, false),
-      () => cancelled,
+      () => cancelled || generation !== session.snapshot(),
+      undefined,
+      onSessionError,
     )
       // It reports nothing on failure: local data stays for the next sign-in, and the hooks show their own errors.
       .catch(() => undefined)
       .then(() => {
-        if (!cancelled) setMigrated((done) => ({ ...done, [owner]: true }));
+        if (!cancelled && generation === session.snapshot()) setMigrated((done) => ({ ...done, [owner]: true }));
       });
     return () => {
       cancelled = true;
       // Allow re-running migration if this effect re-executes (e.g., StrictMode remount) before completion.
       if (migrationStarted.current === owner) migrationStarted.current = null;
     };
-  }, [mode, username, owner, apiUrl, fetchFn, storage]);
+  }, [mode, username, owner, accountId, apiUrl, fetchFn, storage, active, generation, session, migrated, onSessionError]);
 
   const isMigrated = owner !== null && migrated[owner] === true;
-  const isUsMigrated = owner !== null && usMigrated[owner] === true;
+  // A failure releases ordinary reads this time, but does not mark the account migrated.
+  const isUsMigrated = owner !== null && (usMigrated[owner] === true || usAttempt === generation);
 
   useEffect(() => {
-    if (mode !== 'server' || !username || !owner || !isMigrated || !usAccess || isUsMigrated) {
+    if (!active || mode !== 'server' || !username || !owner || !isMigrated || !usAccess || isUsMigrated) {
       if (!username) usMigrationStarted.current = null;
       return;
     }
@@ -109,20 +129,23 @@ export function PrefsProvider({
     const local = createLocalStore(username, storage);
     void migrateLocalToServer(
       local,
-      createServerStore(apiUrl, fetchFn, username),
+      createServerStore(apiUrl, fetchFn, username, accountId),
       listUsLocalMigrationKeys(username, storage),
-      () => cancelled,
+      () => cancelled || generation !== session.snapshot(),
       () => usAccessDenied.current?.(),
+      onSessionError,
     )
       .catch(() => undefined)
-      .then(() => {
-        if (!cancelled) setUsMigrated((done) => ({ ...done, [owner]: true }));
+      .then((outcome) => {
+        if (cancelled || generation !== session.snapshot()) return;
+        if (outcome === 'complete') setUsMigrated((done) => ({ ...done, [owner]: true }));
+        else setUsAttempt(generation);
       });
     return () => {
       cancelled = true;
       if (usMigrationStarted.current === owner) usMigrationStarted.current = null;
     };
-  }, [mode, username, owner, isMigrated, usAccess, isUsMigrated, apiUrl, fetchFn, storage]);
+  }, [mode, username, owner, isMigrated, usAccess, isUsMigrated, apiUrl, fetchFn, storage, accountId, active, generation, session, onSessionError]);
 
   const usSaving: UsSaving = !usAccess ? 'off' : mode === 'server' && !isUsMigrated ? 'starting' : 'on';
   const usSavingRef = useRef(usSaving);
@@ -131,8 +154,8 @@ export function PrefsProvider({
   const store = useMemo<PrefsStore | null>(() => {
     if (!username || !owner) return null;
     if (mode === 'local') return createLocalStore(username, storage);
-    return isMigrated ? createServerStore(apiUrl, fetchFn, username) : null;
-  }, [mode, username, owner, isMigrated, apiUrl, fetchFn, storage]);
+    return isMigrated ? createServerStore(apiUrl, fetchFn, username, accountId) : null;
+  }, [mode, username, owner, isMigrated, apiUrl, fetchFn, storage, accountId]);
 
   // The controller is made in the effect, not memoised: a StrictMode cleanup disposes it for good, and the re-run
   // makes a fresh one. It is only handed out while it belongs to the current store.
@@ -144,6 +167,11 @@ export function PrefsProvider({
       onAccountChanged: () => accountChanged.current?.(),
       onUsAccessDenied: () => usAccessDenied.current?.(),
       usSaving: usSavingRef.current,
+      canRequest: (us) => {
+        const current = session.snapshot();
+        return current.phase === 'active' && current.owner === owner && (!us || current.us);
+      },
+      recovery: mode === 'server' && accountId ? { accountId, storage } : undefined,
     });
     setMade({ store, controller });
     const stopUsLost = onUsAccessLost(() => controller.setUsSaving('off'));
@@ -151,21 +179,22 @@ export function PrefsProvider({
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flush();
     };
-    window.addEventListener('pagehide', flush);
+    window.addEventListener('pagehide', flush, true);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       stopUsLost();
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', flush, true);
       document.removeEventListener('visibilitychange', onVisibility);
       controller.dispose();
     };
-  }, [store]);
+  }, [store, mode, accountId, storage, owner, session]);
 
   const controller = store !== null && made?.store === store ? made.controller : null;
 
   useEffect(() => {
     controller?.setUsSaving(usSaving);
-  }, [controller, usSaving]);
+    if (active) controller?.resume();
+  }, [controller, usSaving, active, generation]);
 
   return <PrefsContext.Provider value={controller}>{children}</PrefsContext.Provider>;
 }

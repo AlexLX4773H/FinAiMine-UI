@@ -1,4 +1,5 @@
-import type { QueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { isCountryId } from '../app/country/country';
 import type { ChatSessionDetail, Me, Role } from './contract';
@@ -77,6 +78,81 @@ export function canSeePredictions(me: Me | undefined | null): boolean {
 /** True only when `me.us_access` is strictly `true`. Older servers omit it, so Viewers/Readers and legacy APIs see India only. */
 export function canSeeUs(me: Me | undefined | null): boolean {
   return me?.us_access === true;
+}
+
+type SessionPhase = 'active' | 'checking' | 'expired';
+
+interface SessionSnapshot {
+  phase: SessionPhase;
+  owner: string;
+  us: boolean;
+}
+
+export function sessionOwner(me?: Me): string {
+  return me ? JSON.stringify([me.username, me.account_id]) : '';
+}
+
+// Observe cache events synchronously. React Query can retain data on error and deliver React
+// notifications later than a pending write. Each new snapshot is also a generation token.
+function observeSession(client: QueryClient) {
+  const listeners = new Set<() => void>();
+  const read = (phase: SessionPhase): SessionSnapshot => {
+    const me = client.getQueryData<Me>(['me']);
+    return { phase, owner: sessionOwner(me), us: canSeeUs(me) };
+  };
+  let current = read(client.getQueryState(['me'])?.error instanceof AuthError ? 'expired' : 'active');
+  function publish(phase: SessionPhase) {
+    const next = read(phase);
+    if (phase === 'active' && current.phase === phase && current.owner === next.owner && current.us === next.us) return;
+    current = next;
+    listeners.forEach((listener) => listener());
+  }
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || (event.query.queryKey as readonly unknown[])[0] !== 'me') return;
+    if (event.action.type === 'success') publish('active');
+    // Explicit sign-out sets the query state directly.
+    if ((event.action.type === 'error' || event.action.type === 'setState') && event.query.state.error instanceof AuthError) {
+      publish('expired');
+    }
+  });
+  return {
+    snapshot: () => current,
+    subscribe(this: void, listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    suspend() {
+      void client.cancelQueries({ queryKey: ['me'], exact: true });
+      if (current.phase !== 'expired') publish('checking');
+    },
+  };
+}
+
+const sessions = new WeakMap<QueryClient, ReturnType<typeof observeSession>>();
+
+export function uiSession(client: QueryClient) {
+  let session = sessions.get(client);
+  if (!session) {
+    session = observeSession(client);
+    sessions.set(client, session);
+  }
+  return session;
+}
+
+export function useSessionPhase() {
+  const session = uiSession(useQueryClient());
+  return useSyncExternalStore(session.subscribe, () => session.snapshot().phase);
+}
+
+export function useUiSession() {
+  const session = uiSession(useQueryClient());
+  return useSyncExternalStore(session.subscribe, session.snapshot);
+}
+
+export function captureSession(client: QueryClient, country: 'in' | 'us') {
+  const session = uiSession(client);
+  const start = session.snapshot();
+  return () => session.snapshot() === start && start.phase === 'active' && (country !== 'us' || start.us);
 }
 
 export interface WorkspaceLinks {
@@ -164,6 +240,7 @@ export function getActiveUiAccountId(): string | null {
 export function reportSessionExpired(client: QueryClient): void {
   // Already known to be signed out: asking again would only make another refusal, and so another report.
   if (client.getQueryState(['me'])?.error instanceof AuthError) return;
+  uiSession(client).suspend();
   toast.dismiss();
   void client.invalidateQueries({ queryKey: ['me'] });
 }
@@ -173,6 +250,7 @@ export function reportSessionExpired(client: QueryClient): void {
  * Re-fetch `/api/me` so AuthGate tears down the previous user's state and switches cleanly.
  */
 export function reportAccountChanged(client: QueryClient): void {
+  uiSession(client).suspend();
   toast.dismiss();
   const now = Date.now();
   if (now - lastAccountChangedToastAt > ACCOUNT_CHANGED_TOAST_COOLDOWN_MS) {
@@ -213,6 +291,12 @@ export function clearUsCaches(client: QueryClient): void {
     predicate: (query) => query.queryKey[0] === 'chat' && query.queryKey[1] === 'session',
     type: 'inactive',
   });
+  client.setQueriesData<ChatSessionDetail>(
+    { queryKey: ['chat', 'session'], type: 'active' },
+    (detail) => detail?.messages.some((message) => message.cross_country)
+      ? { ...detail, messages: detail.messages.filter((message) => !message.cross_country) }
+      : detail,
+  );
   void client.invalidateQueries({ predicate: isIndiaChatQuery });
 }
 
@@ -278,7 +362,10 @@ export function refreshUiPermissionCaches(client: QueryClient, includeAll: boole
     : (query: { queryKey: readonly unknown[] }) => isPermissionAffectedQuery(query.queryKey);
   void client.cancelQueries({ predicate });
   client.removeQueries({ predicate, type: 'inactive' });
-  void client.resetQueries({ predicate, type: 'active' });
+  // Preserve the conversation and composer during a permission refresh. Restricted
+  // answers are already withheld in render and removed by clearUsCaches.
+  void client.resetQueries({ predicate: (query) => predicate(query) && !isIndiaChatQuery(query), type: 'active' });
+  void client.invalidateQueries({ predicate: isIndiaChatQuery, type: 'active' });
 }
 
 export type UiAuthEventKind = 'pending' | 'changed';

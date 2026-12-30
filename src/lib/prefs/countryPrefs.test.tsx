@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AuthGate } from '../../app/auth/AuthGate';
+import { AuthError } from '../../data/errors';
+import { UI_AUTH_EVENT_KEY } from '../../data/session';
 import { CountryProvider } from '../../app/country/CountryContext';
 import { SaveNotice } from '../../app/layout/SaveNotice';
 import { ConflictError, UnavailableError, UsAccessDeniedError } from '../../data/errors';
@@ -33,7 +36,7 @@ import {
   type WatchlistState,
 } from './schema';
 import { createLocalStore, createServerStore, listLocalMigrationKeys, migrateLocalToServer } from './store';
-import { PrefsContext, useCountryPref, usePref } from './usePref';
+import { PrefsContext, useCountryPref, usePref, usePrefsFlush } from './usePref';
 
 const API = 'http://api.test';
 const LINE = {
@@ -88,6 +91,8 @@ function makeProviderWrapper(options: {
   storage: Storage;
   initialPath?: string;
 }) {
+  // Keep the seeded identity until the test explicitly changes or refetches it.
+  options.client.setQueryDefaults(['me'], { staleTime: Infinity });
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={options.client}>
       <PrefsProvider
@@ -932,5 +937,116 @@ describe('trap 11: column chooser hides delivery_pct on US only', () => {
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     expect(screen.getByRole('menuitemcheckbox', { name: 'Delivery %' })).toBeInTheDocument();
     inStore.controller.dispose();
+  });
+});
+
+describe('account-owned US saves', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  const owner = { username: 'alex', account_id: 'one', role: 'writer', predictions: true, us_access: true } as const;
+  const apple: WatchlistState = { items: [{ kind: 'stock', id: 'AAPL' }] };
+  const key = 'us:watchlist';
+
+  it('R4 pauses writes during a sibling switch and after expiry, and sends both owner headers', async () => {
+    const client = createTestClient();
+    client.setQueryData(['me'], owner);
+    const server = createFakeStateServer();
+    const Wrapper = makeProviderWrapper({ client, server, storage: createMemoryStorage() });
+    const me = vi.spyOn(dataSource, 'me').mockResolvedValue(owner);
+    const { result } = renderHook(() => usePref(key), {
+      wrapper: ({ children }) => <Wrapper><AuthGate>{children}</AuthGate></Wrapper>,
+    });
+    await waitFor(() => expect(result.current?.[2]).toBe('ready'));
+    const announce = (kind: string) => window.dispatchEvent(new StorageEvent('storage', { key: UI_AUTH_EVENT_KEY, newValue: kind + ':1' }));
+    act(() => { result.current[1](() => apple); announce('pending'); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 550)); });
+    expect.soft(server.puts()).toHaveLength(0);
+    await act(async () => { announce('changed'); });
+    await waitFor(() => expect(server.puts()).toHaveLength(1));
+    for (const req of server.requests) {
+      expect.soft(new Headers(req.init.headers).get('X-FinAiMine-Expected-User')).toBe('alex');
+      expect.soft(new Headers(req.init.headers).get('X-FinAiMine-Expected-Account')).toBe('one');
+    }
+    act(() => result.current[1](() => ({ items: [] })));
+    me.mockRejectedValue(new AuthError());
+    await act(async () => { await client.refetchQueries({ queryKey: ['me'] }); });
+    await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+    expect(server.puts()).toHaveLength(1);
+  });
+
+  it('R12 retries a refused migration on access regrant', async () => {
+    const client = createTestClient();
+    client.setQueryData(['me'], owner);
+    const storage = createMemoryStorage();
+    await createLocalStore('alex', storage).put(key, apple, 0);
+    const server = createFakeStateServer();
+    server.respondWith(() => new Response('{}', { status: 403 }));
+    vi.spyOn(dataSource, 'me').mockResolvedValue(owner);
+    const { result } = renderHook(() => usePref(key), { wrapper: makeProviderWrapper({ client, server, storage }) });
+    await waitFor(() => expect(server.gets().length).toBeGreaterThan(0));
+    act(() => { client.setQueryData(['me'], { ...owner, us_access: false }); });
+    await waitFor(() => expect(result.current[2]).toBe('loading'));
+    server.respondWith(null);
+    act(() => { client.setQueryData(['me'], owner); });
+    await waitFor(() => expect(result.current[0]).toEqual(apple));
+    expect(server.stored(key).value).toEqual(apple);
+    for (const req of server.requests) {
+      expect(new Headers(req.init.headers).get('X-FinAiMine-Expected-Account')).toBe('one');
+    }
+  });
+
+  it('R13 waits for startup and flushes immediately when migration finishes in time', async () => {
+    const storage = createMemoryStorage();
+    const server = createFakeStateServer();
+    const client = createTestClient();
+    client.setQueryData(['me'], owner);
+    await createLocalStore('alex', storage).put('us:prefs', defaultFor('us:prefs'), 0);
+    let release!: () => void;
+    server.fetchFn.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve(new Response(JSON.stringify({ value: null, version: 0 })));
+    }));
+    const wrapper = makeProviderWrapper({ client, server, storage });
+    const { result } = renderHook(() => ({ pref: usePref(key), flush: usePrefsFlush() }), { wrapper });
+    await waitFor(() => expect(server.fetchFn).toHaveBeenCalled());
+    const finished = vi.fn();
+    await act(async () => {
+      result.current.pref[1](() => apple);
+      void result.current.flush().then(finished);
+    });
+    expect(finished).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    await waitFor(() => expect(finished).toHaveBeenCalledOnce());
+    expect(server.stored(key).value).toEqual(apple);
+    expect(server.puts().find((request) => request.key === key)?.init.keepalive).toBe(true);
+    expect(storage.length).toBe(0);
+  });
+
+  it('R13 recovers an edit flushed during startup only for its permanent owner', async () => {
+    const storage = createMemoryStorage();
+    const server = createFakeStateServer();
+    const client = createTestClient();
+    client.setQueryData(['me'], owner);
+    await createLocalStore('alex', storage).put('us:prefs', defaultFor('us:prefs'), 0);
+    server.fetchFn.mockImplementationOnce(() => new Promise(() => undefined));
+    const wrapper = makeProviderWrapper({ client, server, storage });
+    const first = renderHook(() => ({ pref: usePref(key), flush: usePrefsFlush() }), { wrapper });
+    await waitFor(() => expect(server.fetchFn).toHaveBeenCalled());
+    act(() => { first.result.current.pref[1](() => apple); void first.result.current.flush(); });
+    first.unmount();
+    client.setQueryData(['me'], { ...owner, role: 'reader', us_access: false });
+    const reader = renderHook(() => usePref('watchlist'), { wrapper });
+    await waitFor(() => expect(reader.result.current[2]).toBe('ready'));
+    expect(server.stored(key).value).toBeNull();
+    reader.unmount();
+    client.setQueryData(['me'], { ...owner, account_id: 'two' });
+    const second = renderHook(() => usePref(key), { wrapper });
+    await waitFor(() => expect(second.result.current[2]).toBe('ready'));
+    expect(server.stored(key).value).toBeNull();
+    second.unmount();
+    client.setQueryData(['me'], owner);
+    const microsoft = { kind: 'stock', id: 'MSFT' };
+    server.seed(key, { items: [microsoft] });
+    renderHook(() => usePref('watchlist'), { wrapper });
+    await waitFor(() => expect(server.stored(key).value).toEqual({ items: [microsoft, ...apple.items] }), { timeout: 2000 });
+    expect(storage.length).toBe(0);
   });
 });

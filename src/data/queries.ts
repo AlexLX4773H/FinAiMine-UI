@@ -11,7 +11,7 @@ import type {
   TrackingRequest,
 } from './contract';
 import { AccountChangedError, ActionError, AuthError, NotFoundError, UsAccessDeniedError } from './errors';
-import { canSeeUs, normaliseMe, reportAccountChanged, reportSessionExpired, reportUsAccessDenied } from './session';
+import { canSeeUs, captureSession, normaliseMe, reportAccountChanged, reportSessionExpired, reportUsAccessDenied } from './session';
 import { dataSource, useDataSource } from './source';
 
 const STALE_TIME_MS = 5 * 60 * 1000;
@@ -272,8 +272,10 @@ export function useRequestTracking() {
   const { country, source, me } = useMarketQueryScope();
   return useMutation({
     mutationKey: [country.id, 'tracking', 'request'],
+    onMutate: () => captureSession(client, country.id),
     mutationFn: (symbol: string) => source.requestTracking(symbol, me?.username, me?.account_id),
-    onSuccess: (saved) => {
+    onSuccess: (saved, _, currentSession) => {
+      if (!currentSession()) return;
       const current = client.getQueryData<Me>(['me']);
       const scope = me?.account_id ?? me?.username ?? '';
       if (country.id === 'us' && !canSeeUs(current)) return;

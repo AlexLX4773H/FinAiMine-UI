@@ -64,7 +64,7 @@ export function takePendingDraft(
       // Wait until the signed-in user is known before consuming or clearing an owned draft.
       if (!currentUsername) return null;
       const ownerAccount = window.sessionStorage.getItem(PENDING_DRAFT_ACCOUNT_KEY);
-      if (owner !== currentUsername || (ownerAccount && currentAccountId && ownerAccount !== currentAccountId)) {
+      if (owner !== currentUsername || (ownerAccount && ownerAccount !== currentAccountId)) {
         clearPendingDraft();
         return null;
       }

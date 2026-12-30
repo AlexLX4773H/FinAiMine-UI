@@ -278,7 +278,7 @@ export function ServiceStatusProvider({
     const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated') return;
       const key = event.query.queryKey as readonly unknown[];
-      const rootKey = key[0];
+      const rootKey = withoutCountry(key)[0];
       if (rootKey === 'me') syncMe();
       if (!enabled) return;
       if (event.action.type === 'error' && isOutageError(event.action.error)) {

@@ -1,8 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import type { Me, Role } from '../../data/contract';
-import { AuthError } from '../../data/errors';
+import type { Role } from '../../data/contract';
 import { useMe } from '../../data/queries';
 import {
   clearUiSessionCaches,
@@ -13,6 +12,8 @@ import {
   setActiveUiAccountId,
   setActiveUiUser,
   subscribeUiAuthChanged,
+  uiSession,
+  useSessionPhase,
 } from '../../data/session';
 import { resetChatRuns, saveUnsentQuestion } from '../../features/assistant/ChatRunProvider';
 import { clearPendingDraft } from '../../features/assistant/pendingDraft';
@@ -22,8 +23,6 @@ import { useServiceStatus } from '../services/serviceStatus';
 import { clearCachedUiCsrf } from './uiAuth';
 
 const FOCUS_RECHECK_COOLDOWN_MS = 1000;
-/** Another tab's switch hides the page at once. This is only for a check that is slow, so a normal focus never blinks. */
-const FOCUS_MASK_DELAY_MS = 1000;
 const UNCONFIRMED_RETRY_MS = 3000;
 const AUTH_INERT_ATTR = 'data-auth-inert';
 
@@ -69,7 +68,7 @@ function applyDocumentMask(masked: boolean): () => void {
  *   accounts (or recreating an account under the same name with a new `account_id`) resets all
  *   component state, open dialogs, chat runs, toasts, and cached queries.
  * - Immediately masks `#root`, portals, dialogs, and toasts when a sibling tab begins switching or
- *   signing out, and masks after a second if a focus re-check of `/api/me` has not yet answered.
+ *   signing out, or when restoring a page, until a fresh identity check succeeds.
  * - Keeps an open draft intact when `/api/me` confirms the same account.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
@@ -84,11 +83,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     usAccess: boolean;
   } | null>(null);
   const lastFocusCheckRef = useRef(0);
-  const focusTimerRef = useRef<number | null>(null);
-  const pendingSwitchRef = useRef(false);
-  const checkSeqRef = useRef(0);
+  const phase = useSessionPhase();
+  const masked = phase === 'checking';
   const [shellGen, setShellGen] = useState(0);
-  const [masked, setMasked] = useState(false);
 
   const current = me.data ? normaliseMe(me.data) : null;
   const username = current?.username ?? null;
@@ -96,24 +93,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const role = current?.role ?? null;
   const predictions = current?.predictions ?? null;
   const usAccess = current?.us_access === true;
-  // Stays true through an outage on the sign-in page: the last user is still cached, and must not come back with it.
-  const refusedRef = useRef(false);
-  if (me.error instanceof AuthError) refusedRef.current = true;
-  else if (me.isSuccess) refusedRef.current = false;
-  const signedOut = refusedRef.current;
+  const signedOut = phase === 'expired';
 
   const accountChanged =
     username !== null &&
     lastAuthRef.current !== null &&
     (lastAuthRef.current.username !== username || (lastAuthRef.current.accountId ?? '') !== (accountId ?? ''));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return applyDocumentMask(masked);
   }, [masked]);
 
   useEffect(() => {
     return () => {
-      if (focusTimerRef.current !== null) window.clearTimeout(focusTimerRef.current);
       delete document.documentElement.dataset.authMasked;
       for (const child of document.body.children) setChildInert(child, false);
     };
@@ -133,8 +125,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
         clearPendingDraft();
         clearLastPortfolioId(prev.username, prev.accountId);
         if (prev.username === username) clearLastPortfolioId(username, prev.accountId);
-        pendingSwitchRef.current = false;
-        setMasked(false);
         notifyUiAuthChanged();
         lastAuthRef.current = { username, accountId, role, predictions, usAccess };
         setActiveUiUser(username);
@@ -145,9 +135,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
         const roleChanged = prev.role !== role;
         const usChanged = prev.usAccess !== usAccess;
         const usLost = prev.usAccess && !usAccess;
-        if (roleChanged || usLost || (prev.predictions && !predictions)) {
-          resetChatRuns();
-        }
         if (usLost) {
           clearUsCaches(queryClient);
         }
@@ -164,8 +151,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
     if (signedOut) {
       toast.dismiss();
-      pendingSwitchRef.current = false;
-      setMasked(false);
       if (prev !== null) {
         clearCachedUiCsrf();
         saveUnsentQuestion(prev.username, prev.accountId);
@@ -187,86 +172,51 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const clearFocusTimer = () => {
-      if (focusTimerRef.current !== null) {
-        window.clearTimeout(focusTimerRef.current);
-        focusTimerRef.current = null;
-      }
-    };
-
-    const recheck = (ignoreCooldown: boolean, maskImmediately: boolean, delayMs: number) => {
+    const session = uiSession(queryClient);
+    const recheck = (force = false) => {
       const now = Date.now();
-      if (!ignoreCooldown && now - lastFocusCheckRef.current < FOCUS_RECHECK_COOLDOWN_MS) return;
+      if (!force && session.snapshot().phase === 'active' && now - lastFocusCheckRef.current < FOCUS_RECHECK_COOLDOWN_MS) return;
       lastFocusCheckRef.current = now;
-      clearFocusTimer();
-      const seq = checkSeqRef.current + 1;
-      checkSeqRef.current = seq;
-      if (maskImmediately) {
-        setMasked(true);
-      } else if (delayMs > 0) {
-        focusTimerRef.current = window.setTimeout(() => {
-          focusTimerRef.current = null;
-          if (checkSeqRef.current === seq) setMasked(true);
-        }, delayMs);
-      }
-      void queryClient.refetchQueries({ queryKey: ['me'], exact: true }).finally(() => {
-        if (checkSeqRef.current !== seq) return;
-        clearFocusTimer();
-        // A failed check keeps the old answer in the cache, which confirms nobody. Another tab started a switch, so stay
-        // hidden and ask again. Without a switch this is an outage, and the page stays usable as before.
-        const state = queryClient.getQueryState(['me']);
-        if (pendingSwitchRef.current && state?.status === 'error' && !(state.error instanceof AuthError)) {
-          focusTimerRef.current = window.setTimeout(() => recheck(true, true, 0), UNCONFIRMED_RETRY_MS);
-          return;
-        }
-        const prev = lastAuthRef.current;
-        const freshRaw = queryClient.getQueryData<Me>(['me']);
-        const fresh = freshRaw ? normaliseMe(freshRaw) : null;
-        const sameAsBefore =
-          prev !== null &&
-          fresh !== null &&
-          fresh.username === prev.username &&
-          (fresh.account_id ?? '') === (prev.accountId ?? '');
-        // Only unmask here when the same account is confirmed; on a switch or sign-out the effect clears first.
-        if (sameAsBefore || prev === null) {
-          pendingSwitchRef.current = false;
-          setMasked(false);
-        }
-      });
+      void queryClient.refetchQueries({ queryKey: ['me'], exact: true });
     };
-
     const unsubscribe = subscribeUiAuthChanged((kind) => {
-      if (kind === 'pending') {
-        clearFocusTimer();
-        pendingSwitchRef.current = true;
-        toast.dismiss();
-        setMasked(true);
-        return;
-      }
-      // Sibling completed sign-in, switch, or sign-out: dismiss old toasts and confirm who is signed in now.
       toast.dismiss();
-      recheck(true, pendingSwitchRef.current, FOCUS_MASK_DELAY_MS);
+      session.suspend();
+      if (kind === 'changed') recheck(true);
     });
-    const onFocus = () => recheck(pendingSwitchRef.current, pendingSwitchRef.current, FOCUS_MASK_DELAY_MS);
+    const onFocus = () => recheck();
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        recheck(pendingSwitchRef.current, pendingSwitchRef.current, FOCUS_MASK_DELAY_MS);
-      }
+      if (document.visibilityState === 'visible') recheck();
     };
+    // The capture-phase preference flush runs first. Freeze the remaining work before
+    // the document can enter the back/forward cache.
+    const onPageHide = () => session.suspend();
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) recheck(true, true, 0);
+      if (!event.persisted) return;
+      session.suspend();
+      recheck(true);
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
     return () => {
-      clearFocusTimer();
       unsubscribe();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
     };
   }, [queryClient]);
+
+  // A paused query resumes on reconnect. Failed checks retry only while the gate is locked.
+  useEffect(() => {
+    if (!masked || !me.isError || me.fetchStatus !== 'idle') return;
+    const timer = window.setTimeout(() => {
+      void queryClient.refetchQueries({ queryKey: ['me'], exact: true });
+    }, UNCONFIRMED_RETRY_MS);
+    return () => window.clearTimeout(timer);
+  }, [masked, me.isError, me.fetchStatus, me.errorUpdatedAt, queryClient]);
 
   if (signedOut) return <SignIn />;
   // Hold children off for the single commit while an account switch clears caches and drafts.
