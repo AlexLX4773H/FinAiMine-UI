@@ -123,6 +123,15 @@ export const US_ACCESS_DENIED_TOAST_ID = 'us-access-denied';
 export const US_ACCESS_DENIED_MESSAGE = 'US stocks are not available to this account.';
 
 const inFlightUsAccessChecks = new WeakMap<QueryClient, Promise<void>>();
+const usAccessLostListeners = new Set<() => void>();
+
+/** Registers a listener invoked synchronously whenever US access is lost and US caches are cleared. */
+export function onUsAccessLost(listener: () => void): () => void {
+  usAccessLostListeners.add(listener);
+  return () => {
+    usAccessLostListeners.delete(listener);
+  };
+}
 
 let activeUiUser: string | null = null;
 let activeUiAccountId: string | null = null;
@@ -178,6 +187,7 @@ export function clearUsCaches(client: QueryClient): void {
   const predicate = (query: { queryKey: readonly unknown[] }) => query.queryKey[0] === 'us';
   void client.cancelQueries({ predicate });
   client.removeQueries({ predicate });
+  usAccessLostListeners.forEach((listener) => listener());
 }
 
 /**

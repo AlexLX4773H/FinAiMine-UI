@@ -15,7 +15,7 @@ import { StarGlyph } from '../../components/StarGlyph';
 import type { StockRow } from '../../data/contract';
 import { useFunds, useOverview, useStocks } from '../../data/queries';
 import { level } from '../../lib/format';
-import { usePref } from '../../lib/prefs/usePref';
+import { useCountryPref } from '../../lib/prefs/usePref';
 import { RowMenu } from './RowMenu';
 import { useRowDrag } from './useRowDrag';
 import { useWatchlist } from './useWatchlist';
@@ -40,7 +40,7 @@ const missing = (reason: string) => <Missing reason={reason} focusable={false} /
 
 /** Mounting this reads the saved list again if its first read failed (the controller retries on a new subscriber). */
 function Reread() {
-  usePref('watchlist');
+  useCountryPref('watchlist');
   return null;
 }
 

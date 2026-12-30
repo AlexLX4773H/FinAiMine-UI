@@ -8,7 +8,7 @@ import type { StockRow, StocksResponse } from '../../data/contract';
 import { createSampleSource } from '../../data/sample/generate';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import { sessionDate } from '../../lib/format';
-import { DEFAULTS, type StateValue } from '../../lib/prefs/schema';
+import { DEFAULTS, type StateKey, type StateValue } from '../../lib/prefs/schema';
 import Stocks from '../../pages/Stocks';
 import { renderApp, setWidth } from '../../test/harness';
 
@@ -111,7 +111,7 @@ let controller: PrefsController | null = null;
 
 async function mount(path = '/stocks', savedColumns?: string[]) {
   controller = createPrefsController({
-    get: async <K extends keyof typeof DEFAULTS | `drawings:${string}`>(key: K) =>
+    get: async <K extends StateKey>(key: K) =>
       key === 'prefs' && savedColumns
         ? {
             value: {

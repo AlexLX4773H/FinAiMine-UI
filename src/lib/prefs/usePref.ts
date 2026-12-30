@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import type { PrefStatus, PrefsController, SaveFailure, Updater } from './controller';
-import { defaultFor, type StateKey, type StateValue } from './schema';
+import { defaultFor, keyForCountry, type CountryPrefKey, type StateKey, type StateValue, type UsPrefsState } from './schema';
 
 export type { PrefStatus, SaveFailure, SaveFailureKind, Updater } from './controller';
 
@@ -74,4 +75,34 @@ export function usePrefsRecovery(): { retry: () => void; dismiss: (key: StateKey
 export function usePrefSave(key: StateKey): () => Promise<boolean> {
   const controller = useContext(PrefsContext);
   return useCallback(() => (controller ? controller.save(key) : Promise.resolve(false)), [controller, key]);
+}
+
+export type CountryPrefValue<K extends CountryPrefKey> = K extends 'prefs' ? UsPrefsState : StateValue<K>;
+
+/** Returns `us:<key>` on the US screen and `<key>` on the India screen. */
+export function useCountryPrefKey<K extends CountryPrefKey>(key: K): K | `us:${K}` {
+  const country = useCountry();
+  return keyForCountry(country.id, key);
+}
+
+/**
+ * Like `usePref`, but reads and writes `us:<key>` on the US screen. For `'prefs'`, callers only access `recent` and
+ * `screenerColumns` (spreading `...prev` in updaters keeps India's shared fields untouched).
+ */
+export function useCountryPref<K extends CountryPrefKey>(
+  key: K,
+): [CountryPrefValue<K>, (fn: (prev: CountryPrefValue<K>) => CountryPrefValue<K>) => void, PrefStatus, boolean] {
+  const resolved = useCountryPrefKey(key);
+  return usePref(resolved) as unknown as [
+    CountryPrefValue<K>,
+    (fn: (prev: CountryPrefValue<K>) => CountryPrefValue<K>) => void,
+    PrefStatus,
+    boolean,
+  ];
+}
+
+/** Like `usePrefSave`, but saves the active country's key. */
+export function useCountryPrefSave<K extends CountryPrefKey>(key: K): () => Promise<boolean> {
+  const resolved = useCountryPrefKey(key);
+  return usePrefSave(resolved);
 }

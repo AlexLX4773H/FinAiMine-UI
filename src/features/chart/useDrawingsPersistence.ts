@@ -1,5 +1,7 @@
 // A stock's drawings, saved per user under `drawings:<SYMBOL>` (design 9.2: they belong to the stock, not to a layout). A fund's are under `drawings:FUND-<code>`.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
+import { keyForCountry } from '../../lib/prefs/schema';
 import { usePref } from '../../lib/prefs/usePref';
 import { drawingsKey, sameDrawings, sanitiseDrawings } from './drawings';
 import type { ChartEngine } from './engine';
@@ -30,7 +32,8 @@ export interface DrawingsPersistence {
  * is only ever saved under the stock it was made on, however the two race.
  */
 export function useDrawingsPersistence(engine: ChartEngine | null, symbol: string): DrawingsPersistence {
-  const key = drawingsKey(symbol);
+  const country = useCountry();
+  const key = keyForCountry(country.id, drawingsKey(symbol));
   const [value, update, status] = usePref(key);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // What was last put on the chart or saved, so a report that changed nothing (a click on a drawing) saves nothing.

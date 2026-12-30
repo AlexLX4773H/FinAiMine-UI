@@ -106,39 +106,68 @@ export interface PrefsState {
   country?: CountryId;
 }
 
+/** Settings stored per country under `us:prefs` (only these two fields; all other settings stay shared under `prefs`). */
+export interface UsPrefsState {
+  screenerColumns: string[];
+  recent: WatchItem[];
+}
+
 /** Drawing overlays are KLineChart's own objects; the chart module owns their shape. */
 export interface DrawingsState {
   overlays: unknown[];
 }
 
+export const US_PREFIX = 'us:';
+
 export type FixedKey = 'watchlist' | 'layouts' | 'formulas' | 'prefs';
+export type UsFixedKey = 'us:watchlist' | 'us:layouts' | 'us:prefs';
 export type DrawingsKey = `drawings:${string}`;
-export type StateKey = FixedKey | DrawingsKey;
+export type UsDrawingsKey = `us:drawings:${string}`;
+export type AnyDrawingsKey = DrawingsKey | UsDrawingsKey;
+export type CountryPrefKey = 'watchlist' | 'layouts' | 'prefs' | DrawingsKey;
+export type StateKey = FixedKey | UsFixedKey | AnyDrawingsKey;
 
 interface FixedValues {
   watchlist: WatchlistState;
   layouts: LayoutsState;
   formulas: FormulasState;
   prefs: PrefsState;
+  'us:watchlist': WatchlistState;
+  'us:layouts': LayoutsState;
+  'us:prefs': UsPrefsState;
 }
 
-export type StateValue<K extends StateKey> = K extends DrawingsKey
+export type StateValue<K extends StateKey> = K extends AnyDrawingsKey
   ? DrawingsState
-  : K extends FixedKey
+  : K extends FixedKey | UsFixedKey
     ? FixedValues[K]
     : never;
 
 export const FIXED_KEYS: readonly FixedKey[] = ['watchlist', 'layouts', 'formulas', 'prefs'];
+export const US_FIXED_KEYS: readonly UsFixedKey[] = ['us:watchlist', 'us:layouts', 'us:prefs'];
 
 // The same pattern the server enforces (contract), so a key the server would answer 400 to is never sent.
-const KEY_PATTERN = /^(watchlist|layouts|formulas|prefs|drawings:[A-Z0-9&-]{1,20})$/;
+// Formulas are always shared across countries: `us:formulas` is never accepted.
+const KEY_PATTERN = /^((us:)?(watchlist|layouts|prefs|drawings:[A-Z0-9&-]{1,20})|formulas)$/;
 
 export function isStateKey(key: string): key is StateKey {
   return KEY_PATTERN.test(key);
 }
 
-export function isDrawingsKey(key: StateKey): key is DrawingsKey {
-  return key.startsWith('drawings:');
+export function isUsKey(key: StateKey): boolean {
+  return key.startsWith(US_PREFIX);
+}
+
+export function isDrawingsKey(key: StateKey): key is AnyDrawingsKey {
+  return key.startsWith('drawings:') || key.startsWith('us:drawings:');
+}
+
+export function baseKey(key: StateKey): FixedKey | DrawingsKey {
+  return (isUsKey(key) ? key.slice(US_PREFIX.length) : key) as FixedKey | DrawingsKey;
+}
+
+export function keyForCountry<K extends CountryPrefKey>(country: CountryId, key: K): K | `us:${K}` {
+  return country === 'us' ? `${US_PREFIX}${key}` : key;
 }
 
 /** In development the defaults are frozen, so an updater that mutates its argument fails loudly instead of corrupting them. */
@@ -191,10 +220,31 @@ export const DEFAULTS: { [K in FixedKey]: StateValue<K> } = guarded({
   },
 });
 
+const US_DEFAULT_LAYOUT: ChartLayout = {
+  type: 'candles',
+  range: '6M',
+  interval: 'D',
+  indicators: [],
+  compare: [],
+  paneHeights: {},
+};
+
+const US_DEFAULT_SCREENER_COLUMNS = DEFAULT_SCREENER_COLUMNS.filter((id) => id !== 'delivery_pct');
+
+export const US_DEFAULTS: { [K in UsFixedKey]: StateValue<K> } = guarded({
+  'us:watchlist': { items: [] },
+  'us:layouts': { default: US_DEFAULT_LAYOUT, perSymbol: {}, named: [] },
+  'us:prefs': {
+    screenerColumns: US_DEFAULT_SCREENER_COLUMNS,
+    recent: [],
+  },
+});
+
 const EMPTY_DRAWINGS: DrawingsState = guarded({ overlays: [] });
 
 /** What a key holds before anything is saved. The same object every time, so callers can compare it by identity. */
 export function defaultFor<K extends StateKey>(key: K): StateValue<K> {
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the ternary does not narrow the generic K for tsc, so the index needs the cast
-  return (isDrawingsKey(key) ? EMPTY_DRAWINGS : DEFAULTS[key as FixedKey]) as StateValue<K>;
+  if (isDrawingsKey(key)) return EMPTY_DRAWINGS as StateValue<K>;
+  if (isUsKey(key)) return US_DEFAULTS[key as UsFixedKey] as StateValue<K>;
+  return DEFAULTS[key as FixedKey] as StateValue<K>;
 }

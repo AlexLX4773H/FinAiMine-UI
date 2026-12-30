@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import type { WatchItem, WatchlistState } from '../../lib/prefs/schema';
-import { usePref, type PrefStatus } from '../../lib/prefs/usePref';
+import { useCountryPref, type PrefStatus } from '../../lib/prefs/usePref';
 
 export interface Watchlist {
   /** The saved items in order, without the Nifty 50 (the panel pins that itself). */
@@ -31,12 +32,14 @@ function isItem(value: unknown): value is WatchItem {
 }
 
 /** The server keeps this as opaque JSON, so read it defensively: well-formed items only, each once, in saved order. */
-function clean(state: Partial<WatchlistState> | null | undefined): WatchItem[] {
+function clean(state: Partial<WatchlistState> | null | undefined, allowFunds: boolean): WatchItem[] {
   const raw: unknown = state?.items;
   if (!Array.isArray(raw)) return [];
   const items: WatchItem[] = [];
   for (const entry of raw as unknown[]) {
-    if (isItem(entry) && !items.some((seen) => same(seen, entry))) items.push({ kind: entry.kind, id: entry.id });
+    if (isItem(entry) && (allowFunds || entry.kind !== 'fund') && !items.some((seen) => same(seen, entry))) {
+      items.push({ kind: entry.kind, id: entry.id });
+    }
   }
   return items;
 }
@@ -46,8 +49,9 @@ function clean(state: Partial<WatchlistState> | null | undefined): WatchItem[] {
  * change that is replayed after a conflict with another tab still does what the user asked.
  */
 export function useWatchlist(): Watchlist {
-  const [state, update, status] = usePref('watchlist');
-  const items = useMemo(() => clean(state), [state]);
+  const allowFunds = useCountry().hasFunds;
+  const [state, update, status] = useCountryPref('watchlist');
+  const items = useMemo(() => clean(state, allowFunds), [state, allowFunds]);
 
   const has = useCallback((kind: WatchItem['kind'], id: string) => items.some((i) => i.kind === kind && i.id === id), [items]);
 
@@ -55,30 +59,31 @@ export function useWatchlist(): Watchlist {
   // (no signed-in user yet) or the function found nothing to do.
   const add = useCallback(
     (kind: WatchItem['kind'], id: string) => {
+      if (!allowFunds && kind === 'fund') return false;
       let changed = false;
       update((prev) => {
-        const current = clean(prev);
+        const current = clean(prev, allowFunds);
         if (current.some((i) => i.kind === kind && i.id === id)) return prev;
         changed = true;
         return { items: [...current, { kind, id }] };
       });
       return changed;
     },
-    [update],
+    [allowFunds, update],
   );
 
   const remove = useCallback(
     (kind: WatchItem['kind'], id: string) => {
       let changed = false;
       update((prev) => {
-        const current = clean(prev);
+        const current = clean(prev, allowFunds);
         if (!current.some((i) => i.kind === kind && i.id === id)) return prev;
         changed = true;
         return { items: current.filter((i) => !(i.kind === kind && i.id === id)) };
       });
       return changed;
     },
-    [update],
+    [allowFunds, update],
   );
 
   const move = useCallback(
@@ -87,7 +92,7 @@ export function useWatchlist(): Watchlist {
       if (!item) return false;
       let changed = false;
       update((prev) => {
-        const current = clean(prev);
+        const current = clean(prev, allowFunds);
         const from = current.findIndex((i) => same(i, item));
         if (from === -1) return prev;
         const to = Math.min(Math.max(from + Math.trunc(delta), 0), current.length - 1);
@@ -100,7 +105,7 @@ export function useWatchlist(): Watchlist {
       });
       return changed;
     },
-    [items, update],
+    [allowFunds, items, update],
   );
 
   return { items, status, has, add, move, remove };

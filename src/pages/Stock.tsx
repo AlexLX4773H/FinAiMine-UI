@@ -16,7 +16,7 @@ import { DetailsTab } from '../features/stock/DetailsTab';
 import { StockHeader, StockHeaderSkeleton } from '../features/stock/StockHeader';
 import { StockNewsTab } from '../features/stock/StockNewsTab';
 import type { NiftyHistory } from '../features/stock/VsNiftyCard';
-import { usePref } from '../lib/prefs/usePref';
+import { useCountryPref } from '../lib/prefs/usePref';
 import styles from './Stock.module.css';
 
 /** The stock page: the header, the chart workspace, and Details and News in the dock (stacked under the chart on a phone). */
@@ -26,7 +26,7 @@ export default function Stock() {
   const stock = useStock(symbol);
   const history = useStockHistory(symbol);
   const nifty = useIndexHistory();
-  const [, , layoutStatus] = usePref('layouts');
+  const [, , layoutStatus] = useCountryPref('layouts');
   const palette = usePalette();
   const stacked = useBand() === 'mobile';
 

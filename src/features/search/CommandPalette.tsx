@@ -10,7 +10,7 @@ import { useChatRunApi } from '../assistant/ChatRunProvider';
 import { AI_UNREACHABLE_SHORT, DATA_REQUIRED_FOR_CHAT, MODEL_OFFLINE_SHORT } from '../assistant/copy';
 import { useChatStatus } from '../assistant/queries';
 import { num } from '../../lib/format';
-import { usePref } from '../../lib/prefs/usePref';
+import { useCountryPref } from '../../lib/prefs/usePref';
 import { MOD_KEY } from '../../lib/shortcutHint';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useWatchlist } from '../watchlist/useWatchlist';
@@ -77,7 +77,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
         : undefined;
   const mobile = useBand() === 'mobile';
   const watchlist = useWatchlist();
-  const [prefs] = usePref('prefs');
+  const [prefs] = useCountryPref('prefs');
   const stocks = useStocks();
   const funds = useFunds();
 

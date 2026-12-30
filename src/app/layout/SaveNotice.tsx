@@ -1,4 +1,4 @@
-import type { StateKey } from '../../lib/prefs/schema';
+import { baseKey, isUsKey, type StateKey } from '../../lib/prefs/schema';
 import { usePrefsRecovery, useSaveFailures, type SaveFailure } from '../../lib/prefs/usePref';
 import styles from './SaveNotice.module.css';
 
@@ -6,13 +6,15 @@ const CONFLICT = "Your change conflicted with another tab and wasn't kept.";
 
 /** What a key holds, for a sentence about it: `plural` picks "were" or "was". Everything saved is the user's, so it says "Your". */
 function subject(key: StateKey): { text: string; plural: boolean } {
-  if (key === 'watchlist') return { text: 'Your watchlist', plural: false };
-  if (key === 'layouts') return { text: 'Your chart layouts', plural: true };
-  if (key === 'formulas') return { text: 'Your formulas', plural: true };
-  if (key === 'prefs') return { text: 'Your settings', plural: true };
-  const target = key.slice('drawings:'.length);
+  const us = isUsKey(key);
+  const base = baseKey(key);
+  if (base === 'watchlist') return { text: us ? 'Your US watchlist' : 'Your watchlist', plural: false };
+  if (base === 'layouts') return { text: us ? 'Your US chart layouts' : 'Your chart layouts', plural: true };
+  if (base === 'formulas') return { text: 'Your formulas', plural: true };
+  if (base === 'prefs') return { text: us ? 'Your US settings' : 'Your settings', plural: true };
+  const target = base.slice('drawings:'.length);
   const fund = target.startsWith('FUND-') ? `fund ${target.slice('FUND-'.length)}` : target;
-  return { text: `Your drawings on ${fund}`, plural: true };
+  return { text: us ? `Your drawings on ${fund} (US)` : `Your drawings on ${fund}`, plural: true };
 }
 
 function sentence({ key, kind }: SaveFailure): string {

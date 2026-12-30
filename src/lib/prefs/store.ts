@@ -1,6 +1,23 @@
-import { AccountChangedError, AuthError, ConflictError, TooLargeError, UnavailableError } from '../../data/errors';
-import { EXPECTED_USER_HEADER, UI_SESSION_SCOPE_HEADER } from '../../data/http';
-import { FIXED_KEYS, isDrawingsKey, isStateKey, SCHEMA_VERSION, type StateKey, type StateValue } from './schema';
+import {
+  AccountChangedError,
+  AuthError,
+  ConflictError,
+  TooLargeError,
+  UnavailableError,
+  UsAccessDeniedError,
+} from '../../data/errors';
+import { EXPECTED_USER_HEADER, readDetail, UI_SESSION_SCOPE_HEADER } from '../../data/http';
+import { US_ACCESS_DENIED_MESSAGE } from '../../data/session';
+import {
+  FIXED_KEYS,
+  isDrawingsKey,
+  isStateKey,
+  isUsKey,
+  SCHEMA_VERSION,
+  US_FIXED_KEYS,
+  type StateKey,
+  type StateValue,
+} from './schema';
 
 export interface PutOptions {
   /** The put must outlive the page (a flush as the tab closes). Only the server store has a request to keep alive, and only when the body is small enough for the browser to allow it. */
@@ -85,11 +102,8 @@ export function createLocalStore(username: string, storage: Storage = localStora
   };
 }
 
-/**
- * The keys to carry to the server for one user: the fixed keys, plus every `drawings:*` key this user has in
- * local storage. Other users' keys, and anything that isn't a valid state key, are never listed.
- */
-export function listLocalMigrationKeys(username: string, storage: Storage = localStorage): StateKey[] {
+/** The `us:` keys to carry to the server for one user: fixed US keys plus every `us:drawings:*` key in local storage. */
+export function listUsLocalMigrationKeys(username: string, storage: Storage = localStorage): StateKey[] {
   const prefix = localPrefix(username);
   const drawings: StateKey[] = [];
   try {
@@ -97,12 +111,34 @@ export function listLocalMigrationKeys(username: string, storage: Storage = loca
       const name = storage.key(i);
       if (name === null || !name.startsWith(prefix)) continue;
       const key = name.slice(prefix.length);
-      if (isStateKey(key) && isDrawingsKey(key)) drawings.push(key);
+      if (isStateKey(key) && isUsKey(key) && isDrawingsKey(key)) drawings.push(key);
+    }
+  } catch {
+    // Unreadable storage: migrate the fixed US keys only.
+  }
+  return [...US_FIXED_KEYS, ...drawings];
+}
+
+/**
+ * The keys to carry to the server for one user: the fixed keys, plus every `drawings:*` key this user has in
+ * local storage. Other users' keys, and anything that isn't a valid state key, are never listed.
+ * `us:` keys are excluded unless `includeUs` is true.
+ */
+export function listLocalMigrationKeys(username: string, storage: Storage = localStorage, includeUs = false): StateKey[] {
+  const prefix = localPrefix(username);
+  const drawings: StateKey[] = [];
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const name = storage.key(i);
+      if (name === null || !name.startsWith(prefix)) continue;
+      const key = name.slice(prefix.length);
+      if (isStateKey(key) && !isUsKey(key) && isDrawingsKey(key)) drawings.push(key);
     }
   } catch {
     // Unreadable storage: migrate the fixed keys only (each read is guarded in the store).
   }
-  return [...FIXED_KEYS, ...drawings];
+  const base = [...FIXED_KEYS, ...drawings];
+  return includeUs ? [...base, ...listUsLocalMigrationKeys(username, storage)] : base;
 }
 
 // ---- server ---------------------------------------------------------------------------------------------------
@@ -159,6 +195,10 @@ export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch,
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
       });
       if (res.status === 401) throw new AuthError();
+      if (res.status === 403 && isUsKey(key)) {
+        const detail = await readDetail(res);
+        throw new UsAccessDeniedError(detail ?? US_ACCESS_DENIED_MESSAGE);
+      }
       if (!res.ok) throw new UnavailableError(undefined, res.status);
       const body = await readBody(res);
       return { value: (body.value ?? null) as StateValue<K> | null, version: versionOf(body, res.status) };
@@ -180,6 +220,10 @@ export function createServerStore(apiUrl: string, fetchFn: typeof fetch = fetch,
         body,
       });
       if (res.status === 401) throw new AuthError();
+      if (res.status === 403 && isUsKey(key)) {
+        const detail = await readDetail(res);
+        throw new UsAccessDeniedError(detail ?? US_ACCESS_DENIED_MESSAGE);
+      }
       if (res.status === 412) throw new AccountChangedError();
       if (res.status === 413) throw new TooLargeError();
       if (res.status === 409) {
@@ -206,9 +250,12 @@ export async function migrateLocalToServer(
   server: PrefsStore,
   keys: StateKey[],
   isCancelled: () => boolean = () => false,
+  onUsAccessDenied?: () => void,
 ): Promise<void> {
+  let skipUs = false;
   for (const key of keys) {
     if (isCancelled()) return;
+    if (skipUs && isUsKey(key)) continue;
     try {
       const mine = await local.get(key);
       if (isCancelled() || mine.value === null) continue;
@@ -217,7 +264,11 @@ export async function migrateLocalToServer(
       await server.put(key, mine.value, 0);
       if (isCancelled()) return;
       local.remove(key);
-    } catch {
+    } catch (error) {
+      if (error instanceof UsAccessDeniedError) {
+        skipUs = true;
+        onUsAccessDenied?.();
+      }
       // Keep the local copy; the next sign-in tries again.
     }
   }

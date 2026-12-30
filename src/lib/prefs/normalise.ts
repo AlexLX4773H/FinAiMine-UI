@@ -10,7 +10,17 @@
 import { isCountryId } from '../../app/country/country';
 import { normalisePanelWidth } from '../../app/layout/panelWidths';
 import { seriesSlot } from '../../features/chart/theme';
-import { DEFAULTS, type Band, type FormulasState, type PanelWidths, type PrefsState, type SavedFormula, type WatchItem } from './schema';
+import {
+  DEFAULTS,
+  US_DEFAULTS,
+  type Band,
+  type FormulasState,
+  type PanelWidths,
+  type PrefsState,
+  type SavedFormula,
+  type UsPrefsState,
+  type WatchItem,
+} from './schema';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -85,6 +95,29 @@ function formula(raw: unknown): SavedFormula | null {
     color: typeof color === 'string' && color !== '' ? color : (seriesSlot(0) ?? 'currentColor'),
     width: raw.width === 2 ? 2 : 1,
     style: oneOf(raw.style, ['line', 'histogram'], 'line'),
+  };
+}
+
+/** The saved US settings, whole: only `screenerColumns` and `recent` (no shared fields, no fund items), with US defaults. */
+export function normaliseUsPrefs(raw: unknown): UsPrefsState {
+  const source = isRecord(raw) ? raw : {};
+  const {
+    sidebar: _sidebar,
+    dock: _dock,
+    explanations: _explanations,
+    sectionsClosed: _sectionsClosed,
+    tilesClosed: _tilesClosed,
+    panelWidths: _panelWidths,
+    country: _country,
+    screenerColumns: rawColumns,
+    recent: rawRecent,
+    ...unknown
+  } = source;
+  const base = US_DEFAULTS['us:prefs'];
+  return {
+    ...unknown,
+    screenerColumns: strings(rawColumns) ?? base.screenerColumns,
+    recent: recent(rawRecent).filter((item) => item.kind === 'stock'),
   };
 }
 

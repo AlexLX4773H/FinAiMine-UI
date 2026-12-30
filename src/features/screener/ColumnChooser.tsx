@@ -1,7 +1,8 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronDown } from 'lucide-react';
+import { useCountry } from '../../app/country/CountryContext';
 import menu from '../../components/menu.module.css';
-import { usePref } from '../../lib/prefs/usePref';
+import { useCountryPref } from '../../lib/prefs/usePref';
 import type { ScreenerColumnId } from './columnIds';
 import styles from './ColumnChooser.module.css';
 import { CHOOSABLE_LABELS, PHONE_ALWAYS, PHONE_NEVER, choosableColumnIds, visibleColumnIds } from './columns';
@@ -17,9 +18,10 @@ interface ColumnChooserProps {
 
 const PHONE_NOTE = 'On a phone the name is hidden, and the close and 1D always show.';
 
-/** Which columns the table shows. The choice is saved with the user's other preferences. */
+/** Which columns the table shows. The choice is saved per country. */
 export function ColumnChooser({ chosen, phone, showModel }: ColumnChooserProps) {
-  const [, updatePrefs] = usePref('prefs');
+  const showDelivery = useCountry().hasDelivery;
+  const [, updatePrefs] = useCountryPref('prefs');
 
   // A function of the saved list, not of the copy on screen, so two quick changes both land.
   // Reads all valid ids so toggling another column keeps a saved `'model'` preference intact when hidden.
@@ -40,7 +42,7 @@ export function ColumnChooser({ chosen, phone, showModel }: ColumnChooserProps) 
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={`${menu.menu} ${styles.menu}`} align="end" sideOffset={4} collisionPadding={8}>
           {phone && <DropdownMenu.Label className={`${menu.label} ${styles.note}`}>{PHONE_NOTE}</DropdownMenu.Label>}
-          {choosableColumnIds(showModel).map((id) => {
+          {choosableColumnIds(showModel, showDelivery).map((id) => {
             // What the table shows on this screen: the phone layout wins over the saved choice for these.
             const fixed = phone && (PHONE_ALWAYS.includes(id) || PHONE_NEVER.includes(id));
             const on = phone && PHONE_ALWAYS.includes(id) ? true : chosen.includes(id);

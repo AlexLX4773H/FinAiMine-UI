@@ -1,6 +1,6 @@
-import { AccountChangedError, AuthError, ConflictError, TooLargeError } from '../../data/errors';
-import { normaliseFormulas, normalisePrefs } from './normalise';
-import { defaultFor, isDrawingsKey, type StateKey, type StateValue } from './schema';
+import { AccountChangedError, AuthError, ConflictError, TooLargeError, UsAccessDeniedError } from '../../data/errors';
+import { normaliseFormulas, normalisePrefs, normaliseUsPrefs } from './normalise';
+import { baseKey, defaultFor, isDrawingsKey, isUsKey, type StateKey, type StateValue } from './schema';
 import type { PrefsStore } from './store';
 
 export type PrefStatus = 'loading' | 'ready' | 'saving' | 'error';
@@ -30,14 +30,14 @@ export interface SaveFailure {
 export const DEBOUNCE_MS = 500;
 
 /** A key that waits longer for its pause: a chart layout changes in bursts (a drag, a run of keystrokes), and the spec saves it after 1 s (section 9.5). */
-export const KEY_DEBOUNCE_MS: Partial<Record<StateKey, number>> = { layouts: 1000 };
+export const KEY_DEBOUNCE_MS: Partial<Record<StateKey, number>> = { layouts: 1000, 'us:layouts': 1000 };
 
 /** A stock's drawings wait as long: a drag or a run of styles is a burst too (design 9.2). */
 export const DRAWINGS_DEBOUNCE_MS = 1000;
 
 /** How long a key waits after its last change before it is saved. */
 function debounceFor(key: StateKey): number {
-  return isDrawingsKey(key) ? DRAWINGS_DEBOUNCE_MS : (KEY_DEBOUNCE_MS[key] ?? DEBOUNCE_MS);
+  return isDrawingsKey(key) ? DRAWINGS_DEBOUNCE_MS : (KEY_DEBOUNCE_MS[baseKey(key)] ?? DEBOUNCE_MS);
 }
 
 type AnyUpdater = (prev: unknown) => unknown;
@@ -91,6 +91,11 @@ export interface PrefsController {
    */
   flushAll(): Promise<void>;
   /**
+   * Enables or disables `us:` keys. Disabling forgets every `us:` entry (timers, pending saves, failure notices)
+   * and prevents any `us:` request from being sent; re-enabling starts fresh reads for subscribed `us:` keys.
+   */
+  setUsEnabled(enabled: boolean): void;
+  /**
    * Retires the controller for good: waiting saves are dropped, no further request is started, and the results of
    * requests already in flight are ignored. Called when the signed-in user changes, so nothing is sent as the wrong user.
    */
@@ -102,6 +107,10 @@ export interface PrefsControllerOptions {
   onAuthError?: () => void;
   /** A save was refused with 412 because the active account changed in another tab. */
   onAccountChanged?: () => void;
+  /** A `us:` read or save was refused with 403 (`UsAccessDeniedError`). */
+  onUsAccessDenied?: () => void;
+  /** Whether `us:` keys may be read or saved. Defaults to true. */
+  usEnabled?: boolean;
 }
 
 const apply = (value: unknown, fn: AnyUpdater) => fn(value);
@@ -113,14 +122,70 @@ const apply = (value: unknown, fn: AnyUpdater) => fn(value);
 export function createPrefsController(store: PrefsStore, debounceMs?: number, options: PrefsControllerOptions = {}): PrefsController {
   const entries = new Map<StateKey, Entry>();
   let disposed = false;
+  let usEnabled = options.usEnabled ?? true;
   let failureList: readonly SaveFailure[] = [];
   const failureListeners = new Set<() => void>();
+
+  const canUse = (key: StateKey) => !disposed && (usEnabled || !isUsKey(key));
+
+  function rebuildFailures(): void {
+    failureList = [...entries.values()].flatMap((e) => (e.failure === null ? [] : [{ key: e.key, kind: e.failure }]));
+    failureListeners.forEach((listener) => listener());
+  }
 
   function setFailure(entry: Entry, kind: SaveFailureKind | null): void {
     if (entry.failure === kind) return;
     entry.failure = kind;
-    failureList = [...entries.values()].flatMap((e) => (e.failure === null ? [] : [{ key: e.key, kind: e.failure }]));
-    failureListeners.forEach((listener) => listener());
+    rebuildFailures();
+  }
+
+  function clearUsEntries(): void {
+    let failureChanged = false;
+    const toNotify: Set<() => void>[] = [];
+    for (const [key, entry] of [...entries]) {
+      if (!isUsKey(key)) continue;
+      if (entry.timer !== null) clearTimeout(entry.timer);
+      entry.timer = null;
+      entry.flushAfter = false;
+      entry.keepaliveAfter = false;
+      entry.pending = [];
+      entry.started = false;
+      entry.readFailed = false;
+      entry.version = 0;
+      if (entry.failure !== null) {
+        entry.failure = null;
+        failureChanged = true;
+      }
+      const waiters = entry.idleWaiters.splice(0);
+      waiters.forEach((resolve) => resolve());
+      const listeners = entry.listeners;
+      if (listeners.size === 0) {
+        entries.delete(key);
+      } else {
+        // Replace the entry object so any in-flight request checking `entries.get(key) !== entry` is ignored.
+        const initial = defaultFor(key);
+        entries.set(key, {
+          key,
+          failure: null,
+          base: initial,
+          version: 0,
+          pending: [],
+          current: initial,
+          snapshot: { value: initial, status: 'loading', readFailed: false },
+          listeners,
+          timer: null,
+          started: false,
+          busy: false,
+          flushAfter: false,
+          keepaliveAfter: false,
+          readFailed: false,
+          idleWaiters: [],
+        });
+        toNotify.push(listeners);
+      }
+    }
+    if (failureChanged) rebuildFailures();
+    for (const listeners of toNotify) listeners.forEach((listener) => listener());
   }
 
   function entryFor(key: StateKey): Entry {
@@ -164,12 +229,13 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
   const stored = (key: StateKey, value: unknown, version: number) => {
     if (value === null || version === 0) return defaultFor(key);
     if (key === 'prefs') return normalisePrefs(value);
+    if (key === 'us:prefs') return normaliseUsPrefs(value);
     if (key === 'formulas') return normaliseFormulas(value);
     return value;
   };
 
   function schedule(key: StateKey, entry: Entry): void {
-    if (disposed) return;
+    if (!canUse(key)) return;
     if (entry.timer !== null) clearTimeout(entry.timer);
     entry.timer = setTimeout(() => {
       entry.timer = null;
@@ -179,6 +245,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
 
   /** Saves now, or right after the request in flight. */
   function request(key: StateKey, entry: Entry, keepalive: boolean): void {
+    if (!canUse(key)) return;
     if (entry.busy) {
       entry.flushAfter = true;
       entry.keepaliveAfter ||= keepalive;
@@ -193,7 +260,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
     const keepalive = entry.keepaliveAfter;
     entry.flushAfter = false;
     entry.keepaliveAfter = false;
-    if (again && !disposed && entry.pending.length > 0) void flush(key, entry, keepalive);
+    if (again && canUse(key) && entries.get(key) === entry && entry.pending.length > 0) void flush(key, entry, keepalive);
     if (!entry.busy) {
       const waiters = entry.idleWaiters.splice(0);
       waiters.forEach((resolve) => resolve());
@@ -205,7 +272,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
     entry.readFailed = false;
     try {
       const result = await store.get(key);
-      if (!disposed) {
+      if (canUse(key) && entries.get(key) === entry) {
         entry.base = stored(key, result.value, result.version);
         entry.version = result.version;
         entry.current = entry.pending.reduce(apply, entry.base);
@@ -214,8 +281,9 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
     } catch (error) {
       // Defaults stay. The next update puts at version 0 and a 409 brings in whatever the store holds,
       // and the next subscribe reads again.
-      if (!disposed) {
+      if (canUse(key) && entries.get(key) === entry) {
         if (error instanceof AuthError) options.onAuthError?.();
+        if (error instanceof UsAccessDeniedError) options.onUsAccessDenied?.();
         entry.readFailed = true;
         emit(entry, 'error');
       }
@@ -226,12 +294,12 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
   /** Puts the optimistic value. On a 409, re-applies every pending update on the stored value and puts once more. */
   async function save(key: StateKey, entry: Entry, keepalive: boolean): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (disposed) return;
+      if (!canUse(key) || entries.get(key) !== entry) return;
       const sent = entry.pending.length;
       const value = entry.current;
       try {
         const version = await store.put(key, value as StateValue<StateKey>, entry.version, keepalive ? { keepalive } : undefined);
-        if (disposed) return;
+        if (!canUse(key) || entries.get(key) !== entry) return;
         entry.readFailed = false;
         entry.base = value;
         entry.version = version;
@@ -240,7 +308,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
         emit(entry, entry.pending.length > 0 ? 'saving' : 'ready');
         return;
       } catch (error) {
-        if (disposed) return;
+        if (!canUse(key) || entries.get(key) !== entry) return;
         if (!(error instanceof ConflictError)) {
           if (error instanceof AccountChangedError) {
             disposed = true;
@@ -254,6 +322,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
             return;
           }
           if (error instanceof AuthError) options.onAuthError?.();
+          if (error instanceof UsAccessDeniedError) options.onUsAccessDenied?.();
           // The value stays. A new update, or Try again, sends it with everything pending; too large is not sent again until then.
           setFailure(entry, error instanceof TooLargeError ? 'too-large' : 'unavailable');
           emit(entry, 'error');
@@ -278,7 +347,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
   }
 
   async function flush(key: StateKey, entry: Entry, keepalive: boolean): Promise<void> {
-    if (disposed || entry.busy || entry.pending.length === 0) return;
+    if (!canUse(key) || entries.get(key) !== entry || entry.busy || entry.pending.length === 0) return;
     entry.busy = true;
     emit(entry, 'saving');
     try {
@@ -290,7 +359,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
 
   /** Begins the first read; a subscribe (not an update) also retries a first read that failed. */
   function start(key: StateKey, entry: Entry, retryFailedRead: boolean): void {
-    if (disposed) return;
+    if (!canUse(key)) return;
     if (!entry.started) {
       entry.started = true;
       void load(key, entry);
@@ -325,7 +394,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
     retry() {
       if (disposed) return;
       for (const [key, entry] of entries) {
-        if (entry.failure === 'unavailable' && entry.pending.length > 0) request(key, entry, false);
+        if (canUse(key) && entry.failure === 'unavailable' && entry.pending.length > 0) request(key, entry, false);
       }
     },
 
@@ -339,21 +408,22 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
     },
 
     save(key) {
-      if (disposed) return Promise.resolve(false);
+      if (!canUse(key)) return Promise.resolve(false);
       const entry = entryFor(key);
       start(key, entry, false);
       if (entry.timer !== null) clearTimeout(entry.timer);
       entry.timer = null;
       if (entry.pending.length > 0) request(key, entry, false);
       return new Promise<boolean>((resolve) => {
-        const done = () => resolve(!disposed && entry.pending.length === 0 && entry.failure === null && !entry.readFailed);
+        const done = () =>
+          resolve(canUse(key) && entries.get(key) === entry && entry.pending.length === 0 && entry.failure === null && !entry.readFailed);
         if (entry.busy) entry.idleWaiters.push(done);
         else done();
       });
     },
 
     update<K extends StateKey>(key: K, fn: Updater<K>) {
-      if (disposed) return;
+      if (!canUse(key)) return;
       const entry = entryFor(key);
       start(key, entry, false);
       const updater = fn as AnyUpdater;
@@ -367,6 +437,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
       if (disposed) return Promise.resolve();
       const settled: Promise<void>[] = [];
       for (const [key, entry] of entries) {
+        if (!canUse(key)) continue;
         // A value the server refused for its size is not sent again as the page is hidden, unless it has changed since.
         const parked = entry.failure === 'too-large' && entry.timer === null;
         if (!parked && (entry.timer !== null || entry.pending.length > 0)) {
@@ -377,6 +448,18 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
         if (entry.busy) settled.push(new Promise<void>((resolve) => entry.idleWaiters.push(resolve)));
       }
       return Promise.all(settled).then(() => undefined);
+    },
+
+    setUsEnabled(enabled) {
+      if (disposed || usEnabled === enabled) return;
+      usEnabled = enabled;
+      if (!enabled) {
+        clearUsEntries();
+        return;
+      }
+      for (const [key, entry] of entries) {
+        if (isUsKey(key) && entry.listeners.size > 0) start(key, entry, true);
+      }
     },
 
     dispose() {

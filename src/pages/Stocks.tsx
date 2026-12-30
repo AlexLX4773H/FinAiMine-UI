@@ -1,6 +1,6 @@
 import { useMemo, useRef, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useCountryPath } from '../app/country/CountryContext';
+import { useCountry, useCountryPath } from '../app/country/CountryContext';
 import { useBand } from '../app/layout/bands';
 import { useServiceStatus } from '../app/services/serviceStatus';
 import { DataTable, type SortState } from '../components/DataTable';
@@ -17,7 +17,7 @@ import { ScreenerToolbar } from '../features/screener/ScreenerToolbar';
 import { useScreenerState } from '../features/screener/useScreenerState';
 import { useWatchlist } from '../features/watchlist/useWatchlist';
 import { sessionDate } from '../lib/format';
-import { usePref } from '../lib/prefs/usePref';
+import { useCountryPref } from '../lib/prefs/usePref';
 import styles from './Stocks.module.css';
 
 /** "No stock matches all of: RSI > 70, Delivery spike." The search, if any, is named with the filters. */
@@ -88,19 +88,23 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
 
 /** The Nifty 50 as a table you can search, filter and sort. What you chose is in the address, so it can be shared. */
 export default function Stocks() {
+  const country = useCountry();
   const countryPath = useCountryPath();
   const { dataUnavailable } = useServiceStatus();
   const showModel = canSeePredictions(useMe().data);
   const query = useStocks();
   const { data, isError } = query;
   const watchlist = useWatchlist();
-  const [prefs] = usePref('prefs');
+  const [prefs] = useCountryPref('prefs');
   const band = useBand();
   const screener = useScreenerState();
   const { state } = screener;
 
   const phone = band === 'mobile';
-  const chosen = useMemo(() => visibleColumnIds(prefs.screenerColumns, showModel), [prefs.screenerColumns, showModel]);
+  const chosen = useMemo(
+    () => visibleColumnIds(prefs.screenerColumns, showModel, country.hasDelivery),
+    [prefs.screenerColumns, showModel, country.hasDelivery],
+  );
   // What the table shows. The chooser shows what was chosen: on a phone this differs by a few columns.
   const ids = useMemo(() => (phone ? phoneColumnIds(chosen) : chosen), [phone, chosen]);
   const searchRef = useRef<HTMLInputElement>(null);

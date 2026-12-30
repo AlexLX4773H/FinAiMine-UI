@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import type { WatchItem } from '../../lib/prefs/schema';
-import { usePref } from '../../lib/prefs/usePref';
+import { useCountryPref } from '../../lib/prefs/usePref';
 
 /** How many opened items the palette remembers. */
 export const RECENT_MAX = 5;
@@ -29,7 +29,7 @@ export function cleanRecent(raw: unknown): WatchItem[] {
  * it is replayed after the first read lands or after a conflict.
  */
 export function useRecordRecent(kind: WatchItem['kind'], id: string): void {
-  const [, update] = usePref('prefs');
+  const [, update] = useCountryPref('prefs');
   useEffect(() => {
     if (id === '') return;
     update((prev) => ({

@@ -107,12 +107,12 @@ export function normaliseFundLayout(raw: unknown): ChartLayout {
 }
 
 /** The saved layouts, whole: a default, a record of stocks' own, and a list of named layouts with unique names. */
-export function normaliseLayouts(raw: unknown): LayoutsState {
+export function normaliseLayouts(raw: unknown, fallback: ChartLayout = BUILT_IN): LayoutsState {
   const source = isRecord(raw) ? raw : {};
   const perSymbol: LayoutsState['perSymbol'] = {};
   if (isRecord(source.perSymbol)) {
     for (const [symbol, layout] of Object.entries(source.perSymbol)) {
-      if (isRecord(layout)) perSymbol[symbol] = isFundLayoutKey(symbol) ? normaliseFundLayout(layout) : normaliseLayout(layout);
+      if (isRecord(layout)) perSymbol[symbol] = isFundLayoutKey(symbol) ? normaliseFundLayout(layout) : normaliseLayout(layout, fallback);
     }
   }
   const named: LayoutsState['named'] = [];
@@ -121,8 +121,8 @@ export function normaliseLayouts(raw: unknown): LayoutsState {
       if (!isRecord(item) || typeof item.name !== 'string' || !isRecord(item.layout)) continue;
       const name = item.name.trim();
       if (name === '' || named.some((n) => n.name.toLowerCase() === name.toLowerCase())) continue;
-      named.push({ name, layout: normaliseLayout(item.layout) });
+      named.push({ name, layout: normaliseLayout(item.layout, fallback) });
     }
   }
-  return { default: isRecord(source.default) ? normaliseLayout(source.default) : BUILT_IN, perSymbol, named };
+  return { default: isRecord(source.default) ? normaliseLayout(source.default, fallback) : fallback, perSymbol, named };
 }
