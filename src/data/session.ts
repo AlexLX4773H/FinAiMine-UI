@@ -197,14 +197,20 @@ function isIndiaChatQuery(query: { queryKey: readonly unknown[]; state: { data: 
   return false;
 }
 
-/** Cancel in-flight requests and drop all cached US data and mutations so none remain after losing US access. Also refetches Indian chats because the server hides answers in them that used US data. */
+/**
+ * Cancel in-flight requests and drop all cached US data so none remains after losing US access. Answers in Indian chats
+ * may have used US data, which the server now hides: the open chat is fetched again, the others are forgotten.
+ */
 export function clearUsCaches(client: QueryClient): void {
   const usPredicate = (query: { queryKey: readonly unknown[]; state: { data: unknown } }) =>
     query.queryKey[0] === 'us' || isUsChatDetailQuery(query);
   void client.cancelQueries({ predicate: usPredicate });
   client.removeQueries({ predicate: usPredicate });
   usAccessLostListeners.forEach((listener) => listener());
-  // Refetch Indian chats so answers that included US data are hidden by the server immediately.
+  client.removeQueries({
+    predicate: (query) => query.queryKey[0] === 'chat' && query.queryKey[1] === 'session',
+    type: 'inactive',
+  });
   void client.invalidateQueries({ predicate: isIndiaChatQuery });
 }
 

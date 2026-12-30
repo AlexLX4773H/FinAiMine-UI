@@ -188,7 +188,7 @@ describe('US wording guard (forbidden words)', () => {
     stocksView.unmount();
   }, 15_000);
 
-  it('finds no forbidden words in open US Stock menus, formula editor, glossary tips and chart table', async () => {
+  it('finds no forbidden words in the open US formula editor', async () => {
     const user = userEvent.setup();
     const controller = testController('us');
     controller.update('us:watchlist', () => ({ items: [{ kind: 'stock', id: 'AAPL' }] }));
@@ -206,6 +206,17 @@ describe('US wording guard (forbidden words)', () => {
     await flushTurns(14);
     expect((await screen.findAllByText("This figure isn't available for US stocks.")).length).toBeGreaterThanOrEqual(1);
     await user.click(screen.getByRole('button', { name: 'Close formula editor' }));
+    stockView.unmount();
+  }, 15_000);
+
+  it('finds no forbidden words in open US Stock menus, glossary tips and chart table', async () => {
+    const user = userEvent.setup();
+    const controller = testController('us');
+    controller.update('us:watchlist', () => ({ items: [{ kind: 'stock', id: 'AAPL' }] }));
+
+    const stockView = await renderApp(<AppRoutes />, { path: '/us/stocks/AAPL', controller });
+    await screen.findByText(/NYSE \/ Nasdaq/);
+    await flushTurns(5);
 
     const vsBtn = screen.getAllByRole('button', { name: /vs S&P 500/i })[0];
     await user.click(vsBtn);

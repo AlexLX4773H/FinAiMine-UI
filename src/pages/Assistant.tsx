@@ -175,7 +175,8 @@ export default function Assistant() {
   const savedMessages = messages ?? NO_MESSAGES;
   const loading = Boolean(sessionId) && !serviceUnavailable && sessionQuery.isPending && run.phase === 'idle';
   const empty = !loading && !wrongCountry && savedMessages.length === 0 && run.phase === 'idle' && !pending;
-  const hideDock = notFound || wrongCountry || loading;
+  // Not while loading: the box holds what the reader has typed.
+  const hideDock = notFound || wrongCountry;
 
   let body;
   if (notFound) {

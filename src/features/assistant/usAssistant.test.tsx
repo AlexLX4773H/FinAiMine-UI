@@ -390,6 +390,50 @@ describe('Trap 2: opening a chat at the other country’s address', () => {
   });
 });
 
+describe('The question box while a chat loads', () => {
+  it('keeps a half-typed question when another chat is opened', async () => {
+    const slow = deferred<ChatSessionDetail>();
+    const first = makeSession({ id: 'in-a', title: 'First', market: 'in' });
+    const second = makeSession({ id: 'in-b', title: 'Second', market: 'in' });
+    const source = spySource({
+      getSession: async (id) => (id === 'in-b' ? slow.promise : { session: first, messages: [] }),
+    });
+
+    function OpenSecond() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => void navigate('/assistant/in-b')}>
+          Open second
+        </button>
+      );
+    }
+
+    const user = userEvent.setup();
+    const client = createTestClient();
+    client.setQueryData(['me'], WRITER);
+    await renderApp(
+      <>
+        <OpenSecond />
+        <Routes>
+          <Route path="/assistant/:sessionId" element={<Assistant />} />
+        </Routes>
+      </>,
+      { path: '/assistant/in-a', chatSource: source, client },
+    );
+
+    await user.type(await screen.findByLabelText(COMPOSER_LABEL), 'Half a quest');
+    await user.click(screen.getByRole('button', { name: 'Open second' }));
+    expect(screen.getByLabelText(COMPOSER_LABEL)).toHaveValue('Half a quest');
+
+    await act(async () => {
+      slow.resolve({ session: second, messages: [message({ id: 'b1', role: 'assistant', text: 'Second answer' })] });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Second answer')).toBeInTheDocument();
+    expect(screen.getByLabelText(COMPOSER_LABEL)).toHaveValue('Half a quest');
+  });
+});
+
 describe('Trap 3: switching country in the dropdown while a chat is open', () => {
   it('navigates to the other country’s /assistant, not the same chat id', async () => {
     const inSession = makeSession({ id: 'c-in-1', title: 'India chat', market: 'in', message_count: 0 });
@@ -561,6 +605,41 @@ describe('Trap 4: US access lost', () => {
     await waitFor(() => expect(client.getQueryData(['chat', 'session', 'us-cached'])).toBeUndefined());
     expect(await screen.findByText('Refetched without US data')).toBeInTheDocument();
     expect(getSession).toHaveBeenCalledWith('in-cached');
+  });
+});
+
+describe('US access lost while an Indian chat shows an answer that used US data', () => {
+  it('shows what the server now says, and forgets Indian chats that are not on screen', async () => {
+    const inSession = makeSession({ id: 'in-cc', title: 'Apple', market: 'in', message_count: 0 });
+    const other = makeSession({ id: 'in-other', title: 'Other', market: 'in' });
+    let hidden = false;
+    const question = message({ id: 'u-cc', text: 'How is Apple?' });
+    const answer = message({ id: 'a-cc', role: 'assistant', text: 'Apple closed at $235.00', cross_country: true });
+    const source = spySource({
+      createSession: async () => inSession,
+      getSession: async () => ({
+        session: inSession,
+        messages: [question, hidden ? { ...answer, text: 'Hidden by the server', cross_country: false } : answer],
+      }),
+      send: () =>
+        (async function* (): AsyncGenerator<ChatEvent> {
+          yield { event: 'accepted', data: { user_message: question, assistant_message_id: 'a-cc' } };
+          yield { event: 'done', data: { message: answer } };
+        })(),
+    });
+
+    const user = userEvent.setup();
+    const { client } = mountWithRoutes('/assistant', source);
+    client.setQueryData<ChatSessionDetail>(['chat', 'session', 'in-other'], { session: other, messages: [answer] });
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'How is Apple?{Enter}');
+    expect(await screen.findByText('Apple closed at $235.00')).toBeInTheDocument();
+
+    hidden = true;
+    act(() => clearUsCaches(client));
+
+    expect(await screen.findByText('Hidden by the server')).toBeInTheDocument();
+    expect(screen.queryByText('Apple closed at $235.00')).toBeNull();
+    expect(client.getQueryData(['chat', 'session', 'in-other'])).toBeUndefined();
   });
 });
 

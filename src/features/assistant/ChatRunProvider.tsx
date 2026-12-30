@@ -231,12 +231,13 @@ export function abortChatRun(sessionId: string, reason: AbortReason = 'delete'):
   }
 }
 
-function abortUsRuns(): void {
-  const usIds: string[] = [];
+/** US runs, and finished Indian answers that used US data: those are drawn from the saved chat again, as the server now sends it. */
+function dropRunsWithUsData(): void {
+  const ids: string[] = [];
   for (const [id, run] of runStore) {
-    if (run.market === 'us') usIds.push(id);
+    if (run.market === 'us' || run.state.final?.cross_country === true) ids.push(id);
   }
-  for (const id of usIds) abortChatRun(id, 'us_access_lost');
+  for (const id of ids) abortChatRun(id, 'us_access_lost');
 }
 
 function abortAllRuns(reason: AbortReason): void {
@@ -428,7 +429,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
     listeners.add(sync);
     sync();
     flushPendingWrites();
-    const stopUsLost = onUsAccessLost(() => abortUsRuns());
+    const stopUsLost = onUsAccessLost(dropRunsWithUsData);
 
     const onPageHide = () => {
       pageUnloading = true;
