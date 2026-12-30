@@ -1,6 +1,7 @@
 // The plain-data side of a drawing (design 9.2): what is saved, how saved data is checked, what a measure says. No
 // library and no React here, so all of it is tested directly.
-import { pct, signed } from '../../lib/format';
+import { COUNTRIES, type Country } from '../../app/country/country';
+import { moneyFor } from '../../lib/money';
 import type { DrawingsKey } from '../../lib/prefs/schema';
 import { MEASURE_OVERLAY, RECT_OVERLAY, TEXT_OVERLAY } from './overlays/names';
 
@@ -135,7 +136,7 @@ export function nearestIndex(bars: ReadonlyArray<{ timestamp: number }>, timesta
 }
 
 /**
- * What a price range measure says between two points: the move in rupees and in percent of the first price (both signed,
+ * What a price range measure says between two points: the move in the market's currency and in percent of the first price (both signed,
  * a minus is U+2212, a missing figure is a dash, the bar count too when the chart has no bars to count by) and how many bars on. A bar is a session in a daily view, a week in a weekly one.
  */
 export function measureReadout(
@@ -143,15 +144,17 @@ export function measureReadout(
   to: { value: number },
   bars: number | null,
   unit: BarUnit = 'session',
-  /** Decimals of the move in rupees: the chart's own price precision (2 for a price, 4 for a NAV). The percent is always 2. */
+  /** Decimals of the move: the chart's own price precision (2 for a price, 4 for a NAV). The percent is always 2. */
   precision = 2,
+  country: Country = COUNTRIES.in,
 ): MeasureReadout {
+  const money = moneyFor(country);
   const change = to.value - from.value;
   const percent = from.value === 0 ? null : (change / from.value) * 100;
   const n = bars === null ? null : Math.abs(bars);
   return {
-    change: `\u0394\u20B9 ${signed(change, precision)}`,
-    percent: `\u0394% ${percent === null ? pct(null) : pct(percent, 2)}`,
+    change: `\u0394${country.currencySymbol} ${money.signedNum(change, precision)}`,
+    percent: `\u0394% ${money.pct(percent, 2)}`,
     span: n === null ? '\u2014' : `${n} ${unit}${n === 1 ? '' : 's'}`,
   };
 }

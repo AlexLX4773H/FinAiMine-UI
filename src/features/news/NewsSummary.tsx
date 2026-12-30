@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useCountryPath } from '../../app/country/CountryContext';
 import { Skeleton } from '../../components/Skeleton';
 import type { NewsSummary as Summary } from '../../data/contract';
-import { num } from '../../lib/format';
+import { useMoney, type NumberText } from '../../lib/money';
 import { Explain } from '../glossary/Explain';
 import { counts, Strip } from '../markets/SentimentPanel';
 import { BarLegend, StackedBar } from '../markets/StackedBar';
@@ -13,20 +13,21 @@ import styles from './NewsSummary.module.css';
 /** The three labelled counts leave out articles the model has not scored. */
 const notScored = (s: Summary) => Math.max(0, s.total - s.bullish - s.bearish - s.neutral);
 
-const articlesText = (total: number) => `${num(total)} ${total === 1 ? 'article' : 'articles'}`;
+const articlesText = (total: number, format: NumberText) => `${format(total)} ${total === 1 ? 'article' : 'articles'}`;
 
 function Body({ summary, showTotal }: { summary: Summary; showTotal: boolean }) {
+  const money = useMoney();
   const countryPath = useCountryPath();
   const labelled = summary.bullish + summary.bearish + summary.neutral;
   const unscored = notScored(summary);
   return (
     <div className={styles.body}>
-      {showTotal && <p className={styles.total}>{articlesText(summary.total)}</p>}
+      {showTotal && <p className={styles.total}>{articlesText(summary.total, money.num)}</p>}
       {labelled > 0 && (
         <>
-          <p className={styles.counts}>{counts(summary)}</p>
+          <p className={styles.counts}>{counts(summary, money.num)}</p>
           <StackedBar
-            label={`${num(summary.bullish)} bullish, ${num(summary.bearish)} bearish, ${num(summary.neutral)} neutral`}
+            label={`${money.num(summary.bullish)} bullish, ${money.num(summary.bearish)} bearish, ${money.num(summary.neutral)} neutral`}
             segments={[
               { key: 'bullish', tone: 'up', count: summary.bullish },
               { key: 'bearish', tone: 'down', count: summary.bearish },
@@ -42,7 +43,7 @@ function Body({ summary, showTotal }: { summary: Summary; showTotal: boolean }) 
           />
         </>
       )}
-      {unscored > 0 && <p className={styles.note}>{`${num(unscored)} not scored`}</p>}
+      {unscored > 0 && <p className={styles.note}>{`${money.num(unscored)} not scored`}</p>}
       {summary.daily_14.some((d) => d.bullish + d.bearish + d.neutral > 0) && (
         <div className={styles.strip}>
           <Strip days={summary.daily_14} />
@@ -58,7 +59,7 @@ function Body({ summary, showTotal }: { summary: Summary; showTotal: boolean }) 
                 <Link className={styles.coveredLink} to={countryPath(`/news?symbols=${encodeURIComponent(c.symbol)}`)}>
                   {c.symbol}
                 </Link>{' '}
-                <span>{`(${num(c.count)})`}</span>
+                <span>{`(${money.num(c.count)})`}</span>
               </li>
             ))}
           </ul>
@@ -93,6 +94,7 @@ function Loading() {
  */
 export function NewsSummary({ summary, className, compact = false }: { summary: Summary | undefined; className?: string; compact?: boolean }) {
   const headingId = useId();
+  const money = useMoney();
   const classes = `${styles.panel} ${className ?? ''}`;
   if (compact && !summary) {
     // Folded to one line once it has loaded, so that is the room it holds while it loads (the full block would push the feed up).
@@ -118,7 +120,7 @@ export function NewsSummary({ summary, className, compact = false }: { summary: 
             <h2 id={headingId} className={styles.title}>
               This selection
             </h2>
-            <span className={styles.foldTotal}>{articlesText(summary.total)}</span>
+            <span className={styles.foldTotal}>{articlesText(summary.total, money.num)}</span>
             <ChevronDown className={styles.foldChevron} size={16} strokeWidth={1.5} aria-hidden />
           </summary>
           <Body summary={summary} showTotal={false} />

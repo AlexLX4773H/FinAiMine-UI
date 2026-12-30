@@ -15,10 +15,11 @@ function params(over: {
   period?: { type: string; span: number };
   width?: number;
   precision?: number;
+  countryId?: string;
 }): OverlayCreateFiguresCallbackParams<unknown> {
   const bars = Array.from({ length: 10 }, (_, i) => ({ timestamp: START + i * DAY }));
   return {
-    chart: { getDataList: () => bars, getPeriod: () => over.period ?? { type: 'day', span: 1 }, getSymbol: () => ({ ticker: 'T', pricePrecision: over.precision ?? 2 }) },
+    chart: { getDataList: () => bars, getPeriod: () => over.period ?? { type: 'day', span: 1 }, getSymbol: () => ({ ticker: 'T', pricePrecision: over.precision ?? 2, countryId: over.countryId }) },
     overlay: { points: over.points, extendData: over.extendData },
     coordinates: over.coordinates,
     bounding: { width: over.width ?? 800, height: 400 },
@@ -74,6 +75,11 @@ describe('the price range measure', () => {
     expect((made[1].attrs as { text: string }).text).toBe('Δ₹ +0.0432 · Δ% +0.05% · 3 sessions');
     const price = figures(measureOverlay, params({ points: nav, coordinates: box, precision: 2 }));
     expect((price[1].attrs as { text: string }).text).toBe('Δ₹ +0.04 · Δ% +0.05% · 3 sessions');
+  });
+
+  it('draws dollars when the chart says it shows a US stock', () => {
+    const made = figures(measureOverlay, params({ points: [from, to], coordinates: box, countryId: 'us' }));
+    expect((made[1].attrs as { text: string }).text).toBe('Δ$ +47.25 · Δ% +1.61% · 5 sessions');
   });
 
   it('writes a fall with U+2212 and counts weeks in a weekly view', () => {

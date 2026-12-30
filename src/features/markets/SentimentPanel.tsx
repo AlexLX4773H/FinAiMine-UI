@@ -6,7 +6,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { DayCounts, MarketOverview, OverviewSentiment } from '../../data/contract';
 import { num, shortDate, weekdayDate } from '../../lib/format';
-import { useMoney } from '../../lib/money';
+import { useMoney, type NumberText } from '../../lib/money';
 import { Explain } from '../glossary/Explain';
 import { OverviewPanel } from './Panel';
 import styles from './SentimentPanel.module.css';
@@ -16,18 +16,19 @@ const NO_NEWS = 'No news scored in the last session';
 
 const dayTotal = (d: DayCounts) => d.bullish + d.bearish + d.neutral;
 
-export function counts(c: { bullish: number; bearish: number; neutral: number }): string {
-  return `${num(c.bullish)} bullish · ${num(c.bearish)} bearish · ${num(c.neutral)} neutral`;
+export function counts(c: { bullish: number; bearish: number; neutral: number }, format: NumberText = num): string {
+  return `${format(c.bullish)} bullish · ${format(c.bearish)} bearish · ${format(c.neutral)} neutral`;
 }
 
 /** One stacked column per day, bullish on top and bearish at the bottom, tall in proportion to the busiest day. */
 export function Strip({ days, columns = 14 }: { days: readonly DayCounts[]; columns?: number }) {
+  const money = useMoney();
   const busiest = Math.max(1, ...days.map(dayTotal));
   return (
     <div className={styles.stripBlock}>
       <div className={styles.strip} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} aria-hidden="true">
         {days.map((d) => (
-          <Tip key={d.date} label={`${weekdayDate(d.date)}: ${counts(d)}`} side="top">
+          <Tip key={d.date} label={`${weekdayDate(d.date)}: ${counts(d, money.num)}`} side="top">
             <span className={styles.day} data-day={d.date}>
               <span className={styles.column} style={{ height: `${(dayTotal(d) / busiest) * 100}%` }}>
                 {/* A part with no articles is left out, so it does not leave a gap behind. */}
@@ -58,9 +59,9 @@ export function Strip({ days, columns = 14 }: { days: readonly DayCounts[]; colu
             {days.map((d) => (
               <tr key={d.date}>
                 <th scope="row">{weekdayDate(d.date)}</th>
-                <td>{num(d.bullish)}</td>
-                <td>{num(d.bearish)}</td>
-                <td>{num(d.neutral)}</td>
+                <td>{money.num(d.bullish)}</td>
+                <td>{money.num(d.bearish)}</td>
+                <td>{money.num(d.neutral)}</td>
               </tr>
             ))}
           </tbody>
@@ -76,7 +77,7 @@ export function SentimentBody({ sentiment }: { sentiment: OverviewSentiment }) {
   const { last_session: last, daily_14: days, most_covered: covered } = sentiment;
   return (
     <div className={styles.body}>
-      <p className={styles.counts}>{counts(last)}</p>
+      <p className={styles.counts}>{counts(last, money.num)}</p>
       <StackedBar
         label={`Last session: ${money.num(last.bullish)} bullish, ${money.num(last.bearish)} bearish, ${money.num(last.neutral)} neutral`}
         segments={[

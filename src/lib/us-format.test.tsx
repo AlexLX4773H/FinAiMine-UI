@@ -2,6 +2,8 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { COUNTRIES } from '../app/country/country';
+import { PanelError } from '../components/PanelError';
+import { measureReadout } from '../features/chart/drawings';
 import { lastPriceLabel } from '../features/chart/theme';
 import { formatIntradayStatus, formatIstDateTimeFromMs, formatIstTimeFromMs, intradayToBars } from '../features/chart/intraday';
 import { compile } from '../features/formula/compile';
@@ -9,6 +11,9 @@ import { suggestionsAt } from '../features/formula/editor';
 import { formatPeriodShort } from '../features/stock/FinancialBars';
 import { ShareholdingSection } from '../features/stock/ShareholdingSection';
 import { FinancialPerformanceSection } from '../features/stock/FinancialPerformanceSection';
+import { StackedBar } from '../features/markets/StackedBar';
+import { firstResultNote, formatRatio } from '../features/predictions/helpers';
+import { moneyFor } from './money';
 import { termsFor } from '../features/glossary/terms';
 import { istClock, istDay, istToday, newsClock, newsTime } from './format';
 import { isStale, istDate, weekdaysBetween } from './freshness';
@@ -25,6 +30,41 @@ beforeEach(() => {
   source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'user', predictions: true, us_access: true });
   source.stockShareholding.mockReset();
   source.stockFinancialPerformance.mockReset();
+});
+
+describe('figures the page scan cannot see', () => {
+  it('measures a price range in dollars on a US chart and in rupees on an Indian one', () => {
+    const measured = (country?: typeof COUNTRIES.us) => measureReadout({ value: 100_000 }, { value: 250_000.5 }, 3, 'session', 2, country);
+    expect(measured(COUNTRIES.us).change).toBe('\u0394$ +150,000.50');
+    expect(measured().change).toBe('\u0394\u20B9 +1,50,000.50');
+  });
+
+  it('names the clock of a cached US panel, and leaves the Indian one as it was', async () => {
+    const at = Date.UTC(2026, 11, 9, 12, 32);
+    const panel = (
+      <PanelError error={null} onRetry={() => undefined} dataUpdatedAt={at}>
+        <p>Cached</p>
+      </PanelError>
+    );
+    const us = await renderApp(panel, { path: '/us' });
+    expect(screen.getByText('As of your last successful load, 07:32 ET')).toBeInTheDocument();
+    us.unmount();
+    await renderApp(panel, { path: '/' });
+    expect(screen.getByText('As of your last successful load, 18:02')).toBeInTheDocument();
+  });
+
+  it('groups large counts the American way on US pages', async () => {
+    const bar = <StackedBar label="Up" segments={[{ key: 'up', tone: 'up', count: 123_456 }]} />;
+    const us = await renderApp(bar, { path: '/us' });
+    expect(screen.getByText('123,456')).toBeInTheDocument();
+    us.unmount();
+    await renderApp(bar, { path: '/' });
+    expect(screen.getByText('1,23,456')).toBeInTheDocument();
+    const { num } = moneyFor(COUNTRIES.us);
+    expect(formatRatio(123_456, 234_567, num)).toBe('123,456 of 234,567');
+    expect(formatRatio(123_456, 234_567)).toBe('1,23,456 of 2,34,567');
+    expect(firstResultNote({ pending: 100_000 } as Parameters<typeof firstResultNote>[0], num)).toContain('100,000 waiting');
+  });
 });
 
 describe('New York time and DST', () => {

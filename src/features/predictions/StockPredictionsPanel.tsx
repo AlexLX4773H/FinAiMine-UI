@@ -59,8 +59,8 @@ export function StockPredictionsPanel({
         ? `No counted results yet · ${money.num(score.pending)} waiting`
         : 'No counted results yet'
       : score.counted < MIN_COUNTED_FOR_RANK
-        ? `${formatRatio(score.right, score.counted)} right (too few to judge)`
-        : `${money.num(score.right_pct, 1)}% right (${formatRatio(score.right, score.counted)})`;
+        ? `${formatRatio(score.right, score.counted, money.num)} right (too few to judge)`
+        : `${money.num(score.right_pct, 1)}% right (${formatRatio(score.right, score.counted, money.num)})`;
 
   return (
     <PanelFrame

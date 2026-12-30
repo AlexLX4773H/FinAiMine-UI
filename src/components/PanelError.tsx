@@ -1,4 +1,5 @@
 import { Children, type ReactNode } from 'react';
+import { useCountry } from '../app/country/CountryContext';
 import { istClock } from '../lib/format';
 import styles from './PanelError.module.css';
 
@@ -26,12 +27,15 @@ function hasContent(node: ReactNode): boolean {
 
 /** One panel's failure. The rest of the page keeps working, so this never takes over more than its own panel. */
 export function PanelError({ onRetry, dataUpdatedAt, children, quiet = false }: PanelErrorProps) {
+  const country = useCountry();
   const hasCached = hasContent(children) && dataUpdatedAt != null && dataUpdatedAt > 0;
   if (hasCached) {
+    // India's clock has never carried a label; New York's does, because most people reading it are elsewhere.
+    const zone = country.id === 'in' ? '' : ` ${country.timeLabel}`;
     return (
       <div className={styles.cached}>
         <div className={styles.notice} role="status">
-          <span className={styles.text}>As of your last successful load, {istClock(dataUpdatedAt)}</span>
+          <span className={styles.text}>As of your last successful load, {`${istClock(dataUpdatedAt, country.timeZone)}${zone}`}</span>
           <button type="button" className={styles.retry} onClick={onRetry}>
             Try again
           </button>

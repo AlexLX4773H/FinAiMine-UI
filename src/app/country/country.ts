@@ -5,6 +5,7 @@ export interface Country {
   label: string;
   short: string;
   currency: 'INR' | 'USD';
+  currencySymbol: '₹' | '$';
   locale: 'en-IN' | 'en-US';
   timeZone: string;
   timeLabel: 'IST' | 'ET';
@@ -35,6 +36,7 @@ export const COUNTRIES: Record<CountryId, Country> = {
     label: 'India',
     short: 'IN',
     currency: 'INR',
+    currencySymbol: '₹',
     locale: 'en-IN',
     timeZone: 'Asia/Kolkata',
     timeLabel: 'IST',
@@ -63,6 +65,7 @@ export const COUNTRIES: Record<CountryId, Country> = {
     label: 'United States',
     short: 'US',
     currency: 'USD',
+    currencySymbol: '$',
     locale: 'en-US',
     timeZone: 'America/New_York',
     timeLabel: 'ET',

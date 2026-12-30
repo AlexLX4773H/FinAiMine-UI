@@ -1,6 +1,7 @@
 import type { Options } from 'klinecharts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../styles/tokens.css';
+import { COUNTRIES } from '../../app/country/country';
 import type { Bar } from './bars';
 import { CATALOG } from './indicators/catalog';
 import { buildRows, createKlineEngine, fitLayout } from './kline';
@@ -307,6 +308,13 @@ describe('createKlineEngine for a NAV', () => {
     expect(library.overrideIndicator).toHaveBeenCalledWith(expect.objectContaining({ id: 'finai_close_line', precision: 4 }));
     engine.setSeriesKind('price');
     expect(library.setSymbol).toHaveBeenLastCalledWith({ ticker: 'FINAI', pricePrecision: 2, volumePrecision: 0 });
+  });
+
+  it('tells the chart when it shows a US stock, for the measuring tool to read', () => {
+    const engine = createKlineEngine(document.createElement('div'), { country: COUNTRIES.us });
+    expect(library.setSymbol).toHaveBeenLastCalledWith({ ticker: 'FINAI', pricePrecision: 2, volumePrecision: 0, countryId: 'us' });
+    engine.setSeriesKind('nav');
+    expect(library.setSymbol).toHaveBeenLastCalledWith({ ticker: 'FINAI', pricePrecision: 4, volumePrecision: 0, countryId: 'us' });
   });
 
   it('says nothing to the library when the kind did not change', () => {

@@ -373,7 +373,14 @@ export function createKlineEngine(container: HTMLElement, options: KlineEngineOp
       pushBar = null;
     },
   });
-  chart.setSymbol({ ticker: TICKER, pricePrecision: PRICE_PRECISION, volumePrecision: 0 });
+  // India is the default everywhere, so only another market is named. The measuring tool reads it back.
+  const symbolInfo = (pricePrecision: number) => ({
+    ticker: TICKER,
+    pricePrecision,
+    volumePrecision: 0,
+    ...(country.id === 'in' ? {} : { countryId: country.id }),
+  });
+  chart.setSymbol(symbolInfo(PRICE_PRECISION));
   chart.setPeriod(PERIODS.D);
   const { dispose: disposeDrawings, ...drawings } = createDrawings(chart, colors);
   chart.setOffsetRightDistance(RIGHT_OFFSET_PX);
@@ -764,7 +771,7 @@ export function createKlineEngine(container: HTMLElement, options: KlineEngineOp
       seriesKind = kind;
       const precision = kind === 'nav' ? NAV_PRECISION : PRICE_PRECISION;
       // The axis, the crosshair's label and the last-price chip are all rounded to the symbol's precision, and so is the close line's own.
-      chart.setSymbol({ ticker: TICKER, pricePrecision: precision, volumePrecision: 0 });
+      chart.setSymbol(symbolInfo(precision));
       chart.overrideIndicator({ name: CLOSE_INDICATOR, id: CLOSE_ID, precision });
       // Bars that were already given are made again: what makes one drawable has changed.
       if (given.length > 0) loadBars(given);

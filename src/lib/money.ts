@@ -110,12 +110,15 @@ export function usShares(v: number | null | undefined): string {
   return `${v < 0 && nonZero ? MINUS : ''}${scaled.text}${scaled.suffix}`;
 }
 
+/** A plain figure as text. A helper outside a component takes one, so the caller decides whose digit grouping it uses. */
+export type NumberText = (v: number | null | undefined, dp?: number) => string;
+
 export interface MoneyFormatters {
   price: (v: number | null | undefined, dp?: number) => string;
   signed: (v: number | null | undefined, dp?: number) => string;
   big: (v: number | null | undefined) => string;
   shares: (v: number | null | undefined) => string;
-  num: (v: number | null | undefined, dp?: number) => string;
+  num: NumberText;
   signedNum: (v: number | null | undefined, dp?: number) => string;
   level: (v: number | null | undefined) => string;
   pct: (v: number | null | undefined, dp?: number) => string;

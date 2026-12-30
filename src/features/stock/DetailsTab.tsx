@@ -418,7 +418,7 @@ function SentimentBody({ symbol, days }: { symbol: string; days: readonly Sentim
         <p className={styles.note}>No news scored for {symbol} in the last 7 days.</p>
       ) : (
         <>
-          <p className={styles.counts}>{counts(sum)}</p>
+          <p className={styles.counts}>{counts(sum, money.num)}</p>
           <Strip days={days} columns={Math.max(days.length, 7)} />
           <dl className={styles.list}>
             <Row label={explained('sentiment_score', 'Average score')}>

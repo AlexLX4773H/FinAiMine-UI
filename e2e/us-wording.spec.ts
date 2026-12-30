@@ -78,7 +78,7 @@ for (const route of US_ROUTES) {
       await expect(page.getByText('Values in US dollars · Source: SEC filings')).toBeVisible();
     }
 
-    if (testInfo.project.name === 'phone') {
+    if (testInfo.project.name === 'mobile') {
       await notice.scrollIntoViewIfNeeded();
       const bottomBar = page.getByRole('navigation', { name: 'Main' }).last();
       if (await bottomBar.isVisible()) {

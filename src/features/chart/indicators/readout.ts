@@ -1,7 +1,7 @@
 // What an indicator's figures say at a bar, as text. The legend shows it and the keyboard announcement speaks it, so
 // both read the same words from here.
 import { COUNTRIES, type Country } from '../../../app/country/country';
-import { num, shares, signed } from '../../../lib/format';
+import { num, signed } from '../../../lib/format';
 import { moneyFor } from '../../../lib/money';
 import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { IndicatorReadouts, IndicatorValue } from '../engine';
@@ -30,7 +30,7 @@ function formatFigure(kind: string, key: string, value: number, country: Country
   switch (kind) {
     case 'volume':
     case 'obv':
-      return country.id === 'in' ? shares(value) : money.shares(value);
+      return money.shares(value);
     case 'delivery_pct':
       return `${num(value, 1)}%`;
     case 'news_sentiment':

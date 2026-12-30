@@ -7,6 +7,7 @@ import type {
   PredictionScore,
 } from '../../data/contract';
 import { num } from '../../lib/format';
+import type { NumberText } from '../../lib/money';
 
 export const MIN_COUNTED_FOR_RANK = 30;
 export const NOT_ADVICE = 'Not financial advice.';
@@ -32,12 +33,12 @@ export function directionConcentration(up: number, down: number): DirectionConce
   return null;
 }
 
-export function concentrationNote(info: DirectionConcentration, model: string): string {
+export function concentrationNote(info: DirectionConcentration, model: string, format: NumberText = num): string {
   const first = info.all
-    ? `All ${num(info.total)} guesses shown point ${info.direction} for this period.`
-    : `${num(info.count)} of the ${num(info.total)} guesses shown point ${info.direction} for this period.`;
+    ? `All ${format(info.total)} guesses shown point ${info.direction} for this period.`
+    : `${format(info.count)} of the ${format(info.total)} guesses shown point ${info.direction} for this period.`;
   if (model !== 'pooled-gb') return first;
-  return `${first} The model looks at how the whole market has moved, so many stocks often get the same answer. Read it as one view of the market, not ${num(info.total)} separate signals.`;
+  return `${first} The model looks at how the whole market has moved, so many stocks often get the same answer. Read it as one view of the market, not ${format(info.total)} separate signals.`;
 }
 
 export const REASON_COPY: Record<Exclude<PredictionReason, null>, string> = {
@@ -90,8 +91,8 @@ export function rankModels(models: readonly PredictionBoardModel[], horizon: Pre
   return [...eligible, ...rest];
 }
 
-export function formatRatio(right: number, counted: number): string {
-  return `${num(right)} of ${num(counted)}`;
+export function formatRatio(right: number, counted: number, format: NumberText = num): string {
+  return `${format(right)} of ${format(counted)}`;
 }
 
 export function formatDiffPts(rightPct: number | null, alwaysUpPct: number | null): number | null {
@@ -110,9 +111,9 @@ export function reasonText(reason: PredictionReason): string | null {
   return REASON_COPY[reason];
 }
 
-export function firstResultNote(score: PredictionScore): string {
+export function firstResultNote(score: PredictionScore, format: NumberText = num): string {
   if (score.pending > 0) {
-    return `No real results yet · ${num(score.pending)} waiting for results`;
+    return `No real results yet · ${format(score.pending)} waiting for results`;
   }
   return 'No real results yet';
 }

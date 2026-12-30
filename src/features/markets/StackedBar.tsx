@@ -1,4 +1,4 @@
-import { num } from '../../lib/format';
+import { useMoney } from '../../lib/money';
 import styles from './StackedBar.module.css';
 
 export type Segment = 'up' | 'down' | 'neutral';
@@ -20,13 +20,14 @@ const LABEL_MIN_SHARE = 0.08;
 
 /** One bar split by counts, with a 2px gap of surface between segments. The counts sit inside the segments that have room. */
 export function StackedBar({ segments, label }: StackedBarProps) {
+  const money = useMoney();
   const total = segments.reduce((sum, s) => sum + s.count, 0);
   const drawn = segments.filter((s) => s.count > 0);
   return (
     <div className={styles.bar} role="img" aria-label={label}>
       {drawn.map((s) => (
         <span key={s.key} className={styles.segment} data-segment={s.key} data-tone={s.tone} style={{ flexGrow: s.count }}>
-          {s.count / total >= LABEL_MIN_SHARE ? num(s.count) : null}
+          {s.count / total >= LABEL_MIN_SHARE ? money.num(s.count) : null}
         </span>
       ))}
     </div>

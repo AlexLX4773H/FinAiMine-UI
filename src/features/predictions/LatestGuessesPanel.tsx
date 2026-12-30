@@ -89,6 +89,7 @@ export function LatestGuessesPanel({
   onSelectStock: (symbol: string) => void;
   onRetry: () => void;
 }) {
+  const money = useMoney();
   const bySize = (a: PredictionLatestGuess, b: PredictionLatestGuess) =>
     Math.abs(b.predicted_return_pct) - Math.abs(a.predicted_return_pct) || a.symbol.localeCompare(b.symbol);
   const goingUp = latest.guesses.filter((g) => g.direction === 'UP').sort(bySize);
@@ -108,7 +109,7 @@ export function LatestGuessesPanel({
       ) : (
         <>
           {concentration && (
-            <p className={styles.concentrationNote}>{concentrationNote(concentration, latest.model)}</p>
+            <p className={styles.concentrationNote}>{concentrationNote(concentration, latest.model, money.num)}</p>
           )}
           <div className={styles.split}>
             <GuessColumn

@@ -1,7 +1,8 @@
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
 import type { PredictionBoardModel, PredictionHorizonId, PredictionScore } from '../../data/contract';
-import { fullDate, num } from '../../lib/format';
+import { fullDate } from '../../lib/format';
+import { useMoney, type NumberText } from '../../lib/money';
 import { PanelFrame } from '../markets/Panel';
 import {
   firstResultNote,
@@ -15,10 +16,11 @@ import styles from './Predictions.module.css';
 const NO_VALUE = 'Not enough results yet';
 
 function RightCell({ score, live }: { score: PredictionScore; live: boolean }) {
+  const money = useMoney();
   if (score.counted === 0) {
     return (
       <td className={styles.num}>
-        <span className={`${styles.muted} ${styles.firstNote}`}>{live ? firstResultNote(score) : 'No past test results'}</span>
+        <span className={`${styles.muted} ${styles.firstNote}`}>{live ? firstResultNote(score, money.num) : 'No past test results'}</span>
       </td>
     );
   }
@@ -26,21 +28,22 @@ function RightCell({ score, live }: { score: PredictionScore; live: boolean }) {
     return (
       <td className={styles.num}>
         <span>Too few to judge</span>
-        <span className={styles.muted}>{formatRatio(score.right, score.counted)}</span>
+        <span className={styles.muted}>{formatRatio(score.right, score.counted, money.num)}</span>
       </td>
     );
   }
   return (
     <td className={styles.num}>
-      <span>{score.right_pct === null ? <Missing reason={NO_VALUE} focusable={false} /> : `${num(score.right_pct, 1)}%`}</span>
-      <span className={styles.muted}>{formatRatio(score.right, score.counted)}</span>
+      <span>{score.right_pct === null ? <Missing reason={NO_VALUE} focusable={false} /> : `${money.num(score.right_pct, 1)}%`}</span>
+      <span className={styles.muted}>{formatRatio(score.right, score.counted, money.num)}</span>
     </td>
   );
 }
 
 function SideRatio({ right, said }: { right: number; said: number }) {
+  const money = useMoney();
   if (said === 0) return <Missing reason="No guesses in this direction" focusable={false} />;
-  return <>{formatRatio(right, said)}</>;
+  return <>{formatRatio(right, said, money.num)}</>;
 }
 
 function ScoreTable({
@@ -56,6 +59,7 @@ function ScoreTable({
   onSelectModel: (id: string) => void;
   live: boolean;
 }) {
+  const money = useMoney();
   return (
     <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={`${label} table`}>
       <table className={styles.table} aria-label={label}>
@@ -105,7 +109,7 @@ function ScoreTable({
                 </th>
                 <RightCell score={score} live={live} />
                 <td className={styles.num}>
-                  {score.always_up_pct === null ? <Missing reason={NO_VALUE} focusable={false} /> : `${num(score.always_up_pct, 1)}%`}
+                  {score.always_up_pct === null ? <Missing reason={NO_VALUE} focusable={false} /> : `${money.num(score.always_up_pct, 1)}%`}
                 </td>
                 <td className={styles.num}>
                   {diff === null ? (
@@ -124,10 +128,10 @@ function ScoreTable({
                   {score.mean_abs_error_pct === null ? (
                     <Missing reason={NO_VALUE} focusable={false} />
                   ) : (
-                    `${num(score.mean_abs_error_pct, 2)}%`
+                    `${money.num(score.mean_abs_error_pct, 2)}%`
                   )}
                 </td>
-                {live && <td className={styles.num}>{num(score.pending)}</td>}
+                {live && <td className={styles.num}>{money.num(score.pending)}</td>}
               </tr>
             );
           })}
@@ -137,7 +141,7 @@ function ScoreTable({
   );
 }
 
-function backtestGroupMeta(rows: ReadonlyArray<{ score: PredictionScore }>): string {
+function backtestGroupMeta(rows: ReadonlyArray<{ score: PredictionScore }>, format: NumberText): string {
   const periods = rows.reduce((max, r) => (r.score.periods !== null && r.score.periods > max ? r.score.periods : max), 0);
   const froms = rows.map((r) => r.score.from).filter((d): d is string => d !== null).sort();
   const tos = rows.map((r) => r.score.to).filter((d): d is string => d !== null).sort();
@@ -145,7 +149,7 @@ function backtestGroupMeta(rows: ReadonlyArray<{ score: PredictionScore }>): str
   const to = tos[tos.length - 1] ?? null;
   const parts: string[] = [];
   if (periods > 0) {
-    parts.push(`${num(periods)} ${periods === 1 ? 'period' : 'periods'}`);
+    parts.push(`${format(periods)} ${periods === 1 ? 'period' : 'periods'}`);
   }
   if (from && to && from !== to) {
     parts.push(`${fullDate(from)} \u2013 ${fullDate(to)}`);
@@ -174,6 +178,7 @@ export function LeaderboardPanel({
   onSelectModel: (id: string) => void;
   onRetry: () => void;
 }) {
+  const money = useMoney();
   const ranked = rankModels(models, horizon);
   const liveRows = ranked.map((r) => ({ model: r.model, score: r.live, rank: r.rank }));
   const backtestRows = ranked.flatMap((r) => (r.backtest ? [{ model: r.model, score: r.backtest, rank: null }] : []));
@@ -202,7 +207,7 @@ export function LeaderboardPanel({
               Real guesses
             </h3>
             <span className={styles.groupMeta}>
-              {liveDays > 0 ? `${num(liveDays)} ${liveDays === 1 ? 'day' : 'days'} tracked · Ranked with 30+ counted` : 'Ranked with 30+ counted'}
+              {liveDays > 0 ? `${money.num(liveDays)} ${liveDays === 1 ? 'day' : 'days'} tracked · Ranked with 30+ counted` : 'Ranked with 30+ counted'}
             </span>
           </div>
           <ScoreTable
@@ -219,7 +224,7 @@ export function LeaderboardPanel({
             <h3 id="pred-backtest-heading" className={styles.groupTitle}>
               Tested on past prices
             </h3>
-            <span className={styles.groupMeta}>{backtestGroupMeta(backtestRows)}</span>
+            <span className={styles.groupMeta}>{backtestGroupMeta(backtestRows, money.num)}</span>
           </div>
           {backtestRows.length > 0 ? (
             <ScoreTable
