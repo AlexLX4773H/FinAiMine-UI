@@ -1,5 +1,6 @@
 import { useMemo, useRef, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import type { Country } from '../app/country/country';
 import { useCountry, useCountryPath } from '../app/country/CountryContext';
 import { useBand } from '../app/layout/bands';
 import { useServiceStatus } from '../app/services/serviceStatus';
@@ -12,7 +13,7 @@ import { useMe, useStocks } from '../data/queries';
 import { canSeePredictions } from '../data/session';
 import { isScreenerColumnId, type ScreenerColumnId } from '../features/screener/columnIds';
 import { buildColumns, phoneColumnIds, visibleColumnIds } from '../features/screener/columns';
-import { DEFAULT_SORT, FILTER_LABELS, matches, type FilterContext, type ScreenerState } from '../features/screener/filters';
+import { DEFAULT_SORT, filterLabel, matches, type FilterContext, type ScreenerState } from '../features/screener/filters';
 import { ScreenerToolbar } from '../features/screener/ScreenerToolbar';
 import { useScreenerState } from '../features/screener/useScreenerState';
 import { useWatchlist } from '../features/watchlist/useWatchlist';
@@ -21,8 +22,8 @@ import { useCountryPref } from '../lib/prefs/usePref';
 import styles from './Stocks.module.css';
 
 /** "No stock matches all of: RSI > 70, Delivery spike." The search, if any, is named with the filters. */
-function noMatchSentence(state: ScreenerState): string {
-  const parts = [...(state.q.trim() ? [`\u201C${state.q.trim()}\u201D`] : []), ...state.f.map((id) => FILTER_LABELS[id])];
+function noMatchSentence(state: ScreenerState, country: Country): string {
+  const parts = [...(state.q.trim() ? [`\u201C${state.q.trim()}\u201D`] : []), ...state.f.map((id) => filterLabel(id, country))];
   return `No stock matches all of: ${parts.join(', ')}.`;
 }
 
@@ -38,8 +39,9 @@ interface ResultsProps {
 /** The count and the table, or what to do when the filters leave nothing. */
 function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
   const navigate = useNavigate();
+  const country = useCountry();
   const countryPath = useCountryPath();
-  const columns = useMemo(() => buildColumns(ids, data?.nifty_spark_30 ?? []), [ids, data?.nifty_spark_30]);
+  const columns = useMemo(() => buildColumns(ids, data?.nifty_spark_30 ?? [], country), [ids, data?.nifty_spark_30, country]);
   // A sort on a column that is not shown cannot be seen, so the table falls back to the symbol order.
   const sort: SortState = ids.includes(state.sort.col) ? { id: state.sort.col, dir: state.sort.dir } : { id: DEFAULT_SORT.col, dir: DEFAULT_SORT.dir };
 
@@ -58,7 +60,7 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
               )
             }
           >
-            {nothing ? 'No stocks are in the warehouse yet.' : noMatchSentence(state)}
+            {nothing ? 'No stocks are in the warehouse yet.' : noMatchSentence(state, country)}
           </EmptyState>
         </div>
       </>

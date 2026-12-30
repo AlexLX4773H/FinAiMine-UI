@@ -1,11 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { COUNTRIES, type Country } from '../../app/country/country';
+import { useCountry } from '../../app/country/CountryContext';
 import { useBand } from '../../app/layout/bands';
 import { Tip } from '../../app/layout/Tip';
 import { RangePicker, type RangePickerOption } from '../../components/RangePicker';
 import { Skeleton } from '../../components/Skeleton';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
-import { inrBig } from '../../lib/format';
+import { moneyFor } from '../../lib/money';
 import { MAP_RANGES, type MapRange } from '../../lib/prefs/schema';
 import {
   formatMapChange,
@@ -188,7 +190,8 @@ function othersTooltipText(p: Placed, words: TreemapWords): string {
   return `${othersName(p, words)} \u00B7 too small to show on their own, so they share one tile`;
 }
 
-export function priceScale(range: MapRange, asOf?: string | null): TreemapScale {
+export function priceScale(range: MapRange, asOf?: string | null, country: Country = COUNTRIES.in): TreemapScale {
+  const money = moneyFor(country);
   const steps = stepsForRange(range, asOf);
   const clip = steps[3];
   const stepText = `${steps.slice(0, -1).map((v) => `${v}%`).join(', ')} and ${clip}%`;
@@ -208,7 +211,7 @@ export function priceScale(range: MapRange, asOf?: string | null): TreemapScale 
             ? `Change ${MISSING} (${tile.missingReason} for ${rangeLabel})`
             : `Change ${MISSING}`
           : formatMapChange(tile.change);
-      const cap = stoodIn ? `${words.size} ${MISSING} (${words.noSize}; drawn at the median size)` : `${words.size} ${inrBig(tile.size)}`;
+      const cap = stoodIn ? `${words.size} ${MISSING} (${words.noSize}; drawn at the median size)` : `${words.size} ${money.big(tile.size)}`;
       return `${tile.name} \u00B7 ${change} \u00B7 ${cap}`;
     },
   };
@@ -384,11 +387,12 @@ export function Treemap({
   asOf?: string | null;
   scale?: TreemapScale;
 }) {
+  const country = useCountry();
   const ref = useRef<HTMLUListElement>(null);
   const phone = useBand() === 'mobile';
   const size = useElementSize(ref, phone ? PHONE_FALLBACK : FALLBACK);
   const placed = useMemo(() => layout(map, size, phone ? MIN_TILE_SIDE : 0), [map, size, phone]);
-  const activeScale = useMemo(() => scale ?? priceScale(range, asOf), [scale, range, asOf]);
+  const activeScale = useMemo(() => scale ?? priceScale(range, asOf, country), [scale, range, asOf, country]);
   return (
     <>
       <VisuallyHidden>

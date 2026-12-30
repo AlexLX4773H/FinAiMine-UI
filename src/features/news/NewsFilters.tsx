@@ -1,5 +1,6 @@
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { Segmented } from '../../components/Segmented';
 import { ToggleChip } from '../../components/ToggleChip';
 import type { SentimentLabel } from '../../data/contract';
@@ -30,6 +31,7 @@ const SHOWN_SYMBOL_LIMIT = 20;
 
 /** Stocks, sentiment, source, range and the watchlist switch. Each is a change to the address. */
 export function NewsFilters({ view, change, sources, tracked }: NewsFiltersProps) {
+  const country = useCountry();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export function NewsFilters({ view, change, sources, tracked }: NewsFiltersProps
     // Before the list of tracked stocks arrives, a well-formed symbol is let through; the API simply finds no news for a stranger.
     const known = tracked.length === 0 ? /^[A-Z0-9&-]{1,20}$/.test(symbol) : tracked.includes(symbol);
     if (!known) {
-      setProblem(`FinAiMine doesn't track ${symbol.slice(0, SHOWN_SYMBOL_LIMIT)}. It tracks the Nifty 50.`);
+      setProblem(`FinAiMine doesn't track ${symbol.slice(0, SHOWN_SYMBOL_LIMIT)}. It tracks the ${country.indexName}.`);
       return;
     }
     if (!view.symbols.includes(symbol)) change({ symbols: [...view.symbols, symbol] });

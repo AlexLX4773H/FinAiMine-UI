@@ -1,12 +1,15 @@
 import { FunctionSquare } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import type { Country } from '../../app/country/country';
+import { useCountry } from '../../app/country/CountryContext';
 import { Tip } from '../../app/layout/Tip';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndexBar } from '../../data/contract';
-import { inr, num, sessionDate, shares, shortDate, weekdayDate } from '../../lib/format';
+import { sessionDate, shortDate, weekdayDate } from '../../lib/format';
 import { isTypingTarget } from '../../lib/keys';
+import { moneyFor, type MoneyFormatters } from '../../lib/money';
 import { type IndicatorConfig, type Interval, type RangeKey, type SavedFormula } from '../../lib/prefs/schema';
 import { usePref } from '../../lib/prefs/usePref';
 import { useMinWidth } from '../../lib/useMinWidth';
@@ -14,7 +17,7 @@ import { FormulaPanel } from '../formula/FormulaPanel';
 import { registerFormulaIndicator } from '../formula/registerFormula';
 import { aggregate, effectiveInterval, niftyAnchorDate, rangeAvailable, sameBars, sliceRange, type Bar } from './bars';
 import styles from './ChartWorkspace.module.css';
-import { assignColors, compareTarget, fundCompareId, NIFTY_ID, NIFTY_LABEL, sanitizeCompare } from './compare';
+import { assignColors, compareTarget, fundCompareId, NIFTY_ID, sanitizeCompare } from './compare';
 import { ComparePopover, type CompareChip } from './ComparePopover';
 import { CompareLegend, compareRows, rowText } from './CompareLegend';
 import { DrawingBar } from './DrawingBar';
@@ -35,8 +38,8 @@ import type {
 import { FUND_LAYOUT, fundDrawingsOwner, fundLayoutKey } from './fundLayout';
 import { IndicatorMenu } from './IndicatorMenu';
 import { catalogEntry, colorForNew, FORMULA_PREVIEW_ID, formulaKind, nextSeriesColor } from './indicators/catalog';
-import { announceIndicators, indicatorCells, type TableCells, type TableColumn } from './indicators/readout';
-import { createKlineEngine } from './kline';
+import { announceIndicators, DELIVERY_INDICATOR_KINDS, indicatorCells, type TableCells, type TableColumn } from './indicators/readout';
+import { createKlineEngine, type KlineEngineOptions } from './kline';
 import {
   formatIntradayStatus,
   formatIstDateTimeFromMs,
@@ -117,7 +120,7 @@ interface ChartWorkspaceProps {
    */
   renderTable?: (view: TableView) => ReactNode;
   /** Builds the chart in an element. Replaced by a fake in tests. */
-  createEngine?: (container: HTMLElement) => ChartEngine;
+  createEngine?: (container: HTMLElement, options?: KlineEngineOptions) => ChartEngine;
 }
 
 function Figure({ label, value }: { label: string; value: string | null }) {
@@ -130,7 +133,7 @@ function Figure({ label, value }: { label: string; value: string | null }) {
 }
 
 /** A fund's figures under the crosshair: its NAV to 4 decimals, and nothing else (a NAV has no open, high, low or volume). */
-function NavLegend({ name, point }: { name: string; point: CrosshairPoint | null }) {
+function NavLegend({ name, point, money }: { name: string; point: CrosshairPoint | null; money: MoneyFormatters }) {
   const nav = point?.values.close;
   return (
     <div className={styles.legend} data-testid="chart-legend" aria-hidden="true">
@@ -138,7 +141,7 @@ function NavLegend({ name, point }: { name: string; point: CrosshairPoint | null
         {name}
       </span>
       {point && <span className={styles.date}>{shortDate(point.date)}</span>}
-      <Figure label="NAV" value={nav == null ? null : num(nav, 4)} />
+      <Figure label="NAV" value={nav == null ? null : money.num(nav, 4)} />
     </div>
   );
 }
@@ -149,18 +152,22 @@ function Legend({
   intraday,
   statusText,
   point,
+  country,
+  money,
 }: {
   symbol: string;
   interval: Interval;
   intraday?: string | null;
   statusText?: string | null;
   point: CrosshairPoint | null;
+  country: Country;
+  money: MoneyFormatters;
 }) {
   const v = point?.values;
-  const price = (key: string) => (v?.[key] == null ? null : num(v[key], 2));
+  const price = (key: string) => (v?.[key] == null ? null : money.num(v[key], 2));
   const when = point
     ? point.t !== undefined
-      ? formatIstDateTimeFromMs(point.t * 1000)
+      ? formatIstDateTimeFromMs(point.t * 1000, country.timeZone)
       : shortDate(point.date)
     : null;
   return (
@@ -173,7 +180,7 @@ function Legend({
       <Figure label="H" value={price('high')} />
       <Figure label="L" value={price('low')} />
       <Figure label="C" value={price('close')} />
-      <Figure label="V" value={v?.volume == null ? null : shares(v.volume)} />
+      <Figure label="V" value={v?.volume == null ? null : money.shares(v.volume)} />
       {statusText && (
         <span className={styles.intradayStatus} data-testid="intraday-status">
           {statusText}
@@ -206,24 +213,24 @@ function lastPoint(bars: Bar[]): CrosshairPoint | null {
 }
 
 /** What the keyboard's move says: the session and its close (a fund's NAV, to 4 decimals), then the indicators on view at that bar. */
-function announcement(point: CrosshairPoint, indicators: string, compared: string, kind: ChartKind): string {
+function announcement(point: CrosshairPoint, indicators: string, compared: string, kind: ChartKind, money: MoneyFormatters): string {
   const close = point.values.close;
   const word = kind === 'fund' ? 'NAV' : 'close';
-  const session = close == null ? `${sessionDate(point.date)}, no ${word}` : `${sessionDate(point.date)}, ${word} ${inr(close, kind === 'fund' ? 4 : 2)}`;
+  const session = close == null ? `${sessionDate(point.date)}, no ${word}` : `${sessionDate(point.date)}, ${word} ${money.price(close, kind === 'fund' ? 4 : 2)}`;
   return [session, indicators, compared].filter((part) => part !== '').join('. ');
 }
 
 const INTERVAL_WORD: Record<Interval, string> = { D: 'daily', W: 'weekly', M: 'monthly' };
 
 /** What the canvas shows, in words: the range, the bar size, how many bars, and the last close with its session. */
-function summary(range: RangeKey, interval: Interval, shown: Bar[], kind: ChartKind): string {
+function summary(range: RangeKey, interval: Interval, shown: Bar[], kind: ChartKind, money: MoneyFormatters): string {
   let withClose: Bar | undefined;
   for (let i = shown.length - 1; i >= 0 && withClose === undefined; i -= 1) if (shown[i].close !== null) withClose = shown[i];
   const fund = kind === 'fund';
   const last =
     withClose === undefined
       ? `no ${fund ? 'NAVs' : 'closes'} in view`
-      : `last ${fund ? 'NAV' : 'close'} ${inr(withClose.close, fund ? 4 : 2)} on ${weekdayDate(withClose.date)}`;
+      : `last ${fund ? 'NAV' : 'close'} ${money.price(withClose.close, fund ? 4 : 2)} on ${weekdayDate(withClose.date)}`;
   const noun = fund ? 'NAV' : 'bar';
   return `${range} ${INTERVAL_WORD[interval]}, ${shown.length} ${shown.length === 1 ? noun : `${noun}s`}, ${last}`;
 }
@@ -233,16 +240,21 @@ export function ChartWorkspace({
   symbol,
   kind = 'stock',
   label = symbol,
-  niftyLabel = NIFTY_LABEL,
+  niftyLabel: niftyLabelProp,
   bars,
   nifty,
   onVisibleRange,
   renderTable,
   createEngine = createKlineEngine,
 }: ChartWorkspaceProps) {
+  const country = useCountry();
+  const money = useMemo(() => moneyFor(country), [country]);
+  const niftyLabel = niftyLabelProp ?? country.indexName;
   // Held in a ref: an inline function would otherwise be a new engine on every render.
   const createEngineRef = useRef(createEngine);
   createEngineRef.current = createEngine;
+  const countryRef = useRef(country);
+  countryRef.current = country;
   // The layout is the one thing the user changes: every change can be undone, and each is saved for this stock.
   const isFund = kind === 'fund';
   // A fund's layout is its own: under its own key, starting from the fund layout and never from the stock default.
@@ -282,13 +294,13 @@ export function ChartWorkspace({
   const type = isFund ? 'area' : layout.type;
   const interval: Interval = isFund ? 'D' : isIntradayView ? 'D' : effectiveInterval(layout.interval, range);
   const intradayBars = useMemo(
-    () => (isIntraday ? intradayToBars(intradayQuery.data?.bars ?? [], requestedSessions === 5) : []),
-    [isIntraday, intradayQuery.data?.bars, requestedSessions],
+    () => (isIntraday ? intradayToBars(intradayQuery.data?.bars ?? [], requestedSessions === 5, country.timeZone) : []),
+    [isIntraday, intradayQuery.data?.bars, requestedSessions, country.timeZone],
   );
   const intradaySpan = requestedSessions === 5 ? 15 : 5;
   const intradayLabel = isIntradayView ? `${intradaySpan}m` : null;
   const intradayStatusText = isIntraday
-    ? formatIntradayStatus(intradayQuery.data, { isError: intradayQuery.isError, retryAtMs: intradayQuery.retryAtMs })
+    ? formatIntradayStatus(intradayQuery.data, { isError: intradayQuery.isError, retryAtMs: intradayQuery.retryAtMs, timeZone: country.timeZone })
     : null;
   const intradayLoadingText =
     wantedRange === '1D'
@@ -297,7 +309,7 @@ export function ChartWorkspace({
         ? "Loading the last 2 days' prices\u2026"
         : "Loading this week's prices\u2026";
   const intradayErrorText = intradayQuery.retryAtMs
-    ? `Couldn't load intraday prices. Trying again at ${formatIstTimeFromMs(intradayQuery.retryAtMs)}.`
+    ? `Couldn't load intraday prices. Trying again at ${formatIstTimeFromMs(intradayQuery.retryAtMs, country.timeZone)}.`
     : "Couldn't load intraday prices.";
   // What the layout's compare list names as this very security, which it never compares with itself.
   const ownId = isFund ? fundCompareId(symbol) : symbol;
@@ -397,8 +409,8 @@ export function ChartWorkspace({
     if (intradayLoading) return `${range} ${intradayLoadingText}`;
     if (intradayFailed) return `${range} ${intradayErrorText}`;
     if (intradayEmpty) return `${range} ${INTRADAY_NO_DATA_REASON}`;
-    return summary(range, interval, shown, kind);
-  }, [intradayLoading, intradayFailed, intradayEmpty, intradayLoadingText, intradayErrorText, range, interval, shown, kind]);
+    return summary(range, interval, shown, kind, money);
+  }, [intradayLoading, intradayFailed, intradayEmpty, intradayLoadingText, intradayErrorText, range, interval, shown, kind, money]);
   // The table lists what the chart says is on screen; before it has said, the chosen range.
   const tableBars = useMemo(() => {
     if (!visible) return shown;
@@ -425,16 +437,16 @@ export function ChartWorkspace({
   // make a new one and draw the table again. What it does depend on is which figures the engine has calculated: the first
   // reading after an indicator is added finds none, and the reader must be new when they arrive.
   const calculated = tableView ? JSON.stringify(Object.entries(readouts).map(([id, values]) => [id, values.map((v) => v.key)])) : '';
-  const columnList = tableView && renderTable ? indicatorCells(indicators, readouts, all.length).map(({ id, label }) => ({ id, label })) : NO_COLUMNS;
+  const columnList = tableView && renderTable ? indicatorCells(indicators, readouts, all.length, country).map(({ id, label }) => ({ id, label })) : NO_COLUMNS;
   const columnsKey = JSON.stringify(columnList);
   const tableColumns = useMemo(() => JSON.parse(columnsKey) as TableColumn[], [columnsKey]);
   const tableCell = useCallback(
     (date: string): TableCells => {
-      const cells = indicatorCells(indicators, engine ? engine.readIndicatorsAt(date) : {}, all.length);
+      const cells = indicatorCells(indicators, engine ? engine.readIndicatorsAt(date) : {}, all.length, country);
       return Object.fromEntries(cells.map((c) => [c.id, c.text]));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `calculated` is not read: it makes a new reader when the engine's figures arrive (see above)
-    [engine, indicators, all, calculated],
+    [engine, indicators, all, calculated, country],
   );
   // The index's closes by date. They go to the indicators that read them, never into the bars, so their arrival leaves the view alone.
   const niftyCloses = useMemo(
@@ -447,7 +459,10 @@ export function ChartWorkspace({
   useEffect(() => {
     const element = chartRef.current;
     if (!element) return undefined;
-    const made = createEngineRef.current(element);
+    const made =
+      countryRef.current.id === 'in'
+        ? createEngineRef.current(element)
+        : createEngineRef.current(element, { country: countryRef.current });
     const watcher = new ResizeObserver(() => made.resize());
     watcher.observe(element);
     const stopCrosshair = made.onCrosshair((p) => {
@@ -530,11 +545,14 @@ export function ChartWorkspace({
     else engine.setBars(all);
   }, [engine, all, isIntraday, modeKey]);
 
-  // Delivery %, delivery spikes and news sentiment have no intraday data: leave them off the engine on intraday views
-  // while keeping them untouched in the saved layout so they return on 2W+.
+  // Delivery indicators have no data in the US (even if a saved layout holds them) and no intraday data anywhere.
+  // Keep them untouched in the saved layout so switching back restores them.
   const drawnIndicators = useMemo(
-    () => (isIntradayView ? indicators.filter((i) => !NO_INTRADAY_KINDS.has(i.kind)) : indicators),
-    [indicators, isIntradayView],
+    () =>
+      indicators.filter(
+        (i) => (country.hasDelivery || !DELIVERY_INDICATOR_KINDS.has(i.kind)) && (!isIntradayView || !NO_INTRADAY_KINDS.has(i.kind)),
+      ),
+    [indicators, isIntradayView, country.hasDelivery],
   );
 
   // The chart follows the layout: what was added is created, what changed is updated, what is gone is removed.
@@ -655,7 +673,7 @@ export function ChartWorkspace({
   useEffect(() => {
     if (moved) {
       const { indicators: on, readouts: read, bars: count, compared: said } = spoken.current;
-      sayThrottled(announcement(moved, announceIndicators(on, read, count), compareSeries.length > 0 ? said : '', kind));
+      sayThrottled(announcement(moved, announceIndicators(on, read, count, country), compareSeries.length > 0 ? said : '', kind, money));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the series are read as they are when the keyboard moves; a new series is not a move
   }, [moved]);
@@ -900,7 +918,9 @@ export function ChartWorkspace({
 
   const pricePane = drawnIndicators.filter((i) => i.pane === 'price');
   const ownPanes = drawnIndicators.filter((i) => i.pane === 'own');
-  const skippedIntraday = isIntraday ? indicators.filter((i) => NO_INTRADAY_KINDS.has(i.kind)) : [];
+  const skippedIntraday = isIntraday
+    ? indicators.filter((i) => NO_INTRADAY_KINDS.has(i.kind) && (country.hasDelivery || !DELIVERY_INDICATOR_KINDS.has(i.kind)))
+    : [];
   const skippedNames = skippedIntraday.map((i) => catalogEntry(i.kind)?.label ?? i.kind).join(', ');
   // No pane has a place (the price pane included) until the chart reports where it laid it out; `null` keeps its legend unseen meanwhile.
   const topOf = (id: string) => panes.find((p) => p.id === id)?.top ?? null;
@@ -1009,7 +1029,7 @@ export function ChartWorkspace({
         onBlur={onBlur}
       >
         {isFund ? (
-          <NavLegend name={label} point={point ?? lastPoint(shown)} />
+          <NavLegend name={label} point={point ?? lastPoint(shown)} money={money} />
         ) : (
           <Legend
             symbol={symbol}
@@ -1017,6 +1037,8 @@ export function ChartWorkspace({
             intraday={intradayLabel}
             statusText={intradayStatusText}
             point={intradayBlocked ? null : (point ?? lastPoint(shown))}
+            country={country}
+            money={money}
           />
         )}
         {skippedIntraday.length > 0 && (

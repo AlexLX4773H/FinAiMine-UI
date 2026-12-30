@@ -1,10 +1,11 @@
 import { ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useCountryPath } from '../../app/country/CountryContext';
+import { useCountry, useCountryPath } from '../../app/country/CountryContext';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { NewsItem as Article, SentimentLabel } from '../../data/contract';
-import { newsClock, newsTime, signed } from '../../lib/format';
+import { newsClock, newsTime } from '../../lib/format';
+import { useMoney } from '../../lib/money';
 import styles from './NewsItem.module.css';
 
 const LABELS: Record<SentimentLabel, { word: string; glyph: string }> = {
@@ -34,13 +35,19 @@ interface NewsListItemProps {
 
 /** One article, as a list item. The headline and the snippet are always text: they can hold a literal "<", and nothing here reads them as markup. */
 export function NewsListItem({ item, variant }: NewsListItemProps) {
+  const country = useCountry();
   const countryPath = useCountryPath();
+  const money = useMoney();
   const label = item.sentiment_label === null ? null : LABELS[item.sentiment_label];
   const page = variant === 'page';
   return (
     <li className={styles.item} data-article="" data-variant={variant} tabIndex={-1}>
       <p className={styles.meta}>
-        <time dateTime={item.published_at_ist}>{page ? newsClock(item.published_at_ist) : newsTime(item.published_at_ist)}</time>
+        <time dateTime={item.published_at_ist}>
+          {page
+            ? newsClock(item.published_at_ist, country.timeZone)
+            : newsTime(item.published_at_ist, country.timeZone, country.timeLabel)}
+        </time>
         <span className={styles.source}>{item.source}</span>
         {label && (
           <span className={styles.label} data-label={item.sentiment_label}>
@@ -80,7 +87,7 @@ export function NewsListItem({ item, variant }: NewsListItemProps) {
             {item.sentiment_compound === null ? (
               <Missing reason="This article has not been scored" focusable={false} />
             ) : (
-              signed(item.sentiment_compound, 2)
+              money.signedNum(item.sentiment_compound, 2)
             )}
           </p>
         </div>

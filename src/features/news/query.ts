@@ -102,12 +102,12 @@ export interface DayGroup {
   items: NewsItem[];
 }
 
-/** Items in the order given, grouped by the IST calendar day they were published on. Unreadable times go last. */
-export function groupByIstDay(items: readonly NewsItem[]): DayGroup[] {
+/** Items in the order given, grouped by the calendar day they were published on in `timeZone` (defaults to IST). Unreadable times go last. */
+export function groupByIstDay(items: readonly NewsItem[], timeZone = 'Asia/Kolkata'): DayGroup[] {
   const groups: DayGroup[] = [];
   const undated: NewsItem[] = [];
   for (const item of items) {
-    const day = istDay(item.published_at_ist);
+    const day = istDay(item.published_at_ist, timeZone);
     if (day === null) {
       undated.push(item);
       continue;

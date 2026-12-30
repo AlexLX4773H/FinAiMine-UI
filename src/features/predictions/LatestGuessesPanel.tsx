@@ -2,7 +2,8 @@ import { Change } from '../../components/Change';
 import { CompanyLogo } from '../../components/CompanyLogo';
 import { EmptyState } from '../../components/EmptyState';
 import type { PredictionLatest, PredictionLatestGuess } from '../../data/contract';
-import { dateSeenFrom, inr, shortDate } from '../../lib/format';
+import { dateSeenFrom, shortDate } from '../../lib/format';
+import { useMoney, type MoneyFormatters } from '../../lib/money';
 import { PanelFrame } from '../markets/Panel';
 import { concentrationNote, directionConcentration, formatPreviousGuess } from './helpers';
 import styles from './Predictions.module.css';
@@ -20,6 +21,7 @@ function GuessColumn({
   selectedStock: string | null;
   onSelectStock: (symbol: string) => void;
 }) {
+  const money: MoneyFormatters = useMoney();
   const up = direction === 'UP';
   return (
     <div className={styles.listCol}>
@@ -60,7 +62,7 @@ function GuessColumn({
                     <Change value={g.predicted_return_pct} pct glyph />
                   </span>
                   <span className={styles.guessMeta}>
-                    {`${inr(g.implied_close)} · for about ${dateSeenFrom(g.target_date, g.as_of_date)}`}
+                    {`${money.price(g.implied_close)} · for about ${dateSeenFrom(g.target_date, g.as_of_date)}`}
                   </span>
                   <span className={styles.guessMeta}>{formatPreviousGuess(g.previous)}</span>
                 </div>

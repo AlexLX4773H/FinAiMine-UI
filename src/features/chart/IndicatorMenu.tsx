@@ -1,11 +1,13 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Check, Plus, Search } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import menu from '../../components/menu.module.css';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndicatorConfig, SavedFormula } from '../../lib/prefs/schema';
 import styles from './IndicatorMenu.module.css';
 import { CATALOG, GROUPS, formulaKind, indicatorTitle, type CatalogEntry } from './indicators/catalog';
+import { DELIVERY_INDICATOR_KINDS, indicatorDisplayLabel } from './indicators/readout';
 import toolbar from './Toolbar.module.css';
 
 interface IndicatorMenuProps {
@@ -67,6 +69,7 @@ export function IndicatorMenu({
   container,
   returnFocus,
 }: IndicatorMenuProps) {
+  const country = useCountry();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [added, setAdded] = useState('');
@@ -79,17 +82,28 @@ export function IndicatorMenu({
 
   const sections = useMemo((): Section[] => {
     const countOf = (kind: string) => indicators.filter((i) => i.kind === kind).length;
-    const fromCatalog = (entry: CatalogEntry): Row => ({
-      key: entry.kind,
-      label: entry.label,
-      params: entry.defaults.join(', '),
-      count: countOf(entry.kind),
-      add: () => onAdd(entry.kind),
-      added: `Added ${indicatorTitle(entry.label, entry.defaults)}`,
-    });
+    const fromCatalog = (entry: CatalogEntry): Row => {
+      const label = indicatorDisplayLabel(entry, country);
+      return {
+        key: entry.kind,
+        label,
+        params: entry.defaults.join(', '),
+        count: countOf(entry.kind),
+        add: () => onAdd(entry.kind),
+        added: `Added ${indicatorTitle(label, entry.defaults)}`,
+      };
+    };
     const found = GROUPS.map((group) => ({
       group,
-      rows: CATALOG.filter((e) => e.group === group && matchesText([e.label, e.kind, e.group, ...e.keywords], query)).map(fromCatalog),
+      rows: CATALOG.filter((e) => {
+        if (e.group !== group) return false;
+        if (!country.hasDelivery && DELIVERY_INDICATOR_KINDS.has(e.kind)) return false;
+        const label = indicatorDisplayLabel(e, country);
+        const keywords = e.kind === 'vs_nifty' && country.id === 'us'
+          ? ['relative strength', 'index', country.indexName.toLowerCase()]
+          : e.keywords;
+        return matchesText([label, e.kind === 'vs_nifty' ? `vs ${country.indexField}` : e.kind, e.group, ...keywords], query);
+      }).map(fromCatalog),
     }));
     const mine = formulas
       .filter((f) => matchesText([f.name, 'formula', FORMULAS_GROUP], query))
@@ -105,7 +119,7 @@ export function IndicatorMenu({
       // With nothing saved, the group says how to make one, until a search has no use for it.
       (s) => s.rows.length > 0 || (s.group === FORMULAS_GROUP && formulas.length === 0 && query.trim() === ''),
     );
-  }, [query, indicators, formulas, onAdd, onAddFormula]);
+  }, [query, indicators, formulas, onAdd, onAddFormula, country]);
   const flat = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
   const current = flat[Math.min(active, flat.length - 1)];
 

@@ -1,10 +1,11 @@
 import { Search, X } from 'lucide-react';
 import type { RefObject } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { SpikeMark } from '../../components/SpikeMark';
 import { ToggleChip } from '../../components/ToggleChip';
 import type { ScreenerColumnId } from './columnIds';
 import { ColumnChooser } from './ColumnChooser';
-import { FILTER_IDS, FILTER_LABELS, type FilterId } from './filters';
+import { filterIdsFor, filterLabel, type FilterId } from './filters';
 import styles from './ScreenerToolbar.module.css';
 import type { ScreenerControls } from './useScreenerState';
 
@@ -21,6 +22,7 @@ interface ScreenerToolbarProps extends Pick<ScreenerControls, 'draft' | 'setDraf
 
 /** The search box, the filter chips and the column chooser, in the order of the design's sketch. */
 export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, chosen, phone, showModel, inputRef }: ScreenerToolbarProps) {
+  const country = useCountry();
   return (
     <div className={styles.toolbar}>
       <div className={styles.search}>
@@ -51,10 +53,10 @@ export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, chosen,
         )}
       </div>
       <div className={styles.chips} role="group" aria-label="Filters">
-        {FILTER_IDS.map((id) => (
+        {filterIdsFor(country).map((id) => (
           <ToggleChip key={id} pressed={active.includes(id)} onPressedChange={() => toggleFilter(id)}>
             {id === 'spike' && <SpikeMark label={false} />}
-            {FILTER_LABELS[id]}
+            {filterLabel(id, country)}
           </ToggleChip>
         ))}
       </div>

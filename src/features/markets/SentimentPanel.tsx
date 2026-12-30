@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom';
-import { useCountryPath } from '../../app/country/CountryContext';
+import { useCountry, useCountryPath } from '../../app/country/CountryContext';
 import { Tip } from '../../app/layout/Tip';
 import { EmptyState } from '../../components/EmptyState';
 import { Skeleton } from '../../components/Skeleton';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { DayCounts, MarketOverview, OverviewSentiment } from '../../data/contract';
 import { num, shortDate, weekdayDate } from '../../lib/format';
+import { useMoney } from '../../lib/money';
 import { Explain } from '../glossary/Explain';
 import { OverviewPanel } from './Panel';
 import styles from './SentimentPanel.module.css';
@@ -71,12 +72,13 @@ export function Strip({ days, columns = 14 }: { days: readonly DayCounts[]; colu
 
 export function SentimentBody({ sentiment }: { sentiment: OverviewSentiment }) {
   const countryPath = useCountryPath();
+  const money = useMoney();
   const { last_session: last, daily_14: days, most_covered: covered } = sentiment;
   return (
     <div className={styles.body}>
       <p className={styles.counts}>{counts(last)}</p>
       <StackedBar
-        label={`Last session: ${num(last.bullish)} bullish, ${num(last.bearish)} bearish, ${num(last.neutral)} neutral`}
+        label={`Last session: ${money.num(last.bullish)} bullish, ${money.num(last.bearish)} bearish, ${money.num(last.neutral)} neutral`}
         segments={[
           { key: 'bullish', tone: 'up', count: last.bullish },
           { key: 'bearish', tone: 'down', count: last.bearish },
@@ -100,7 +102,7 @@ export function SentimentBody({ sentiment }: { sentiment: OverviewSentiment }) {
                 <Link className={styles.coveredLink} to={countryPath(`/news?symbols=${encodeURIComponent(c.symbol)}`)}>
                   {c.symbol}
                 </Link>
-                {` (${num(c.count)})`}
+                {` (${money.num(c.count)})`}
               </li>
             ))}
           </ul>
@@ -125,6 +127,7 @@ const selectSentiment = (o: MarketOverview) => o.sentiment;
 
 /** What the last session's news sounded like, and the last 14 days of it. Scored by a program, so it can misread tone. */
 export function SentimentPanel() {
+  const country = useCountry();
   return (
     <OverviewPanel
       title={
@@ -138,7 +141,7 @@ export function SentimentPanel() {
       tileLabel="News sentiment"
       select={selectSentiment}
       isEmpty={(s) => s.last_session.bullish + s.last_session.bearish + s.last_session.neutral === 0}
-      empty={<EmptyState title={NO_NEWS}>Counts appear once articles about the Nifty 50 have been scored.</EmptyState>}
+      empty={<EmptyState title={NO_NEWS}>{`Counts appear once articles about the ${country.indexName} have been scored.`}</EmptyState>}
       skeleton={<SentimentSkeleton />}
     >
       {(sentiment) => <SentimentBody sentiment={sentiment} />}

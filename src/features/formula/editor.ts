@@ -1,7 +1,8 @@
 // The editor's own small logic, kept out of the component so it can be tested without a screen: how a formula is
 // coloured, what the box offers while you type, where the error's caret goes and what counts as the same name.
+import { COUNTRIES, type Country } from '../../app/country/country';
 import type { SavedFormula } from '../../lib/prefs/schema';
-import { FUNCTIONS, SERIES_NAMES, type SeriesName } from './functions';
+import { FUNCTIONS, SERIES_ALIASES, SERIES_NAMES, type SeriesName } from './functions';
 
 export type PartKind = 'number' | 'field' | 'function' | 'name' | 'op' | 'punct' | 'space' | 'other';
 
@@ -13,7 +14,7 @@ export interface Part {
 // One alternative for each kind of part, and a last one that takes any single character, so nothing is ever dropped.
 const PARTS = /(\s+)|(\d+(?:\.\d+)?|\.\d+)|([A-Za-z_][A-Za-z0-9_]*)|(>=|<=|==|!=|[+\-*/^<>−])|([(),])|([\s\S])/gu;
 
-const FIELDS: ReadonlySet<string> = new Set(SERIES_NAMES);
+const FIELDS: ReadonlySet<string> = new Set([...SERIES_NAMES, ...Object.keys(SERIES_ALIASES)]);
 const FUNCTION_NAMES: ReadonlySet<string> = new Set(FUNCTIONS.map((f) => f.name));
 
 /**
@@ -57,6 +58,20 @@ const ALL: readonly Suggestion[] = [
   ...FUNCTIONS.map((f): Suggestion => ({ name: f.name, kind: 'function', detail: f.signature })),
 ];
 
+function suggestionsFor(country: Country): readonly Suggestion[] {
+  if (country.id === 'in') return ALL;
+  const fields: Suggestion[] = SERIES_NAMES.filter(
+    (name) => (country.hasDelivery || name !== 'delivery_pct') && (country.indexField === 'nifty' || name !== 'nifty'),
+  ).map((name) => ({ name, kind: 'field', detail: FIELD_HINTS[name] }));
+  if (country.indexField === 'index') {
+    fields.push({ name: 'index', kind: 'field', detail: `${country.indexName} close on the same date` });
+  }
+  return [
+    ...fields,
+    ...FUNCTIONS.map((f): Suggestion => ({ name: f.name, kind: 'function', detail: f.signature })),
+  ];
+}
+
 const isIdent = (c: string | undefined) => c !== undefined && /[A-Za-z0-9_]/.test(c);
 
 export interface SuggestionsAt {
@@ -71,7 +86,7 @@ export interface SuggestionsAt {
  * the caret, whatever the case. Nothing after an operator or inside a number, nor for a word that is already whole and
  * has nothing else it could be.
  */
-export function suggestionsAt(src: string, caret: number): SuggestionsAt {
+export function suggestionsAt(src: string, caret: number, country: Country = COUNTRIES.in): SuggestionsAt {
   let start = caret;
   while (start > 0 && isIdent(src[start - 1])) start -= 1;
   let end = caret;
@@ -80,7 +95,7 @@ export function suggestionsAt(src: string, caret: number): SuggestionsAt {
   const typed = src.slice(start, caret);
   if (typed === '' || /^\d/.test(typed)) return none;
   const lower = typed.toLowerCase();
-  const items = ALL.filter((s) => s.name.startsWith(lower));
+  const items = suggestionsFor(country).filter((s) => s.name.startsWith(lower));
   if (items.length === 1 && items[0].name === lower && src.slice(start, end).toLowerCase() === lower) return none;
   return { start, end, items };
 }

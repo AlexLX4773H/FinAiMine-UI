@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useCountry } from '../../app/country/CountryContext';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { parseScreenerQuery, toScreenerQuery, type FilterId, type ScreenerSort, type ScreenerState } from './filters';
 
@@ -23,9 +24,10 @@ export interface ScreenerControls {
  * Typing replaces the current entry (a trail of letters in Back would be useless); a chip or a sort adds one.
  */
 export function useScreenerState(): ScreenerControls {
+  const country = useCountry();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const state = useMemo(() => parseScreenerQuery(search), [search]);
+  const state = useMemo(() => parseScreenerQuery(search, country), [search, country]);
 
   const [draft, setDraft] = useState(state.q);
   // The search text the URL holds, or is about to: lets a change from elsewhere (Back, Clear) be told from our own write.

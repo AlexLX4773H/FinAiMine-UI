@@ -1,7 +1,9 @@
 // The KLineChart adapter: the only module that imports the library. See KLINE_NOTES.md for why each call is what it is.
 import { dispose, init, registerIndicator, type Chart, type Crosshair, type KLineData, type Period } from 'klinecharts';
+import { COUNTRIES, type Country } from '../../app/country/country';
 import type { ChartType, IndicatorConfig, Interval, SavedFormula } from '../../lib/prefs/schema';
-import { sessionDate, shares, shortDate } from '../../lib/format';
+import { sessionDate, shortDate } from '../../lib/format';
+import { moneyFor } from '../../lib/money';
 import { registerFormulaIndicators, type FormulaStyle } from '../formula/registerFormula';
 import type { Bar } from './bars';
 import type {
@@ -71,15 +73,23 @@ const PERIODS: Readonly<Record<Interval, Period>> = {
 };
 
 const GROUPED = /^([−-]?)(\d+)(\.\d+)?(.*)$/;
-const indian = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+const localeGroupers = new Map<string, Intl.NumberFormat>();
 
-/** Indian digit grouping for the axis text the library has already rounded, e.g. `1285.13` to `1,285.13`. */
-function groupIndian(value: string | number): string {
-  const text = String(value);
-  const m = GROUPED.exec(text);
-  if (!m) return text;
-  const [, sign, whole, fraction = '', rest] = m;
-  return `${sign === '' ? '' : '−'}${indian.format(Number(whole))}${fraction}${rest}`;
+/** Locale-aware digit grouping for axis text the library has already rounded, e.g. `1285.13` to `1,285.13` or `100000` to `1,00,000` / `100,000`. */
+function grouperFor(locale: string): (value: string | number) => string {
+  let formatter = localeGroupers.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+    localeGroupers.set(locale, formatter);
+  }
+  const active = formatter;
+  return (value: string | number): string => {
+    const text = String(value);
+    const m = GROUPED.exec(text);
+    if (!m) return text;
+    const [, sign, whole, fraction = '', rest] = m;
+    return `${sign === '' ? '' : '−'}${active.format(Number(whole))}${fraction}${rest}`;
+  };
 }
 
 /**
@@ -254,7 +264,13 @@ function registerCloseLine() {
   });
 }
 
-export function createKlineEngine(container: HTMLElement): ChartEngine {
+export interface KlineEngineOptions {
+  country?: Country;
+}
+
+export function createKlineEngine(container: HTMLElement, options: KlineEngineOptions = {}): ChartEngine {
+  const country = options.country ?? COUNTRIES.in;
+  const money = moneyFor(country);
   registerCloseLine();
   registerFinAiMineIndicators();
   registerFormulaIndicators();
@@ -319,12 +335,14 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     // The library's hotkeys listen on the whole document, so they would scroll and zoom from anywhere on the page.
     // The workspace handles the keys itself, and only when the chart has focus.
     hotkey: { enabled: false },
-    thousandsSeparator: { sign: ',', format: groupIndian },
+    thousandsSeparator: { sign: ',', format: grouperFor(country.locale) },
     formatter: {
       formatDate: ({ timestamp, type, template }) => {
         if (intraday) {
-          if (type !== 'xAxis') return formatIstDateTimeFromMs(timestamp);
-          return sessionStarts.has(timestamp) ? formatIstShortDateFromMs(timestamp) : formatIstTimeFromMs(timestamp);
+          if (type !== 'xAxis') return formatIstDateTimeFromMs(timestamp, country.timeZone);
+          return sessionStarts.has(timestamp)
+            ? formatIstShortDateFromMs(timestamp, country.timeZone)
+            : formatIstTimeFromMs(timestamp, country.timeZone);
         }
         const iso = toIso(timestamp);
         if (type !== 'xAxis') return sessionDate(iso);
@@ -332,12 +350,12 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
         if (template === 'YYYY-MM') return `${shortDate(iso).split(' ')[1]} ${iso.slice(0, 4)}`;
         return shortDate(iso);
       },
-      formatBigNumber: (value) => shares(Number(value)),
-      // The line under the price on the axis chip: the session that close was made (or IST time on intraday views).
+      formatBigNumber: (value) => money.shares(Number(value)),
+      // The line under the price on the axis chip: the session that close was made (or market time on intraday views).
       formatExtendText: ({ type, data }) => {
         if (type !== 'last_price') return '';
         const ts = (data as Row).closeTimestamp;
-        return intraday ? formatIstTimeFromMs(ts) : shortDate(toIso(ts));
+        return intraday ? formatIstTimeFromMs(ts, country.timeZone) : shortDate(toIso(ts));
       },
     },
   });
@@ -591,8 +609,8 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     const first = pinned ? rows[rows.length - windowSize()] : rows[Math.min(Math.max(from, 0), rows.length - 1)];
     const last = pinned ? rows[rows.length - 1] : rows[Math.min(Math.max(to - 1, 0), rows.length - 1)];
     const range: VisibleRange = {
-      from: intraday ? istDateFromEpochMs(first.timestamp) : toIso(first.timestamp),
-      to: intraday ? istDateFromEpochMs(last.timestamp) : toIso(last.timestamp),
+      from: intraday ? istDateFromEpochMs(first.timestamp, country.timeZone) : toIso(first.timestamp),
+      to: intraday ? istDateFromEpochMs(last.timestamp, country.timeZone) : toIso(last.timestamp),
       ...(intraday ? { fromT: Math.floor(first.timestamp / 1000), toT: Math.floor(last.timestamp / 1000) } : {}),
     };
     rangeListeners.forEach((cb) => cb(range));
@@ -677,12 +695,12 @@ export function createKlineEngine(container: HTMLElement): ChartEngine {
     root.dispatchEvent(new MouseEvent('mousemove', init));
   };
 
-  /** Marks the first timestamp of each IST session so the x-axis labels session starts with the date. */
+  /** Marks the first timestamp of each session in `country.timeZone` so the x-axis labels session starts with the date. */
   const rebuildSessionStarts = (list: readonly Row[]) => {
     const starts = new Set<number>();
     let prevDate = '';
     for (const row of list) {
-      const date = istDateFromEpochMs(row.timestamp);
+      const date = istDateFromEpochMs(row.timestamp, country.timeZone);
       if (prevDate !== '' && date !== prevDate) starts.add(row.timestamp);
       else if (prevDate === '') starts.add(row.timestamp);
       prevDate = date;

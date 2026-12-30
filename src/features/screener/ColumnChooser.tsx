@@ -5,7 +5,7 @@ import menu from '../../components/menu.module.css';
 import { useCountryPref } from '../../lib/prefs/usePref';
 import type { ScreenerColumnId } from './columnIds';
 import styles from './ColumnChooser.module.css';
-import { CHOOSABLE_LABELS, PHONE_ALWAYS, PHONE_NEVER, choosableColumnIds, visibleColumnIds } from './columns';
+import { choosableLabel, PHONE_ALWAYS, PHONE_NEVER, choosableColumnIds, visibleColumnIds } from './columns';
 
 interface ColumnChooserProps {
   /** The columns the user has chosen, as saved (filtered for display permissions). */
@@ -20,7 +20,8 @@ const PHONE_NOTE = 'On a phone the name is hidden, and the close and 1D always s
 
 /** Which columns the table shows. The choice is saved per country. */
 export function ColumnChooser({ chosen, phone, showModel }: ColumnChooserProps) {
-  const showDelivery = useCountry().hasDelivery;
+  const country = useCountry();
+  const showDelivery = country.hasDelivery;
   const [, updatePrefs] = useCountryPref('prefs');
 
   // A function of the saved list, not of the copy on screen, so two quick changes both land.
@@ -56,7 +57,7 @@ export function ColumnChooser({ chosen, phone, showModel }: ColumnChooserProps) 
                 // A list of switches: stay open, so several can be changed in one go.
                 onSelect={(event) => event.preventDefault()}
               >
-                {CHOOSABLE_LABELS[id]}
+                {choosableLabel(id, country)}
                 <DropdownMenu.ItemIndicator className={menu.check}>
                   <Check size={14} strokeWidth={1.5} aria-hidden />
                 </DropdownMenu.ItemIndicator>

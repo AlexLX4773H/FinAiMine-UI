@@ -1,10 +1,11 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import { useState } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { Missing } from '../../components/Missing';
 import { Skeleton } from '../../components/Skeleton';
-import type { ShareholdingQuarter } from '../../data/contract';
+import type { ShareholdingQuarter, ShareholdingSnapshot } from '../../data/contract';
 import { useStockShareholding } from '../../data/queries';
-import { num, signed } from '../../lib/format';
+import { fullDate, num, signed } from '../../lib/format';
 import styles from './CompanyFinancials.module.css';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -94,14 +95,66 @@ function ShareholdingBars({
   );
 }
 
+function UsOwnershipBars({ snapshot }: { snapshot: ShareholdingSnapshot }) {
+  const country = useCountry();
+  const rows: ReadonlyArray<{ key: 'insiders_pct' | 'institutions_pct'; label: string; fillClass: string; swatchVar: string }> = [
+    { key: 'insiders_pct', label: 'Insiders', fillClass: styles.fillPromoters, swatchVar: 'var(--series-1)' },
+    { key: 'institutions_pct', label: 'Institutions', fillClass: styles.fillDii, swatchVar: 'var(--series-4)' },
+  ];
+  const over100 = (snapshot.institutions_pct !== null && snapshot.institutions_pct > 100) || (snapshot.insiders_pct !== null && snapshot.insiders_pct > 100);
+  return (
+    <div className={styles.root}>
+      <p className={styles.note}>{`As of ${fullDate(snapshot.as_of)}`}</p>
+      <ul className={styles.barList} aria-label={`Ownership as of ${fullDate(snapshot.as_of)}`}>
+        {rows.map((row) => {
+          const val = snapshot[row.key];
+          return (
+            <li key={row.key} className={styles.barRow}>
+              <div className={styles.barHead}>
+                <span className={styles.barLabel}>
+                  <span className={styles.barSwatch} style={{ background: row.swatchVar }} aria-hidden="true" />
+                  {row.label}
+                </span>
+                <span className={styles.barFigures}>
+                  <span className={styles.barValue}>
+                    {val === null ? (
+                      <Missing reason="Not reported by Yahoo Finance" focusable={false} />
+                    ) : (
+                      `${num(val, 2, country.locale)}%`
+                    )}
+                  </span>
+                </span>
+              </div>
+              <div className={styles.track} aria-hidden="true">
+                {val !== null && (
+                  <div className={`${styles.fill} ${row.fillClass}`} style={{ width: `${clampPct(val)}%` }} />
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {over100 && (
+        <p className={styles.note}>
+          Institutional ownership can exceed 100% because shares that are lent out can be counted twice.
+        </p>
+      )}
+      <div className={styles.footer}>
+        <span>Source: Yahoo Finance</span>
+      </div>
+    </div>
+  );
+}
+
 export function ShareholdingSection({ symbol, enabled }: { symbol: string; enabled: boolean }) {
+  const country = useCountry();
   const query = useStockShareholding(symbol, 20, enabled);
   const [selectedQuarter, setSelectedQuarter] = useState<string | null>(null);
   const [showOlder, setShowOlder] = useState(false);
 
   if (query.isLoading) {
     return (
-      <div className={styles.root} role="status" aria-busy="true" aria-label="Loading shareholding pattern">
+      <div className={styles.root} role="status" aria-busy="true" aria-label={`Loading ${country.ownershipTitle.toLowerCase()}`}>
         <Skeleton height={28} />
         <Skeleton height={128} />
       </div>
@@ -111,7 +164,7 @@ export function ShareholdingSection({ symbol, enabled }: { symbol: string; enabl
   if (query.isError) {
     return (
       <div className={styles.errorRow}>
-        <p className={styles.note}>Shareholding data couldn&apos;t be loaded right now.</p>
+        <p className={styles.note}>{`${country.ownershipTitle} data couldn't be loaded right now.`}</p>
         <button type="button" className={styles.textBtn} onClick={() => void query.refetch()}>
           Try again
         </button>
@@ -119,11 +172,26 @@ export function ShareholdingSection({ symbol, enabled }: { symbol: string; enabl
     );
   }
 
+  if (query.data && 'snapshots' in query.data) {
+    const snapshots = query.data.snapshots;
+    if (snapshots.length === 0) {
+      return (
+        <div className={styles.root}>
+          <p className={styles.note}>No ownership data available for this stock.</p>
+        </div>
+      );
+    }
+    const newest = snapshots.reduce((best, s) => (s.as_of > best.as_of ? s : best));
+    return <UsOwnershipBars snapshot={newest} />;
+  }
+
   const quarters = query.data && 'quarters' in query.data ? query.data.quarters : [];
   if (quarters.length === 0) {
     return (
       <div className={styles.root}>
-        <p className={styles.note}>No shareholding filings available for this instrument.</p>
+        <p className={styles.note}>
+          {country.hasDelivery ? 'No shareholding filings available for this instrument.' : 'No ownership data available for this stock.'}
+        </p>
       </div>
     );
   }

@@ -5,7 +5,8 @@ import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
 import { Skeleton } from '../../components/Skeleton';
 import type { MarketOverview, OverviewModel, TopEstimate } from '../../data/contract';
-import { inr, num, shortDate } from '../../lib/format';
+import { shortDate } from '../../lib/format';
+import { useMoney } from '../../lib/money';
 import { Explain } from '../glossary/Explain';
 import styles from './ModelPanel.module.css';
 import { OverviewPanel } from './Panel';
@@ -15,6 +16,7 @@ const NOT_IN_WAREHOUSE = 'Not in the warehouse yet';
 const NOTHING_TO_LIST = 'No stock has an estimate to list right now.';
 
 function Accuracy({ model }: { model: OverviewModel }) {
+  const money = useMoney();
   const { test_direction_accuracy_pct: tested, baseline_direction_accuracy_pct: baseline } = model;
   const label = (
     <Explain term="direction_accuracy" value={tested}>
@@ -33,9 +35,9 @@ function Accuracy({ model }: { model: OverviewModel }) {
     <p className={styles.line}>
       {label}
       {': '}
-      {tested == null ? <Missing reason={NOT_IN_WAREHOUSE} /> : `${num(tested, 1)}% right`}
+      {tested == null ? <Missing reason={NOT_IN_WAREHOUSE} /> : `${money.num(tested, 1)}% right`}
       {' vs '}
-      {baseline == null ? <Missing reason={NOT_IN_WAREHOUSE} /> : `${num(baseline, 1)}%`}
+      {baseline == null ? <Missing reason={NOT_IN_WAREHOUSE} /> : `${money.num(baseline, 1)}%`}
       {' '}
       <Explain term="baseline">always guessing up</Explain>
       {' (median across stocks).'}
@@ -45,6 +47,7 @@ function Accuracy({ model }: { model: OverviewModel }) {
 
 function Estimates({ title, glyph, rows }: { title: string; glyph: string; rows: readonly TopEstimate[] }) {
   const countryPath = useCountryPath();
+  const money = useMoney();
   return (
     <div className={styles.group}>
       <h3 className={styles.groupTitle}>
@@ -62,7 +65,7 @@ function Estimates({ title, glyph, rows }: { title: string; glyph: string; rows:
             </Link>
             <Change value={r.predicted_return_pct} pct />
             <span className={styles.close} title="Implied close">
-              {inr(r.implied_close)}
+              {money.price(r.implied_close)}
             </span>
           </li>
         ))}
@@ -73,12 +76,13 @@ function Estimates({ title, glyph, rows }: { title: string; glyph: string; rows:
 
 export function ModelBody({ model }: { model: OverviewModel }) {
   const countryPath = useCountryPath();
+  const money = useMoney();
   const hasLists = model.top_up.length + model.top_down.length > 0;
   return (
     <div className={styles.body}>
       <div className={styles.status}>
         <p className={styles.lead}>
-          {`${num(model.rows_beating)} of ${num(model.rows_total)} stocks beat the baseline (better direction than always guessing "up" and lower error than zero).`}
+          {`${money.num(model.rows_beating)} of ${money.num(model.rows_total)} stocks beat the baseline (better direction than always guessing "up" and lower error than zero).`}
         </p>
         <Accuracy model={model} />
       </div>

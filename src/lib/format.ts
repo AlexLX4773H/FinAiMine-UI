@@ -16,13 +16,18 @@ const BIG_CRORE_DP0_FROM = 1000;
 
 export type Direction = 'up' | 'down' | 'flat' | 'none';
 
-const grouping = new Map<number, Intl.NumberFormat>();
+const DEFAULT_LOCALE = 'en-IN';
+const DEFAULT_TIME_ZONE = 'Asia/Kolkata';
+const DEFAULT_TIME_LABEL = 'IST';
 
-function grouped(dp: number): Intl.NumberFormat {
-  let f = grouping.get(dp);
+const grouping = new Map<string, Intl.NumberFormat>();
+
+function grouped(dp: number, locale = DEFAULT_LOCALE): Intl.NumberFormat {
+  const key = `${locale}:${dp}`;
+  let f = grouping.get(key);
   if (!f) {
-    f = new Intl.NumberFormat('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp });
-    grouping.set(dp, f);
+    f = new Intl.NumberFormat(locale, { minimumFractionDigits: dp, maximumFractionDigits: dp });
+    grouping.set(key, f);
   }
   return f;
 }
@@ -39,8 +44,8 @@ interface Shown {
   negative: boolean;
 }
 
-function show(v: number, dp: number): Shown {
-  const text = grouped(dp).format(Math.abs(v));
+function show(v: number, dp: number, locale = DEFAULT_LOCALE): Shown {
+  const text = grouped(dp, locale).format(Math.abs(v));
   const nonZero = /[1-9]/.test(text);
   return { text, nonZero, negative: v < 0 && nonZero };
 }
@@ -50,16 +55,16 @@ function sign(s: Shown, plus: boolean): string {
   return plus && s.nonZero ? '+' : '';
 }
 
-export function num(v: number | null | undefined, dp = 0): string {
+export function num(v: number | null | undefined, dp = 0, locale = DEFAULT_LOCALE): string {
   if (isMissing(v)) return MISSING;
-  const s = show(v, dp);
+  const s = show(v, dp, locale);
   return `${sign(s, false)}${s.text}`;
 }
 
 /** A plain figure with an explicit sign, for a change in the figure's own unit (a rupee move, a level move). */
-export function signed(v: number | null | undefined, dp = 2): string {
+export function signed(v: number | null | undefined, dp = 2, locale = DEFAULT_LOCALE): string {
   if (isMissing(v)) return MISSING;
-  const s = show(v, dp);
+  const s = show(v, dp, locale);
   return `${sign(s, true)}${s.text}`;
 }
 
@@ -119,23 +124,23 @@ export function shares(v: number | null | undefined): string {
   return `${v < 0 ? MINUS : ''}${scaled.text} ${scaled.suffix}`;
 }
 
-export function level(v: number | null | undefined): string {
-  return num(v, 2);
+export function level(v: number | null | undefined, locale = DEFAULT_LOCALE): string {
+  return num(v, 2, locale);
 }
 
 export function navFmt(v: number | null | undefined): string {
   return inr(v, 4);
 }
 
-export function pct(v: number | null | undefined, dp = 2): string {
+export function pct(v: number | null | undefined, dp = 2, locale = DEFAULT_LOCALE): string {
   if (isMissing(v)) return MISSING;
-  const s = show(v, dp);
+  const s = show(v, dp, locale);
   return `${sign(s, true)}${s.text}%`;
 }
 
-export function pts(v: number | null | undefined, dp = 2): string {
+export function pts(v: number | null | undefined, dp = 2, locale = DEFAULT_LOCALE): string {
   if (isMissing(v)) return MISSING;
-  const s = show(v, dp);
+  const s = show(v, dp, locale);
   return `${sign(s, true)}${s.text} pts`;
 }
 
@@ -154,15 +159,24 @@ export function direction(v: number | null | undefined, dp = 2): Direction {
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-const istParts = new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata',
-  year: 'numeric',
-  month: 'numeric',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function partsForZone(timeZone: string): Intl.DateTimeFormat {
+  let f = zoneFormatters.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-IN', {
+      timeZone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    zoneFormatters.set(timeZone, f);
+  }
+  return f;
+}
 
 interface Civil {
   year: number;
@@ -180,8 +194,8 @@ function civilFromParts(year: number, month: number, day: number): Civil | null 
   return { year, month, day, hour: 0, minute: 0 };
 }
 
-function civilInIst(d: Date): Civil {
-  const parts = istParts.formatToParts(d);
+function civilInZone(d: Date, timeZone = DEFAULT_TIME_ZONE): Civil {
+  const parts = partsForZone(timeZone).formatToParts(d);
   const get = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value);
   return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour'), minute: get('minute') };
 }
@@ -194,10 +208,10 @@ function toCalendarDate(input: string | null | undefined): Civil | null {
   return civilFromParts(Number(m[1]), Number(m[2]), Number(m[3]));
 }
 
-function toIstCivil(input: string | null | undefined): Civil | null {
+function toZoneCivil(input: string | null | undefined, timeZone = DEFAULT_TIME_ZONE): Civil | null {
   if (input == null || !ISO_INSTANT.test(input)) return null;
   const d = new Date(input);
-  return Number.isNaN(d.getTime()) ? null : civilInIst(d);
+  return Number.isNaN(d.getTime()) ? null : civilInZone(d, timeZone);
 }
 
 function weekdayOf(c: Civil): string {
@@ -239,16 +253,20 @@ export function weekdayDate(input: string | null | undefined): string {
   return `${weekdayOf(c)} ${c.day} ${MONTHS[c.month - 1]}`;
 }
 
-/** Always IST, 24-hour. Needs a strict ISO timestamp with "Z" or an explicit offset. */
-export function newsTime(input: string | null | undefined): string {
-  const c = toIstCivil(input);
+/** 24-hour timestamp in the given time zone (defaults to IST). Needs a strict ISO timestamp with "Z" or an explicit offset. */
+export function newsTime(
+  input: string | null | undefined,
+  timeZone = DEFAULT_TIME_ZONE,
+  timeLabel = DEFAULT_TIME_LABEL,
+): string {
+  const c = toZoneCivil(input, timeZone);
   if (!c) return MISSING;
-  return `${c.day} ${MONTHS[c.month - 1]}, ${two(c.hour)}:${two(c.minute)} IST`;
+  return `${c.day} ${MONTHS[c.month - 1]}, ${two(c.hour)}:${two(c.minute)} ${timeLabel}`;
 }
 
-/** Always IST, 24-hour `HH:MM`. Needs a strict ISO timestamp with "Z" or an explicit offset. */
-export function newsClock(input: string | null | undefined): string {
-  const c = toIstCivil(input);
+/** 24-hour `HH:MM` in the given time zone (defaults to IST). Needs a strict ISO timestamp with "Z" or an explicit offset. */
+export function newsClock(input: string | null | undefined, timeZone = DEFAULT_TIME_ZONE): string {
+  const c = toZoneCivil(input, timeZone);
   if (!c) return MISSING;
   return `${two(c.hour)}:${two(c.minute)}`;
 }
@@ -257,15 +275,15 @@ function dayKey(c: Civil): string {
   return `${String(c.year).padStart(4, '0')}-${two(c.month)}-${two(c.day)}`;
 }
 
-/** The IST calendar day (`YYYY-MM-DD`) a strict ISO timestamp falls on, or null when it is not one. The machine's own zone plays no part. */
-export function istDay(input: string | null | undefined): string | null {
-  const c = toIstCivil(input);
+/** The calendar day (`YYYY-MM-DD`) a strict ISO timestamp falls on in `timeZone` (defaults to IST). */
+export function istDay(input: string | null | undefined, timeZone = DEFAULT_TIME_ZONE): string | null {
+  const c = toZoneCivil(input, timeZone);
   return c ? dayKey(c) : null;
 }
 
-/** The IST calendar day (`YYYY-MM-DD`) of a moment, today's unless one is given. */
-export function istToday(now: Date = new Date()): string {
-  return dayKey(civilInIst(now));
+/** The calendar day (`YYYY-MM-DD`) of a moment in `timeZone` (defaults to IST), today's unless one is given. */
+export function istToday(now: Date = new Date(), timeZone = DEFAULT_TIME_ZONE): string {
+  return dayKey(civilInZone(now, timeZone));
 }
 
 /** `Wednesday 9 December`: a calendar date spelt out, for the heading over a day of news. */
@@ -275,11 +293,11 @@ export function longDate(input: string | null | undefined): string {
   return `${LONG_WEEKDAYS[new Date(Date.UTC(c.year, c.month - 1, c.day)).getUTCDay()]} ${c.day} ${LONG_MONTHS[c.month - 1]}`;
 }
 
-/** Always IST, 24-hour `HH:MM`, from an epoch in milliseconds. Zero is "never", as react-query's `dataUpdatedAt` uses it. */
-export function istClock(epochMs: number | null | undefined): string {
+/** 24-hour `HH:MM` in `timeZone` (defaults to IST), from an epoch in milliseconds. Zero is "never", as react-query's `dataUpdatedAt` uses it. */
+export function istClock(epochMs: number | null | undefined, timeZone = DEFAULT_TIME_ZONE): string {
   if (isMissing(epochMs) || epochMs <= 0) return MISSING;
   const d = new Date(epochMs);
   if (Number.isNaN(d.getTime())) return MISSING;
-  const c = civilInIst(d);
+  const c = civilInZone(d, timeZone);
   return `${two(c.hour)}:${two(c.minute)}`;
 }

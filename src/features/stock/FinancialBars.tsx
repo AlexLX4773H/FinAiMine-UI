@@ -1,11 +1,15 @@
+import { useCountry } from '../../app/country/CountryContext';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { FinancialPeriod } from '../../data/contract';
 import { num } from '../../lib/format';
+import { useMoney } from '../../lib/money';
 import styles from './CompanyFinancials.module.css';
 
 const CRORE = 1e7;
+const MILLION = 1e6;
 const PLOT_HEIGHT = 112;
 const LABEL_RESERVE = 18;
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 export function formatCroreNumber(rupees: number | null): string {
   if (rupees === null || !Number.isFinite(rupees)) return '—';
@@ -24,12 +28,24 @@ export function formatCroreInr(rupees: number | null): string {
   return `${prefix}₹${text} Cr`;
 }
 
-export function formatPeriodShort(iso: string, mode: 'quarterly' | 'yearly'): string {
-  const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(iso);
+function formatMillionNumber(amount: number | null, locale: string): string {
+  if (amount === null || !Number.isFinite(amount)) return '—';
+  const m = amount / MILLION;
+  const dp = Math.abs(m) >= 100 || m === 0 ? 0 : 1;
+  return num(m, dp, locale);
+}
+
+export function formatPeriodShort(iso: string, mode: 'quarterly' | 'yearly', byEndDate = false): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return iso;
+  if (byEndDate) {
+    // Subtract 7 days in UTC so a fiscal period ending 3 Jan 2026 labels as Dec '25.
+    const d = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) - 7));
+    const month = SHORT_MONTHS[d.getUTCMonth()];
+    return month ? `${month} '${String(d.getUTCFullYear()).slice(2)}` : iso;
+  }
   if (mode === 'yearly') return `FY '${match[1].slice(2)}`;
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-  const month = months[Number(match[2]) - 1];
+  const month = SHORT_MONTHS[Number(match[2]) - 1];
   return month ? `${month} '${match[1].slice(2)}` : iso;
 }
 
@@ -42,6 +58,9 @@ interface FinancialBarsProps {
 }
 
 export function FinancialBars({ periods, metric, cadence, selectedEnd, onSelect }: FinancialBarsProps) {
+  const country = useCountry();
+  const money = useMoney();
+  const isUsd = country.currency === 'USD';
   const values = periods.map((p) => p[metric]);
   const finite = values.filter((v): v is number => v !== null && Number.isFinite(v));
   const maxPos = Math.max(0, ...finite);
@@ -57,16 +76,24 @@ export function FinancialBars({ periods, metric, cadence, selectedEnd, onSelect 
   const negMaxBar = Math.max(0, negSpace - LABEL_RESERVE);
 
   const cols = `repeat(${periods.length}, minmax(44px, 1fr))`;
+  const amountLabel = (v: number | null) => (isUsd ? money.big(v) : formatCroreInr(v));
+  const barLabel = (v: number | null) => (isUsd ? money.big(v) : formatCroreNumber(v));
+  const tableCell = (v: number | null) => (isUsd ? formatMillionNumber(v, country.locale) : formatCroreNumber(v));
 
   return (
     <div className={styles.chart}>
       <div className={styles.chartScroll}>
-        <div className={styles.chartPlot} style={{ gridTemplateColumns: cols }} role="group" aria-label={`${metric === 'revenue' ? 'Revenue' : 'Profit'} by period in crore rupees`}>
+        <div
+          className={styles.chartPlot}
+          style={{ gridTemplateColumns: cols }}
+          role="group"
+          aria-label={`${metric === 'revenue' ? 'Revenue' : 'Profit'} by period in ${country.financialUnitWord}`}
+        >
           {periods.map((p) => {
             const val = p[metric];
-            const label = formatPeriodShort(p.period_end, cadence);
+            const label = formatPeriodShort(p.period_end, cadence, country.fiscalYearByEndDate);
             const selected = p.period_end === selectedEnd;
-            const amountText = val === null ? 'Not reported' : formatCroreInr(val);
+            const amountText = val === null ? 'Not reported' : amountLabel(val);
             const barHeight =
               val === null || val === 0
                 ? 0
@@ -82,7 +109,7 @@ export function FinancialBars({ periods, metric, cadence, selectedEnd, onSelect 
                 aria-pressed={selected}
                 onClick={() => onSelect(p.period_end)}
               >
-                <VisuallyHidden>{`${label}: ${amountText}`}</VisuallyHidden>
+                <VisuallyHidden>{`${label}: ${amountText}${p.derived ? ' (Calculated)' : ''}`}</VisuallyHidden>
                 <div className={styles.barSlotArea}>
                   <div className={styles.posHalf} style={{ height: `${posSpace}px` }}>
                     {val === null ? (
@@ -99,7 +126,7 @@ export function FinancialBars({ periods, metric, cadence, selectedEnd, onSelect 
                     ) : val > 0 ? (
                       <>
                         <span className={styles.barAmount} aria-hidden="true">
-                          {formatCroreNumber(val)}
+                          {barLabel(val)}
                         </span>
                         <span
                           className={`${styles.barRect} ${metric === 'revenue' ? styles.barRectRevenue : styles.barRectProfit}`}
@@ -120,7 +147,7 @@ export function FinancialBars({ periods, metric, cadence, selectedEnd, onSelect 
                             aria-hidden="true"
                           />
                           <span className={styles.barAmount} aria-hidden="true">
-                            {formatCroreNumber(val)}
+                            {barLabel(val)}
                           </span>
                         </>
                       )}
@@ -142,16 +169,16 @@ export function FinancialBars({ periods, metric, cadence, selectedEnd, onSelect 
           <thead>
             <tr>
               <th>Period</th>
-              <th>Revenue (₹ Cr)</th>
-              <th>Profit (₹ Cr)</th>
+              <th>{`Revenue (${country.financialUnit})`}</th>
+              <th>{`Profit (${country.financialUnit})`}</th>
             </tr>
           </thead>
           <tbody>
             {periods.map((p) => (
               <tr key={p.period_end}>
-                <td>{formatPeriodShort(p.period_end, cadence)}</td>
-                <td>{formatCroreNumber(p.revenue)}</td>
-                <td>{formatCroreNumber(p.profit)}</td>
+                <td>{formatPeriodShort(p.period_end, cadence, country.fiscalYearByEndDate)}</td>
+                <td>{tableCell(p.revenue)}</td>
+                <td>{tableCell(p.profit)}</td>
               </tr>
             ))}
           </tbody>

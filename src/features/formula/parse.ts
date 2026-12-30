@@ -1,3 +1,4 @@
+import { COUNTRIES, type Country } from '../../app/country/country';
 import {
   FormulaError,
   LENGTH_MESSAGE,
@@ -9,7 +10,7 @@ import {
   FUNCTIONS,
   SERIES_NAMES,
   findFunction,
-  isSeriesName,
+  resolveSeriesName,
   type FunctionSpec,
   type SeriesName,
 } from './functions';
@@ -48,6 +49,21 @@ const PREFIX_MINUS = 4;
 /** Series first, then functions in table order. Breaks ties between equally close suggestions. */
 const NAME_ORDER: readonly string[] = [...SERIES_NAMES, ...FUNCTIONS.map((f) => f.name)];
 
+function nameOrderFor(country: Country): readonly string[] {
+  const fields = SERIES_NAMES.filter((name) => (country.hasDelivery || name !== 'delivery_pct') && (country.indexField === 'nifty' || name !== 'nifty'));
+  const shownFields = country.indexField === 'index' ? [...fields, 'index'] : fields;
+  return [...shownFields, ...FUNCTIONS.map((f) => f.name)];
+}
+
+/** True when a formula expression references the given series field. */
+export function usesSeries(src: string, target: SeriesName): boolean {
+  try {
+    return tokenize(src).some((tok) => tok.type === 'ident' && resolveSeriesName(tok.text) === target);
+  } catch {
+    return false;
+  }
+}
+
 export function levenshtein(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
@@ -74,12 +90,13 @@ function commonPrefix(a: string, b: string): number {
  * the one sharing the longest start with the input wins, then the first in
  * series-then-function order.
  */
-export function suggestName(name: string): string | null {
+export function suggestName(name: string, country: Country = COUNTRIES.in): string | null {
+  const candidates = country.id === 'in' ? NAME_ORDER : nameOrderFor(country);
   const limit = Math.min(2, name.length - 1);
   let best: string | null = null;
   let bestDistance = limit + 1;
   let bestPrefix = -1;
-  for (const candidate of NAME_ORDER) {
+  for (const candidate of candidates) {
     const d = levenshtein(name, candidate);
     if (d > limit) continue;
     const prefix = commonPrefix(name, candidate);
@@ -101,7 +118,10 @@ class Parser {
   private index = 0;
   private depth = 0;
 
-  constructor(private readonly tokens: Token[]) {}
+  constructor(
+    private readonly tokens: Token[],
+    private readonly country: Country = COUNTRIES.in,
+  ) {}
 
   private get tok(): Token {
     return this.tokens[this.index];
@@ -179,11 +199,12 @@ class Parser {
   }
 
   private parseName(t: Token): Node {
-    if (isSeriesName(t.text)) return { kind: 'series', name: t.text, pos: t.pos };
+    const resolved = resolveSeriesName(t.text);
+    if (resolved !== null) return { kind: 'series', name: resolved, pos: t.pos };
 
     const fn = findFunction(t.text);
     if (!fn) {
-      const best = suggestName(t.text);
+      const best = suggestName(t.text, this.country);
       const hint = best ? ` Did you mean ${best}?` : '';
       throw new FormulaError(`Unknown name '${t.text}' at character ${t.pos}.${hint}`, t.pos);
     }
@@ -216,7 +237,7 @@ class Parser {
 }
 
 /** Parses source text (or its tokens) into a syntax tree. Throws `FormulaError`. */
-export function parse(input: string | Token[]): Node {
+export function parse(input: string | Token[], country: Country = COUNTRIES.in): Node {
   const tokens = typeof input === 'string' ? tokenize(input) : input;
-  return new Parser(tokens).parseFormula();
+  return new Parser(tokens, country).parseFormula();
 }

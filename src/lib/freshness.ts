@@ -4,12 +4,23 @@
 const DAY_MS = 86_400_000;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-const istDay = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Kolkata',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
+const DEFAULT_TIME_ZONE = 'Asia/Kolkata';
+
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dayFormatter(timeZone: string): Intl.DateTimeFormat {
+  let f = dayFormatters.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    dayFormatters.set(timeZone, f);
+  }
+  return f;
+}
 
 /** Midnight UTC of a "YYYY-MM-DD" calendar date, or null when it is not a real date. */
 function dayStart(iso: string): number | null {
@@ -26,17 +37,17 @@ export function isIsoDate(value: string): boolean {
   return dayStart(value) !== null;
 }
 
-/** Today's date in India as "YYYY-MM-DD". */
-export function istDate(today: Date): string {
-  const part = (type: Intl.DateTimeFormatPartTypes) => istDay.formatToParts(today).find((p) => p.type === type)?.value;
+/** Today's date in `timeZone` (defaults to India/IST) as "YYYY-MM-DD". */
+export function istDate(today: Date, timeZone = DEFAULT_TIME_ZONE): string {
+  const part = (type: Intl.DateTimeFormatPartTypes) => dayFormatter(timeZone).formatToParts(today).find((p) => p.type === type)?.value;
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
-/** Mon to Fri dates strictly between `fromIso` and today's date in IST. Throws a RangeError for a date that is not "YYYY-MM-DD". */
-export function weekdaysBetween(fromIso: string, today: Date): number {
+/** Mon to Fri dates strictly between `fromIso` and today's date in `timeZone` (defaults to IST). Throws a RangeError for a date that is not "YYYY-MM-DD". */
+export function weekdaysBetween(fromIso: string, today: Date, timeZone = DEFAULT_TIME_ZONE): number {
   const from = dayStart(fromIso);
   if (from === null) throw new RangeError(`Not a YYYY-MM-DD date: ${fromIso}`);
-  const to = dayStart(istDate(today));
+  const to = dayStart(istDate(today, timeZone));
   if (to === null) throw new RangeError('Today is not a valid date');
   let count = 0;
   for (let ms = from + DAY_MS; ms < to; ms += DAY_MS) {
@@ -47,9 +58,9 @@ export function weekdaysBetween(fromIso: string, today: Date): number {
 }
 
 /**
- * True when a whole trading day has passed without data. The NSE holiday calendar is not known here, so a holiday
+ * True when a whole trading day has passed without data. Market holidays are not known here, so a holiday
  * counts as a trading day and the notice can show one day early.
  */
-export function isStale(asOf: string, today: Date): boolean {
-  return weekdaysBetween(asOf, today) >= 1;
+export function isStale(asOf: string, today: Date, timeZone = DEFAULT_TIME_ZONE): boolean {
+  return weekdaysBetween(asOf, today, timeZone) >= 1;
 }

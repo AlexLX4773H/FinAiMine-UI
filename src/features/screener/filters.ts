@@ -1,3 +1,4 @@
+import { COUNTRIES, type Country } from '../../app/country/country';
 import type { StockRow } from '../../data/contract';
 import { isScreenerColumnId, type ScreenerColumnId } from './columnIds';
 
@@ -32,6 +33,15 @@ export const FILTER_LABELS: Record<FilterId, string> = {
   watchlist: 'In my watchlist',
 };
 
+export function filterIdsFor(country: Country = COUNTRIES.in): readonly FilterId[] {
+  return country.hasDelivery ? FILTER_IDS : FILTER_IDS.filter((id) => id !== 'spike');
+}
+
+export function filterLabel(id: FilterId, country: Country = COUNTRIES.in): string {
+  if (id === 'beatnifty1m') return `Beat ${country.indexShort} this month`;
+  return FILTER_LABELS[id];
+}
+
 export function isFilterId(id: string): id is FilterId {
   return (FILTER_IDS as readonly string[]).includes(id);
 }
@@ -62,21 +72,22 @@ export function matches(row: StockRow, state: ScreenerFilterState, ctx: FilterCo
   return state.f.every((id) => FILTERS[id](row, ctx));
 }
 
-function parseSort(value: string | null): ScreenerSort {
+function parseSort(value: string | null, country: Country = COUNTRIES.in): ScreenerSort {
   const parts = (value ?? '').split(':');
   if (parts.length !== 2) return DEFAULT_SORT;
   const [col, dir] = parts;
   if (!isScreenerColumnId(col) || (dir !== 'asc' && dir !== 'desc')) return DEFAULT_SORT;
+  if (!country.hasDelivery && col === 'delivery_pct') return DEFAULT_SORT;
   return { col, dir };
 }
 
 /** The screener's state from a URL search string (with or without its `?`). Anything it does not recognise is ignored. */
-export function parseScreenerQuery(search: string): ScreenerState {
+export function parseScreenerQuery(search: string, country: Country = COUNTRIES.in): ScreenerState {
   const params = new URLSearchParams(search);
   const named = new Set((params.get('f') ?? '').split(','));
   // In the fixed order, so one view is one URL however its chips were pressed.
-  const f = FILTER_IDS.filter((id) => named.has(id));
-  return { q: params.get('q') ?? '', f, sort: parseSort(params.get('s')) };
+  const f = filterIdsFor(country).filter((id) => named.has(id));
+  return { q: params.get('q') ?? '', f, sort: parseSort(params.get('s'), country) };
 }
 
 /** The search string for a state, or '' when the state is the page's default. Commas and colons stay readable. */

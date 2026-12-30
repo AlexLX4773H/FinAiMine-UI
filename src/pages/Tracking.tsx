@@ -1,6 +1,7 @@
 import { FileUp } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useCountry } from '../app/country/CountryContext';
 import { useServiceStatus } from '../app/services/serviceStatus';
 import button from '../components/button.module.css';
 import { EmptyState } from '../components/EmptyState';
@@ -17,9 +18,9 @@ import styles from './Tracking.module.css';
 const MISSING = '\u2014';
 const SEARCH_DEBOUNCE_MS = 250;
 
-function formatTimestamp(value: string | null | undefined): string {
+function formatTimestamp(value: string | null | undefined, timeZone: string, timeLabel: string): string {
   if (!value) return MISSING;
-  const withTime = newsTime(value);
+  const withTime = newsTime(value, timeZone, timeLabel);
   if (withTime !== MISSING) return withTime;
   return fullDate(value);
 }
@@ -41,6 +42,7 @@ function trackingStatus(item: TrackingRequest): { label: string; searchLabel: st
 
 /** Search instruments and request tracking through Data's authenticated tracking API. */
 export default function Tracking() {
+  const country = useCountry();
   const { dataUnavailable } = useServiceStatus();
   const [params, setParams] = useSearchParams();
   const initialQuery = params.get('q') ?? '';
@@ -148,7 +150,7 @@ export default function Tracking() {
             className={styles.input}
             value={draft}
             disabled={dataUnavailable}
-            placeholder="Search symbol or company name (e.g. TATAPOWER)"
+            placeholder={`Search symbol or company name (e.g. ${country.trackingExample})`}
             autoComplete="off"
             onChange={(event) => setDraft(event.target.value)}
           />
@@ -287,16 +289,16 @@ export default function Tracking() {
                       <td>{textOrMissing(item.name)}</td>
                       <td className={styles.dim}>{textOrMissing(item.exchange)}</td>
                       <td className={styles.dim}>{textOrMissing(item.type)}</td>
-                      <td className={styles.tabular}>{formatTimestamp(item.requested_at)}</td>
+                      <td className={styles.tabular}>{formatTimestamp(item.requested_at, country.timeZone, country.timeLabel)}</td>
                       <td>
                         <div className={styles.statusCell}>
                           <span className={`${styles.badge} ${status.className}`}>{status.label}</span>
                           {showReviewedAt && (
-                            <span className={styles.statusMeta}>{formatTimestamp(item.reviewed_at)}</span>
+                            <span className={styles.statusMeta}>{formatTimestamp(item.reviewed_at, country.timeZone, country.timeLabel)}</span>
                           )}
                         </div>
                       </td>
-                      <td className={styles.tabular}>{formatTimestamp(item.configured_at)}</td>
+                      <td className={styles.tabular}>{formatTimestamp(item.configured_at, country.timeZone, country.timeLabel)}</td>
                     </tr>
                   );
                 })}

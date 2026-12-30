@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { useCountry } from '../app/country/CountryContext';
 import { useBand } from '../app/layout/bands';
 import { useDockSlot } from '../app/layout/DockContext';
 import { usePalette } from '../app/palette/PaletteContext';
@@ -21,6 +22,7 @@ import styles from './Stock.module.css';
 
 /** The stock page: the header, the chart workspace, and Details and News in the dock (stacked under the chart on a phone). */
 export default function Stock() {
+  const country = useCountry();
   const { symbol = '' } = useParams();
   const name = symbol.toUpperCase();
   const stock = useStock(symbol);
@@ -83,7 +85,7 @@ export default function Stock() {
         <div className={styles.unknown}>
           <h1 className={styles.title}>{name}</h1>
           <EmptyState
-            title={`FinAiMine doesn't track ${name}. It tracks the Nifty 50.`}
+            title={`FinAiMine doesn't track ${name}. It tracks the ${country.indexName}.`}
             action={
               <button type="button" className={styles.search} onClick={() => palette.open()}>
                 Search for a stock

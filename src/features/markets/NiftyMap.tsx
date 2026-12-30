@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { useCountryPath } from '../../app/country/CountryContext';
+import { useCountry, useCountryPath } from '../../app/country/CountryContext';
 import { EmptyState } from '../../components/EmptyState';
 import type { MapTile, MarketOverview } from '../../data/contract';
 import type { MapRange } from '../../lib/prefs/schema';
@@ -55,6 +55,7 @@ function MapBody({ slice, noteId, range }: { slice: MapSlice; noteId: string; ra
  * Every Nifty 50 stock as a tile: sized by market cap, coloured by the chosen range's change, each a link to its page.
  */
 export function NiftyMap() {
+  const country = useCountry();
   const noteId = useId();
   const [range, setRange] = useState<MapRange>('1D');
   const rangeLabel = MAP_RANGE_LABELS[range];
@@ -62,19 +63,19 @@ export function NiftyMap() {
     <OverviewPanel
       title={
         <>
-          {'Nifty 50 map \u00B7 size = '}
+          {`${country.indexName} map \u00B7 size = `}
           <Explain term="market_cap">market cap</Explain>
           {' \u00B7 colour = '}
           <span className={styles.nowrap}>{rangeLabel}</span>
         </>
       }
-      name="Nifty 50 map"
+      name={`${country.indexName} map`}
       tileId="markets.map"
-      tileLabel="Nifty 50 map"
+      tileLabel={`${country.indexName} map`}
       describedBy={noteId}
       select={selectMap}
       isEmpty={(slice) => slice.rows.length === 0}
-      empty={<EmptyState title="No stocks to map yet">The map appears once the warehouse holds the Nifty 50 stocks.</EmptyState>}
+      empty={<EmptyState title="No stocks to map yet">{`The map appears once the warehouse holds the ${country.indexName} stocks.`}</EmptyState>}
       skeleton={<MapSkeleton />}
       action={(slice) => (slice.hasReturns ? <MapRangePicker value={range} onValueChange={setRange} /> : null)}
     >

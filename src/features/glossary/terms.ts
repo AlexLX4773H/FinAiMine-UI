@@ -1,3 +1,4 @@
+import { COUNTRIES, type Country } from '../../app/country/country';
 import { direction, num } from '../../lib/format';
 
 /** Design section 8.8, in its order. This list is the only place a term is added. */
@@ -220,3 +221,87 @@ export const TERMS: Record<TermId, Term> = {
     read: (value) => `${num(value, 1)}% of its counted guesses got the direction right.`,
   },
 };
+
+function againstIndex(indexName: string, locale: string) {
+  return (points: number): string => {
+    const size = `${num(Math.abs(points), 2, locale)} percentage points`;
+    const way = direction(points, 2);
+    switch (way) {
+      case 'up':
+        return `Ahead of the ${indexName} by ${size}.`;
+      case 'down':
+        return `Behind the ${indexName} by ${size}.`;
+      case 'flat':
+      case 'none':
+        return `Level with the ${indexName}.`;
+      default: {
+        const unreachable: never = way;
+        return unreachable;
+      }
+    }
+  };
+}
+
+function movedFromCloseForLocale(locale: string) {
+  return (percent: number): string => {
+    const size = `${num(Math.abs(percent), 2, locale)}%`;
+    const way = direction(percent, 2);
+    switch (way) {
+      case 'up':
+        return `Up ${size} from the previous close.`;
+      case 'down':
+        return `Down ${size} from the previous close.`;
+      case 'flat':
+      case 'none':
+        return 'Unchanged from the previous close.';
+      default: {
+        const unreachable: never = way;
+        return unreachable;
+      }
+    }
+  };
+}
+
+const US_TERMS: Record<TermId, Term> = {
+  ...TERMS,
+  close: {
+    label: 'Close',
+    meaning: 'The price a stock finished the trading day at. Day changes and charts are measured from it.',
+  },
+  day_change: {
+    label: 'Day change',
+    meaning: "How far the price moved since the previous session's close, in dollars and as a percent.",
+    read: movedFromCloseForLocale('en-US'),
+  },
+  vs_nifty: {
+    label: `vs ${COUNTRIES.us.indexShort}`,
+    meaning:
+      `The gap between this stock's return and the ${COUNTRIES.us.indexName}'s over the same period, in percentage points. Above zero means it did better than the index.`,
+    read: againstIndex(COUNTRIES.us.indexName, 'en-US'),
+  },
+  atr_14: {
+    label: 'ATR 14',
+    meaning: 'Average true range: how far the price typically moves in a session, in dollars, averaged over 14 sessions. A bigger number means larger daily moves.',
+  },
+  pe: {
+    label: 'P/E',
+    meaning: "Price-to-earnings: the share price divided by the company's profit per share. It shows what buyers pay for each $1 of profit.",
+  },
+  eps: {
+    label: 'EPS',
+    meaning: "Earnings per share: the company's profit divided by its number of shares. It is the profit that belongs to one share, in $.",
+  },
+  market_cap: {
+    label: 'Market cap',
+    meaning: "The market's price for the whole company: share price times number of shares. Shown in millions (M), billions (B) and trillions (T).",
+  },
+  profit_margin: {
+    label: 'Profit margin',
+    meaning: "The part of the company's sales left as profit, as a percent. 12% means $12 of profit for every $100 of sales.",
+  },
+};
+
+/** Returns the glossary terms worded for the given country (India keeps TERMS verbatim). */
+export function termsFor(country: Country = COUNTRIES.in): Record<TermId, Term> {
+  return country.currency === 'USD' ? US_TERMS : TERMS;
+}

@@ -1,6 +1,7 @@
 import { Command } from 'cmdk';
 import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { COUNTRIES, type Country } from '../../app/country/country';
 import { useCountry } from '../../app/country/CountryContext';
 import { useBand } from '../../app/layout/bands';
 import { useServiceStatus } from '../../app/services/serviceStatus';
@@ -52,11 +53,14 @@ const isWatchable = (entry: Entry | undefined): entry is Watchable =>
 const isDisabled = (entry: Entry): boolean => (entry.type === 'ask' || entry.type === 'page') && Boolean(entry.disabled);
 
 /** "No stock or fund matches 'xyz'. FinAiMine tracks the Nifty 50 and N funds." The count comes from the data. */
-export function noMatchCopy(query: string, fundCount: number | undefined): string {
+export function noMatchCopy(query: string, fundCount: number | undefined, country: Country = COUNTRIES.in): string {
+  if (!country.hasFunds) {
+    return `No stock matches '${query}'. FinAiMine tracks the ${country.indexName}.`;
+  }
   const first = `No stock or fund matches '${query}'.`;
   // While the count loads, or if it can't, the sentence stays true without it.
   if (fundCount === undefined) return first;
-  return `${first} FinAiMine tracks the Nifty 50 and ${num(fundCount)} ${fundCount === 1 ? 'fund' : 'funds'}.`;
+  return `${first} FinAiMine tracks the ${country.indexName} and ${num(fundCount)} ${fundCount === 1 ? 'fund' : 'funds'}.`;
 }
 
 /** The dialog and everything in it. Mounted only while open, so its data and query start fresh each time. */
@@ -79,7 +83,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
   const watchlist = useWatchlist();
   const [prefs] = useCountryPref('prefs');
   const stocks = useStocks();
-  const funds = useFunds();
+  const funds = useFunds(country.hasFunds);
 
   // Where focus was when it opened: Esc, or choosing something, gives focus back there.
   const [opener] = useState(() => document.activeElement);
@@ -228,6 +232,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
     }
   };
 
+  const addHint = country.hasFunds ? ADD_HINT : 'Type a stock name to add it.';
   const placeholder = mode === 'go' && !country.hasFunds ? 'Search stocks and pages' : PLACEHOLDER[mode];
   return (
     <Command.Dialog
@@ -254,7 +259,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
       <Command.List className={styles.list} label="Results">
         {searching && <p className={styles.note}>Searching…</p>}
         {failed && <p className={styles.note}>{SEARCH_FAILED}</p>}
-        {mode === 'add' && text === '' && shown.length === 0 && <p className={styles.note}>{ADD_HINT}</p>}
+        {mode === 'add' && text === '' && shown.length === 0 && <p className={styles.note}>{addHint}</p>}
         {shown.map((group) => (
           <Command.Group key={group.heading} heading={group.heading}>
             {group.entries.map((entry) => (
@@ -267,7 +272,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
             ))}
           </Command.Group>
         ))}
-        {noMatch && <p className={styles.note}>{noMatchCopy(text, funds.data?.funds.length)}</p>}
+        {noMatch && <p className={styles.note}>{noMatchCopy(text, funds.data?.funds.length, country)}</p>}
       </Command.List>
       <div role="status" className={styles.sr}>
         {message}

@@ -1,7 +1,9 @@
 // The chart's look, built from the design tokens. A canvas cannot resolve `var(--x)`, so each colour is read from
 // the page's computed style when the chart is made. Nothing here is a literal colour: the tokens are the palette.
 import type { DeepPartial, KLineData, NeighborData, Nullable, Styles } from 'klinecharts';
-import { inr, shortDate } from '../../lib/format';
+import { COUNTRIES, type Country } from '../../app/country/country';
+import { shortDate } from '../../lib/format';
+import { moneyFor } from '../../lib/money';
 
 export interface ChartColors {
   up: string;
@@ -71,9 +73,9 @@ export function chartColors(root: Element = document.documentElement): ChartColo
   };
 }
 
-/** `₹1,285.13 · 9 Dec`: the last close with the session it belongs to, so nothing on the chart pretends to be live. */
-export function lastPriceLabel(price: number | null, date: string): string {
-  return `${inr(price)} · ${shortDate(date)}`;
+/** `₹1,285.13 · 9 Dec` (or `$1,285.13 · 9 Dec` in US): the last close with the session it belongs to. */
+export function lastPriceLabel(price: number | null, date: string, country: Country = COUNTRIES.in): string {
+  return `${moneyFor(country).price(price)} · ${shortDate(date)}`;
 }
 
 type BarColors = { color: string; borderColor: string; wickColor: string };

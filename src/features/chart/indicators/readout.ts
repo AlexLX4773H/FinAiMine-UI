@@ -1,11 +1,21 @@
 // What an indicator's figures say at a bar, as text. The legend shows it and the keyboard announcement speaks it, so
 // both read the same words from here.
+import { COUNTRIES, type Country } from '../../../app/country/country';
 import { num, shares, signed } from '../../../lib/format';
+import { moneyFor } from '../../../lib/money';
 import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { IndicatorReadouts, IndicatorValue } from '../engine';
 import { FORMULA_PREVIEW_ID, indicatorTitle, isFormulaKind, specFor, type CatalogEntry } from './catalog';
 
 const KEY_OF_SPIKE = 'spike';
+
+/** Indicator kinds that only exist for markets with delivery data. */
+export const DELIVERY_INDICATOR_KINDS: ReadonlySet<string> = new Set(['delivery_pct', 'delivery_spikes']);
+
+/** Display label for an indicator in the given country. */
+export function indicatorDisplayLabel(entry: Pick<CatalogEntry, 'kind' | 'label'>, country: Country = COUNTRIES.in): string {
+  return entry.kind === 'vs_nifty' ? `vs ${country.indexShort}` : entry.label;
+}
 
 /** The tooltip for a delivery spike, in the words the design gives. */
 export function spikeText(delivery: number, average: number | null): string {
@@ -13,21 +23,22 @@ export function spikeText(delivery: number, average: number | null): string {
 }
 
 /** One figure, in the unit it is measured in. */
-function formatFigure(kind: string, key: string, value: number): string {
+function formatFigure(kind: string, key: string, value: number, country: Country): string {
+  const money = moneyFor(country);
   // A formula is in whatever unit its writer made: a ratio of 0.0123 must not read 0.01, nor a price 12.3456.
-  if (isFormulaKind(kind)) return num(value, Math.abs(value) < 1 ? 4 : 2);
+  if (isFormulaKind(kind)) return money.num(value, Math.abs(value) < 1 ? 4 : 2);
   switch (kind) {
     case 'volume':
     case 'obv':
-      return shares(value);
+      return country.id === 'in' ? shares(value) : money.shares(value);
     case 'delivery_pct':
       return `${num(value, 1)}%`;
     case 'news_sentiment':
-      return key === 'count' ? `${num(value, 0)} ${value === 1 ? 'article' : 'articles'}` : signed(value, 2);
+      return key === 'count' ? `${money.num(value, 0)} ${value === 1 ? 'article' : 'articles'}` : signed(value, 2, country.locale);
     case 'vs_nifty':
-      return num(value, 1);
+      return money.num(value, 1);
     default:
-      return num(value, 2);
+      return money.num(value, 2);
   }
 }
 
@@ -44,7 +55,13 @@ export interface FigureReadout {
 }
 
 /** The figures of an indicator to show, with their labels. A spike marker has none: it is said by `spikeLine`. */
-export function figureReadouts(config: IndicatorConfig, spec: CatalogEntry, values: readonly IndicatorValue[], bars: number): FigureReadout[] {
+export function figureReadouts(
+  config: IndicatorConfig,
+  spec: CatalogEntry,
+  values: readonly IndicatorValue[],
+  bars: number,
+  country: Country = COUNTRIES.in,
+): FigureReadout[] {
   if (config.kind === 'delivery_spikes') return [];
   const shown = values.filter((v) => v.type !== 'extra' || config.kind === 'news_sentiment');
   const several = shown.filter((v) => v.type !== 'extra').length > 1;
@@ -56,7 +73,7 @@ export function figureReadouts(config: IndicatorConfig, spec: CatalogEntry, valu
       type: v.type,
       // The library's own names label the lines of a built-in that has several, so no figure is told apart by colour alone.
       label: spec.figureLabels[v.key] ?? (spec.source === 'builtin' && several ? v.title : null),
-      text: waiting || v.value === null ? null : formatFigure(config.kind, v.key, v.value),
+      text: waiting || v.value === null ? null : formatFigure(config.kind, v.key, v.value, country),
       needs: waiting ? needs : null,
     };
   });
@@ -72,12 +89,18 @@ export function spikeLine(values: readonly IndicatorValue[]): string | null {
 }
 
 /** What a screen reader hears for the visible indicators at a bar: each one by name, then its figures. */
-export function announceIndicators(configs: readonly IndicatorConfig[], readouts: IndicatorReadouts, bars: number): string {
+export function announceIndicators(
+  configs: readonly IndicatorConfig[],
+  readouts: IndicatorReadouts,
+  bars: number,
+  country: Country = COUNTRIES.in,
+): string {
   const parts: string[] = [];
   configs.forEach((config) => {
     const spec = specFor(config);
     if (!spec || !config.visible) return;
-    const title = indicatorTitle(spec.label, config.params);
+    if (!country.hasDelivery && DELIVERY_INDICATOR_KINDS.has(config.kind)) return;
+    const title = indicatorTitle(indicatorDisplayLabel(spec, country), config.params);
     const needs = spec.warmup(config.params);
     if (bars < needs) {
       parts.push(`${title} needs ${needs} sessions`);
@@ -89,7 +112,7 @@ export function announceIndicators(configs: readonly IndicatorConfig[], readouts
       if (spike !== null) parts.push(`${title}: ${spike}`);
       return;
     }
-    const figures = figureReadouts(config, spec, values, bars).map((f) => {
+    const figures = figureReadouts(config, spec, values, bars, country).map((f) => {
       const said = f.text ?? (f.needs === null ? 'no value' : `needs ${f.needs} sessions`);
       return f.label === null ? said : `${f.label} ${said}`;
     });
@@ -121,15 +144,21 @@ export type TableCells = Record<string, string | null>;
  * The visible indicators' figures as cells, from the same readings and the same wording as the legend, so the table and
  * the legend can never disagree. The columns are the cells of the latest bar; a row's values are the cells of its own.
  */
-export function indicatorCells(configs: readonly IndicatorConfig[], readouts: IndicatorReadouts, bars: number): IndicatorCell[] {
+export function indicatorCells(
+  configs: readonly IndicatorConfig[],
+  readouts: IndicatorReadouts,
+  bars: number,
+  country: Country = COUNTRIES.in,
+): IndicatorCell[] {
   return configs.flatMap((config) => {
     const spec = specFor(config);
     if (!spec || !config.visible || config.id === FORMULA_PREVIEW_ID) return [];
-    const title = indicatorTitle(spec.label, config.params);
+    if (!country.hasDelivery && DELIVERY_INDICATOR_KINDS.has(config.kind)) return [];
+    const title = indicatorTitle(indicatorDisplayLabel(spec, country), config.params);
     const values = readouts[config.id] ?? [];
     // The table's own Delivery % column is this figure, and a spike is a marker on that same figure: neither is a column of its own.
     if (ALREADY_COLUMNS.has(config.kind)) return [];
-    return figureReadouts(config, spec, values, bars).map((f) => ({
+    return figureReadouts(config, spec, values, bars, country).map((f) => ({
       id: `${config.id}:${f.key}`,
       label: f.label === null ? title : `${title} ${f.label}`,
       text: f.text,

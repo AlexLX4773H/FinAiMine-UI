@@ -5,15 +5,28 @@ export interface Country {
   label: string;
   short: string;
   currency: 'INR' | 'USD';
+  locale: 'en-IN' | 'en-US';
   timeZone: string;
   timeLabel: 'IST' | 'ET';
   indexName: string;
   indexShort: string;
   indexId: 'nifty50' | 'sp500';
+  indexField: 'nifty' | 'index';
   exchange: string;
+  closeLabel: string;
+  holidayName: string;
+  ownershipTitle: string;
+  filingsSource: string;
+  financialUnit: string;
+  financialFooter: string;
+  financialUnitWord: string;
+  trackingExample: string;
   hasFunds: boolean;
   hasPortfolio: boolean;
   hasDelivery: boolean;
+  hasFaceValue: boolean;
+  hasNotice: boolean;
+  fiscalYearByEndDate: boolean;
 }
 
 export const COUNTRIES: Record<CountryId, Country> = {
@@ -22,30 +35,56 @@ export const COUNTRIES: Record<CountryId, Country> = {
     label: 'India',
     short: 'IN',
     currency: 'INR',
+    locale: 'en-IN',
     timeZone: 'Asia/Kolkata',
     timeLabel: 'IST',
     indexName: 'Nifty 50',
-    indexShort: 'Nifty 50',
+    indexShort: 'Nifty',
     indexId: 'nifty50',
+    indexField: 'nifty',
     exchange: 'NSE',
+    closeLabel: 'NSE close',
+    holidayName: 'NSE holidays',
+    ownershipTitle: 'Shareholding',
+    filingsSource: 'NSE filings',
+    financialUnit: '₹ Cr',
+    financialFooter: 'Values in ₹ Cr · Source: NSE filings',
+    financialUnitWord: 'crore rupees',
+    trackingExample: 'TATAPOWER',
     hasFunds: true,
     hasPortfolio: true,
     hasDelivery: true,
+    hasFaceValue: true,
+    hasNotice: false,
+    fiscalYearByEndDate: false,
   },
   us: {
     id: 'us',
     label: 'United States',
     short: 'US',
     currency: 'USD',
+    locale: 'en-US',
     timeZone: 'America/New_York',
     timeLabel: 'ET',
     indexName: 'S&P 500',
     indexShort: 'S&P 500',
     indexId: 'sp500',
+    indexField: 'index',
     exchange: 'NYSE / Nasdaq',
+    closeLabel: 'US close',
+    holidayName: 'US market holidays',
+    ownershipTitle: 'Ownership',
+    filingsSource: 'SEC filings',
+    financialUnit: '$ M',
+    financialFooter: 'Values in US dollars · Source: SEC filings',
+    financialUnitWord: 'US dollars',
+    trackingExample: 'AAPL',
     hasFunds: false,
     hasPortfolio: false,
     hasDelivery: false,
+    hasFaceValue: false,
+    hasNotice: true,
+    fiscalYearByEndDate: true,
   },
 };
 

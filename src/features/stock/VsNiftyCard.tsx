@@ -1,15 +1,15 @@
 import { useMemo, useState, type PointerEvent } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
 import { PanelError } from '../../components/PanelError';
 import { Skeleton } from '../../components/Skeleton';
 import type { IndexBar, StockBar } from '../../data/contract';
-import { fullDate, pct, weekdayDate } from '../../lib/format';
+import { fullDate, weekdayDate } from '../../lib/format';
+import { useMoney } from '../../lib/money';
 import type { VisibleRange } from '../chart/engine';
 import { Explain } from '../glossary/Explain';
 import styles from './VsNiftyCard.module.css';
-
-const NOT_ENOUGH = 'Needs at least two sessions that both the stock and the Nifty 50 closed on, inside the range on screen';
 
 const WIDTH = 288;
 const HEIGHT = 88;
@@ -85,6 +85,10 @@ interface CardProps {
  * that claims another period.
  */
 export function VsNiftyCard({ symbol, bars, nifty, range }: CardProps) {
+  const country = useCountry();
+  const money = useMoney();
+  const indexName = country.indexName;
+  const notEnough = `Needs at least two sessions that both the stock and the ${indexName} closed on, inside the range on screen`;
   const [hover, setHover] = useState<number | null>(null);
   const niftyBars = nifty.status === 'success' ? nifty.bars : null;
   // Measured again only when what it measures changes: the pointer moving over the plot only changes `hover`.
@@ -92,14 +96,14 @@ export function VsNiftyCard({ symbol, bars, nifty, range }: CardProps) {
   switch (nifty.status) {
     case 'pending':
       return (
-        <div role="status" aria-busy="true" aria-label="Loading the Nifty 50 history">
+        <div role="status" aria-busy="true" aria-label={`Loading the ${indexName} history`}>
           <Skeleton height={168} />
         </div>
       );
     case 'error':
       return (
         <div className={styles.card}>
-          <p className={styles.line}>The Nifty 50 history did not load, so {symbol} has nothing to be compared with.</p>
+          <p className={styles.line}>{`The ${indexName} history did not load, so ${symbol} has nothing to be compared with.`}</p>
           <PanelError error={nifty.error} onRetry={nifty.onRetry} dataUpdatedAt={nifty.dataUpdatedAt} />
         </div>
       );
@@ -111,7 +115,7 @@ export function VsNiftyCard({ symbol, bars, nifty, range }: CardProps) {
     }
   }
   if (range === null && bars.length > 0) return <Skeleton height={168} />;
-  if (m === null) return <p className={styles.line}><Missing reason={NOT_ENOUGH} /></p>;
+  if (m === null) return <p className={styles.line}><Missing reason={notEnough} /></p>;
 
   const all = m.points.flatMap((p) => [p.stock, p.nifty, 0]);
   const lo = Math.min(...all);
@@ -127,13 +131,13 @@ export function VsNiftyCard({ symbol, bars, nifty, range }: CardProps) {
     setHover(Math.round(share * (m.points.length - 1)));
   };
 
-  const label = `${symbol} ${pct(m.stockPct)} and Nifty 50 ${pct(m.niftyPct)} from ${fullDate(m.from)} to ${fullDate(m.to)}, both measured from the first session`;
+  const label = `${symbol} ${money.pct(m.stockPct)} and ${indexName} ${money.pct(m.niftyPct)} from ${fullDate(m.from)} to ${fullDate(m.to)}, both measured from the first session`;
   return (
     <div className={styles.card}>
       <p className={styles.span}>
         {at ? (
           <>
-            {weekdayDate(at.date)}: {symbol} {pct(at.stock)}, Nifty 50 {pct(at.nifty)}
+            {weekdayDate(at.date)}: {symbol} {money.pct(at.stock)}, {indexName} {money.pct(at.nifty)}
           </>
         ) : (
           <>
@@ -185,14 +189,14 @@ export function VsNiftyCard({ symbol, bars, nifty, range }: CardProps) {
             <line className={styles.stock} x1="0" x2="24" y1="4" y2="4" strokeWidth={STOCK_STROKE} />
           </svg>
           <span>{symbol}</span>
-          <span className={styles.figure}>{pct(m.stockPct)}</span>
+          <span className={styles.figure}>{money.pct(m.stockPct)}</span>
         </li>
         <li>
           <svg className={styles.swatch} width="24" height="8" aria-hidden="true">
             <line className={styles.nifty} x1="0" x2="24" y1="4" y2="4" strokeWidth={NIFTY_STROKE} strokeDasharray={NIFTY_DASH} />
           </svg>
-          <span>Nifty 50</span>
-          <span className={styles.figure}>{pct(m.niftyPct)}</span>
+          <span>{indexName}</span>
+          <span className={styles.figure}>{money.pct(m.niftyPct)}</span>
         </li>
       </ul>
       <p className={styles.excess}>
@@ -200,7 +204,7 @@ export function VsNiftyCard({ symbol, bars, nifty, range }: CardProps) {
           <Change value={m.excess} pts />
         </span>
         <Explain term="vs_nifty" value={m.excess}>
-          vs Nifty 50
+          {`vs ${indexName}`}
         </Explain>
         {/* The figure's own period, so it is never read as the one session of the header's. It is the dates measured, so it follows a zoom or a pan. */}
         <span className={styles.period}>

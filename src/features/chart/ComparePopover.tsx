@@ -1,6 +1,8 @@
 import * as Popover from '@radix-ui/react-popover';
 import { GitCompareArrows, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { Country } from '../../app/country/country';
+import { useCountry } from '../../app/country/CountryContext';
 import { Tip } from '../../app/layout/Tip';
 import menu from '../../components/menu.module.css';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
@@ -8,13 +10,12 @@ import { useFunds, useSearch } from '../../data/queries';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { noMatchCopy } from '../search/CommandPalette';
 import { instrumentFromResult, type Instrument } from '../search/paletteEntries';
-import { FULL_REASON, MAX_COMPARE, NIFTY_ID, NIFTY_LABEL, compareTarget, fundCompareId } from './compare';
+import { FULL_REASON, MAX_COMPARE, NIFTY_ID, compareTarget, fundCompareId } from './compare';
 import styles from './ComparePopover.module.css';
 import search from './IndicatorMenu.module.css';
 import toolbar from './Toolbar.module.css';
 
 const SEARCH_DEBOUNCE_MS = 120;
-const HINT = 'Type a stock or fund name.';
 const SEARCH_FAILED = "Search isn't available right now. Try again in a moment.";
 
 /** A series on the chart: what its chip shows. */
@@ -51,11 +52,11 @@ interface Option {
 const KIND_HEADING: Record<Instrument['type'], string> = { index: 'Index', stock: 'Stocks', fund: 'Funds' };
 const ORDER: readonly Instrument['type'][] = ['index', 'stock', 'fund'];
 
-/** A search result as something that can be compared. The Nifty is one id, wherever it comes from. */
-function optionOf(item: Instrument): Option {
+/** A search result as something that can be compared. The benchmark index is one id, wherever it comes from. */
+function optionOf(item: Instrument, country: Country): Option {
   switch (item.type) {
     case 'index':
-      return { id: NIFTY_ID, kind: 'index', primary: NIFTY_LABEL, secondary: 'Index' };
+      return { id: NIFTY_ID, kind: 'index', primary: country.indexName, secondary: 'Index' };
     case 'stock':
       return { id: item.id.toUpperCase(), kind: 'stock', primary: item.id, secondary: item.name };
     case 'fund':
@@ -79,6 +80,7 @@ function Swatch({ color, dashed }: { color: string; dashed: boolean }) {
 const fundOwn = (id: string): string => (compareTarget(id).kind === 'fund' ? id : id.toUpperCase());
 
 function CompareContent({ symbol, chips, onChange, container }: ComparePopoverProps) {
+  const country = useCountry();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [said, setSaid] = useState('');
@@ -90,12 +92,16 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
   const idsKey = ids.join('|');
   const full = chips.length >= MAX_COMPARE;
   const niftyOn = ids.includes(NIFTY_ID);
+  const indexLabel = country.indexName;
+  const hint = country.hasFunds ? 'Type a stock or fund name.' : 'Type a stock name.';
+  const searchLabel = country.hasFunds ? 'Search stocks and funds to compare' : 'Search stocks to compare';
+  const searchPlaceholder = country.hasFunds ? 'Search stocks and funds' : 'Search stocks';
 
   const text = query.trim();
   const asked = useDebouncedValue(text, SEARCH_DEBOUNCE_MS);
   const settled = asked === text;
   const found = useSearch(asked);
-  const funds = useFunds();
+  const funds = useFunds(country.hasFunds);
   const searching = text !== '' && (!settled || found.isPending) && !found.isError;
   const failed = text !== '' && settled && found.isError;
 
@@ -105,11 +111,13 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
     // A stock's symbol is upper case; a fund's id (`fund:<code>`) is kept as it is, like the options' ids.
     const own = fundOwn(symbol);
     return found.data.results
-      .map((result) => optionOf(instrumentFromResult(result)))
+      .filter((result) => country.hasFunds || result.kind !== 'fund')
+      .map((result) => optionOf(instrumentFromResult(result, country), country))
       .filter((option) => option.id !== own && !ids.includes(option.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `ids` is rebuilt every render from `chips`: its content (idsKey) is what matters
-  }, [full, text, settled, found.data, symbol, idsKey]);
-  const groups = ORDER.map((kind) => ({ kind, options: options.filter((o) => o.kind === kind) })).filter((g) => g.options.length > 0);
+  }, [full, text, settled, found.data, symbol, idsKey, country]);
+  const order = country.hasFunds ? ORDER : ORDER.filter((kind) => kind !== 'fund');
+  const groups = order.map((kind) => ({ kind, options: options.filter((o) => o.kind === kind) })).filter((g) => g.options.length > 0);
   const flat = groups.flatMap((g) => g.options);
   const current = flat[Math.min(active, flat.length - 1)];
   const resultsKey = flat.map((o) => o.id).join('|');
@@ -189,11 +197,11 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
                 aria-disabled={full && !niftyOn ? true : undefined}
                 onClick={() => {
                   if (niftyOn) remove(chips.find((c) => c.id === NIFTY_ID) as CompareChip);
-                  else add(NIFTY_ID, NIFTY_LABEL);
+                  else add(NIFTY_ID, indexLabel);
                 }}
               >
                 <Swatch color="var(--silver)" dashed />
-                {NIFTY_LABEL}
+                {indexLabel}
               </button>
             </Tip>
           </li>
@@ -237,8 +245,8 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
             aria-describedby={full ? fullId : undefined}
             // Nothing can be added, so nothing is typed; it stays focusable so the reason is reachable.
             readOnly={full}
-            aria-label="Search stocks and funds to compare"
-            placeholder="Search stocks and funds"
+            aria-label={searchLabel}
+            placeholder={searchPlaceholder}
             autoComplete="off"
             spellCheck={false}
             value={query}
@@ -289,10 +297,10 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
               ))}
             </div>
           ))}
-        {!full && text === '' && <p className={search.empty}>{HINT}</p>}
+        {!full && text === '' && <p className={search.empty}>{hint}</p>}
         {searching && <p className={search.empty}>Searching…</p>}
         {failed && <p className={search.empty}>{SEARCH_FAILED}</p>}
-        {noMatch && !full && <p className={search.empty}>{noMatchCopy(text, funds.data?.funds.length)}</p>}
+        {noMatch && !full && <p className={search.empty}>{noMatchCopy(text, funds.data?.funds.length, country)}</p>}
       </div>
       <VisuallyHidden>
         <span role="status">{said}</span>
@@ -303,7 +311,11 @@ function CompareContent({ symbol, chips, onChange, container }: ComparePopoverPr
 
 /** Adds a stock, a fund or the Nifty 50 to the chart as a line on a percentage scale: up to four, from a search or one click. */
 export function ComparePopover(props: ComparePopoverProps) {
+  const country = useCountry();
   const { chips, container, symbol, name = symbol, unavailable } = props;
+  const triggerTip = country.hasFunds
+    ? `Compare with another stock, a fund or the ${country.indexName}`
+    : `Compare with another stock or the ${country.indexName}`;
   if (unavailable !== undefined) {
     return (
       <Tip label={unavailable} side="bottom" container={container}>
@@ -324,7 +336,7 @@ export function ComparePopover(props: ComparePopoverProps) {
   }
   return (
     <Popover.Root>
-      <Tip label="Compare with another stock, a fund or the Nifty 50" side="bottom" container={container}>
+      <Tip label={triggerTip} side="bottom" container={container}>
         <Popover.Trigger className={toolbar.trigger} data-core="" data-count={chips.length > 0 ? '' : undefined}>
           <GitCompareArrows size={14} strokeWidth={1.5} aria-hidden />
           <span className={toolbar.label}>Compare</span>

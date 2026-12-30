@@ -5,6 +5,8 @@ import { env } from '../../env';
 import { useShortcut } from '../../lib/keys';
 import { usePref } from '../../lib/prefs/usePref';
 import Unavailable from '../../pages/Unavailable';
+import { DataNotice } from '../../components/DataNotice';
+import { useCountry } from '../country/CountryContext';
 import { useServiceStatus } from '../services/serviceStatus';
 import styles from './AppShell.module.css';
 import { effectiveDock, effectiveSidebar, useBand } from './bands';
@@ -34,6 +36,7 @@ function useViewportWidth(): number {
 
 /** The frame every page lives in: top bar, service status banner, sidebar (or bottom bar on mobile), the page, and the dock. */
 export function AppShell() {
+  const country = useCountry();
   const band = useBand();
   const viewportWidth = useViewportWidth();
   useDocumentTitle();
@@ -165,7 +168,10 @@ export function AppShell() {
             {dataOutage ? (
               <Unavailable embedded onRetry={retryData} busy={services.checking || me.isFetching} />
             ) : (
-              <Outlet />
+              <>
+                <Outlet />
+                {country.hasNotice && <DataNotice />}
+              </>
             )}
           </main>
           {!dataOutage && dock === 'open' && (

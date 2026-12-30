@@ -1,3 +1,4 @@
+import { COUNTRIES, type Country } from '../../app/country/country';
 import { CompanyLogo } from '../../components/CompanyLogo';
 import { Change } from '../../components/Change';
 import type { Column } from '../../components/DataTable';
@@ -7,7 +8,7 @@ import { SpikeMark } from '../../components/SpikeMark';
 import { Star } from '../../components/Star';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { Spark, StockRow } from '../../data/contract';
-import { inr, inrBig, num } from '../../lib/format';
+import { moneyFor, type MoneyFormatters } from '../../lib/money';
 import { SCREENER_COLUMN_IDS, isScreenerColumnId, type ScreenerColumnId } from './columnIds';
 import styles from './columns.module.css';
 
@@ -43,6 +44,12 @@ export const CHOOSABLE_LABELS: Partial<Record<ScreenerColumnId, string>> = {
 };
 
 export const CHOOSABLE_IDS: readonly ScreenerColumnId[] = SCREENER_COLUMN_IDS.filter((id) => id in CHOOSABLE_LABELS);
+
+/** Label for a choosable column in the given country. */
+export function choosableLabel(id: ScreenerColumnId, country: Country = COUNTRIES.in): string {
+  if (id === 'excess_1m_pts') return `vs ${country.indexShort} 1M`;
+  return CHOOSABLE_LABELS[id] ?? id;
+}
 
 /** Choosable column ids filtered for the signed-in user's prediction visibility and active country. */
 export function choosableColumnIds(showModel: boolean, showDelivery = true): readonly ScreenerColumnId[] {
@@ -134,7 +141,7 @@ function modelCell(r: StockRow) {
   return <Change value={r.model.predicted_return_pct} pct glyph missingReason={NO_MODEL} />;
 }
 
-function deliveryCell(r: StockRow) {
+function deliveryCell(r: StockRow, money: MoneyFormatters) {
   if (r.delivery_pct == null) {
     return (
       <span className={styles.delivery}>
@@ -145,13 +152,13 @@ function deliveryCell(r: StockRow) {
   }
   return (
     <span className={styles.delivery}>
-      {`${num(r.delivery_pct, 1)}%`}
+      {`${money.num(r.delivery_pct, 1)}%`}
       <span className={styles.markSlot}>{r.delivery_spike && <SpikeMark />}</span>
     </span>
   );
 }
 
-function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
+function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money: MoneyFormatters): Column<StockRow> {
   switch (id) {
     case 'symbol':
       return {
@@ -180,7 +187,7 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
         title: (r) => r.name,
       };
     case 'close':
-      return figure(id, 'Close', 'close', (r) => r.close, (v) => inr(v), NOT_THERE);
+      return figure(id, 'Close', 'close', (r) => r.close, (v) => money.price(v), NOT_THERE);
     case 'ret_1d_pct':
       return percent(id, '1D', (r) => r.ret_1d_pct, 'day_change');
     case 'ret_1w_pct':
@@ -192,21 +199,21 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
     case 'excess_1m_pts':
       return {
         id,
-        header: 'vs Nifty 1M',
+        header: `vs ${country.indexShort} 1M`,
         term: 'vs_nifty',
         align: 'right',
         cell: (r) => <Change value={r.excess_1m_pts} pts glyph missingReason={NOT_THERE} />,
         sortValue: (r) => r.excess_1m_pts,
       };
     case 'rsi_14':
-      return figure(id, 'RSI', 'rsi_14', (r) => r.rsi_14, (v) => num(v, 1), NOT_THERE);
+      return figure(id, 'RSI', 'rsi_14', (r) => r.rsi_14, (v) => money.num(v, 1), NOT_THERE);
     case 'delivery_pct':
       return {
         id,
         header: 'Delivery %',
         term: 'delivery_pct',
         align: 'right',
-        cell: deliveryCell,
+        cell: (r) => deliveryCell(r, money),
         sortValue: (r) => r.delivery_pct,
       };
     case 'sentiment_7d':
@@ -230,13 +237,13 @@ function definition(id: ScreenerColumnId, nifty: Spark): Column<StockRow> {
         sortValue: (r) => (r.model?.beats_baseline ? r.model.predicted_return_pct : null),
       };
     case 'pe':
-      return figure(id, 'P/E', 'pe', (r) => r.pe, (v) => num(v, 1), NOT_YET);
+      return figure(id, 'P/E', 'pe', (r) => r.pe, (v) => money.num(v, 1), NOT_YET);
     case 'market_cap':
-      return figure(id, 'Market cap', 'market_cap', (r) => r.market_cap, inrBig, NOT_YET);
+      return figure(id, 'Market cap', 'market_cap', (r) => r.market_cap, money.big, NOT_YET);
     case 'volatility_20d_pct':
-      return figure(id, 'Volatility 20D', 'volatility_20d', (r) => r.volatility_20d_pct, (v) => `${num(v, 1)}%`, NOT_THERE);
+      return figure(id, 'Volatility 20D', 'volatility_20d', (r) => r.volatility_20d_pct, (v) => `${money.num(v, 1)}%`, NOT_THERE);
     case 'pos_52w':
-      return figure(id, '52-week position', 'range_52w', (r) => r.pos_52w, (v) => `${num(v * 100, 0)}%`, NOT_THERE);
+      return figure(id, '52-week position', 'range_52w', (r) => r.pos_52w, (v) => `${money.num(v * 100, 0)}%`, NOT_THERE);
     case 'spark_30':
       return {
         id,
@@ -265,6 +272,7 @@ const STAR: Column<StockRow> = {
 };
 
 /** The table's columns for these ids (already in table order), after the star. `nifty` is the index line under each sparkline. */
-export function buildColumns(ids: readonly ScreenerColumnId[], nifty: Spark): Column<StockRow>[] {
-  return [STAR, ...ids.map((id) => definition(id, nifty))];
+export function buildColumns(ids: readonly ScreenerColumnId[], nifty: Spark, country: Country = COUNTRIES.in): Column<StockRow>[] {
+  const money = moneyFor(country);
+  return [STAR, ...ids.map((id) => definition(id, nifty, country, money))];
 }

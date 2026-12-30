@@ -1,5 +1,7 @@
+import { COUNTRIES, type Country } from '../../app/country/country';
 import type { FundRow, Spark, StockRow } from '../../data/contract';
-import { inr, navFmt } from '../../lib/format';
+import { navFmt } from '../../lib/format';
+import { moneyFor } from '../../lib/money';
 import type { WatchItem } from '../../lib/prefs/schema';
 
 export const keyOf = (item: WatchItem) => `${item.kind}:${item.id}`;
@@ -28,7 +30,8 @@ export interface Lookups {
 const NO_CHANGE = 'No change for the day';
 
 /** How a saved item reads against the data. An item the data no longer has still shows, by its id. */
-export function show(item: WatchItem, data: Lookups): Shown {
+export function show(item: WatchItem, data: Lookups, country: Country = COUNTRIES.in): Shown {
+  const money = moneyFor(country);
   const base: Shown = {
     state: 'loading',
     label: item.id,
@@ -55,7 +58,7 @@ export function show(item: WatchItem, data: Lookups): Shown {
       label: row.symbol,
       sub: row.name,
       to: `/stocks/${encodeURIComponent(row.symbol)}`,
-      last: row.close == null ? null : inr(row.close),
+      last: row.close == null ? null : money.price(row.close),
       lastReason: 'No close for this session',
       change: row.ret_1d_pct,
       spark: row.spark_30,

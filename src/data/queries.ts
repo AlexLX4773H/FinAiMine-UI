@@ -219,7 +219,8 @@ export function useIndexHistory() {
   });
 }
 
-export const useFunds = () => useQuery({ queryKey: ['funds'], queryFn: () => dataSource.funds() });
+export const useFunds = (enabled = true) =>
+  useQuery({ queryKey: ['funds'], queryFn: () => dataSource.funds(), enabled });
 
 export const useFund = (code: string) =>
   useQuery({ queryKey: ['fund', code], queryFn: () => dataSource.fund(code) });

@@ -1,8 +1,9 @@
 import * as Popover from '@radix-ui/react-popover';
 import { useCallback, useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { usePref } from '../../lib/prefs/usePref';
 import styles from './Explain.module.css';
-import { TERMS, type TermId } from './terms';
+import { termsFor, type TermId } from './terms';
 
 /** How long the pointer rests on the label before the popover opens, and how long it may be away before it closes. */
 const HOVER_OPEN_MS = 400;
@@ -26,8 +27,9 @@ interface ExplainProps {
  * elements are invalid and the inner one would swallow the outer one's clicks. Put it on the label beside them.
  */
 export function Explain({ term, value, container, children }: ExplainProps) {
+  const country = useCountry();
   const [{ explanations }] = usePref('prefs');
-  const entry = TERMS[term];
+  const entry = termsFor(country)[term];
   const reading = entry.read && value != null && Number.isFinite(value) ? entry.read(value) : null;
 
   const [open, setOpen] = useState(false);

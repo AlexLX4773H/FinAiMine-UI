@@ -4,6 +4,8 @@ import { useOverview } from '../../data/queries';
 import { env } from '../../env';
 import { isIsoDate, isStale, istDate } from '../../lib/freshness';
 import { sessionDate, shortDate, weekdayDate } from '../../lib/format';
+import type { Country } from '../country/country';
+import { useCountry } from '../country/CountryContext';
 import { useServiceStatus } from '../services/serviceStatus';
 import styles from './FreshnessPill.module.css';
 import { Tip } from './Tip';
@@ -13,19 +15,18 @@ export type Freshness = 'fresh' | 'stale' | 'loading' | 'unknown';
 const CHECK_EVERY_MS = 60_000;
 
 /** The widest fresh answer (two-digit day, Wednesday): what the pill reserves while it is still checking. */
-const LOADED_SIZER = 'NSE close \u00b7 Wed 30 Dec';
 const LOADED_SIZER_SHORT = '! 30 Dec';
 
-/** The current moment, replaced only when the date in India changes, so a tab left open past midnight there is re-judged. */
-function useToday(): Date {
+/** The current moment, replaced only when the date in the market's time zone changes, so a tab left open past midnight there is re-judged. */
+function useToday(timeZone: string): Date {
   const [today, setToday] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => {
       const now = new Date();
-      setToday((prev) => (istDate(prev) === istDate(now) ? prev : now));
+      setToday((prev) => (istDate(prev, timeZone) === istDate(now, timeZone) ? prev : now));
     }, CHECK_EVERY_MS);
     return () => clearInterval(id);
-  }, []);
+  }, [timeZone]);
   return today;
 }
 
@@ -36,10 +37,10 @@ interface Shown {
   tip: string;
 }
 
-function describe(state: Freshness, asOf: string | null, short: boolean): Shown {
+function describe(state: Freshness, asOf: string | null, short: boolean, country: Country): Shown {
   switch (state) {
     case 'fresh': {
-      const full = `NSE close \u00b7 ${weekdayDate(asOf)}`;
+      const full = `${country.closeLabel} \u00b7 ${weekdayDate(asOf)}`;
       return {
         text: short ? shortDate(asOf) : full,
         full,
@@ -54,7 +55,7 @@ function describe(state: Freshness, asOf: string | null, short: boolean): Shown 
         full,
         tip:
           `The latest session in the data is ${sessionDate(asOf)}, and a trading day has passed since. ` +
-          "The daily update hasn't added it yet. FinAiMine doesn't know NSE holidays, so on a holiday this can show a day early.",
+          `The daily update hasn't added it yet. FinAiMine doesn't know ${country.holidayName}, so on a holiday this can show a day early.`,
       };
     }
     case 'loading':
@@ -78,25 +79,27 @@ function describe(state: Freshness, asOf: string | null, short: boolean): Shown 
 
 /** How old the data is. Always shown: it is how the app stays honest about what it is looking at. */
 export function FreshnessPill({ short }: { short: boolean }) {
+  const country = useCountry();
   const { dataUnavailable } = useServiceStatus();
   const overview = useOverview(env.dataMode === 'api', !dataUnavailable);
-  const today = useToday();
+  const today = useToday(country.timeZone);
   const asOf = dataUnavailable ? null : (overview.data?.as_of ?? null);
 
   let state: Freshness;
   // Sample data is fixed in time and says so in its ribbon, so it is never reported as late.
   if (dataUnavailable) state = 'unknown';
-  else if (asOf !== null && isIsoDate(asOf)) state = env.dataMode !== 'sample' && isStale(asOf, today) ? 'stale' : 'fresh';
+  else if (asOf !== null && isIsoDate(asOf)) state = env.dataMode !== 'sample' && isStale(asOf, today, country.timeZone) ? 'stale' : 'fresh';
   else if (overview.isPending) state = 'loading';
   else state = 'unknown';
 
-  const shown = describe(state, asOf, short);
+  const shown = describe(state, asOf, short, country);
+  const loadedSizer = `${country.closeLabel} \u00b7 Wed 30 Dec`;
   // While it checks, the pill already has the width of the usual answer (the widest date), so the answer arriving does not move it.
   const text =
     state === 'loading' ? (
       <span className={styles.hold}>
         <span className={styles.sizer} aria-hidden>
-          {short ? LOADED_SIZER_SHORT : LOADED_SIZER}
+          {short ? LOADED_SIZER_SHORT : loadedSizer}
         </span>
         <span className={styles.holding}>{shown.text}</span>
       </span>

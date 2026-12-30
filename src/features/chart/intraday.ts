@@ -26,54 +26,72 @@ export function sessionsForRange(range: RangeKey): IntradaySessions | null {
   return null;
 }
 
-const IST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Kolkata',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
+const DEFAULT_TIME_ZONE = 'Asia/Kolkata';
 
-const IST_TIME_FMT = new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-const IST_SHORT_DATE_FMT = new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata',
-  day: 'numeric',
-  month: 'short',
-});
-
-const IST_WEEKDAY_FMT = new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata',
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-});
-
-export function istDateFromEpochMs(ms: number): string {
-  return IST_DATE_FMT.format(new Date(ms));
+interface ZoneFormatters {
+  date: Intl.DateTimeFormat;
+  time: Intl.DateTimeFormat;
+  shortDate: Intl.DateTimeFormat;
+  weekday: Intl.DateTimeFormat;
 }
 
-export function formatIstTimeFromMs(ms: number): string {
-  return IST_TIME_FMT.format(new Date(ms));
+const formattersByZone = new Map<string, ZoneFormatters>();
+
+function zoneFormatters(timeZone: string): ZoneFormatters {
+  let f = formattersByZone.get(timeZone);
+  if (!f) {
+    f = {
+      date: new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }),
+      time: new Intl.DateTimeFormat('en-IN', {
+        timeZone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }),
+      shortDate: new Intl.DateTimeFormat('en-IN', {
+        timeZone,
+        day: 'numeric',
+        month: 'short',
+      }),
+      weekday: new Intl.DateTimeFormat('en-IN', {
+        timeZone,
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      }),
+    };
+    formattersByZone.set(timeZone, f);
+  }
+  return f;
 }
 
-export function formatIstShortDateFromMs(ms: number): string {
-  return IST_SHORT_DATE_FMT.format(new Date(ms));
+export function istDateFromEpochMs(ms: number, timeZone = DEFAULT_TIME_ZONE): string {
+  return zoneFormatters(timeZone).date.format(new Date(ms));
 }
 
-export function formatIstDateTimeFromMs(ms: number): string {
-  return `${IST_WEEKDAY_FMT.format(new Date(ms))}, ${IST_TIME_FMT.format(new Date(ms))}`;
+export function formatIstTimeFromMs(ms: number, timeZone = DEFAULT_TIME_ZONE): string {
+  return zoneFormatters(timeZone).time.format(new Date(ms));
 }
 
-export function formatIstClockIso(iso: string | null | undefined): string | null {
+export function formatIstShortDateFromMs(ms: number, timeZone = DEFAULT_TIME_ZONE): string {
+  return zoneFormatters(timeZone).shortDate.format(new Date(ms));
+}
+
+export function formatIstDateTimeFromMs(ms: number, timeZone = DEFAULT_TIME_ZONE): string {
+  const f = zoneFormatters(timeZone);
+  return `${f.weekday.format(new Date(ms))}, ${f.time.format(new Date(ms))}`;
+}
+
+export function formatIstClockIso(iso: string | null | undefined, timeZone = DEFAULT_TIME_ZONE): string | null {
   if (!iso) return null;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
-  return formatIstTimeFromMs(ms);
+  return formatIstTimeFromMs(ms, timeZone);
 }
 
 function present(values: Array<number | null>): number[] {
@@ -102,16 +120,16 @@ function mergeIntradayGroup(group: readonly IntradayBar[], date: string): Bar {
 }
 
 /**
- * Converts intraday API bars into chart `Bar` objects with IST `date` and UTC epoch-seconds `t`.
+ * Converts intraday API bars into chart `Bar` objects with session `date` in `timeZone` (defaults to IST) and UTC epoch-seconds `t`.
  * When `mergeTo15Min` is true (used for 1W = 5 sessions), merges 5-minute bars into 15-minute buckets
- * without ever crossing an IST session boundary.
+ * without ever crossing a session boundary in `timeZone`.
  */
-export function intradayToBars(bars: readonly IntradayBar[], mergeTo15Min: boolean): Bar[] {
+export function intradayToBars(bars: readonly IntradayBar[], mergeTo15Min: boolean, timeZone = DEFAULT_TIME_ZONE): Bar[] {
   if (bars.length === 0) return [];
   const sorted = [...bars].sort((a, b) => a.t - b.t);
   if (!mergeTo15Min) {
     return sorted.map((b) => ({
-      date: istDateFromEpochMs(b.t * 1000),
+      date: istDateFromEpochMs(b.t * 1000, timeZone),
       t: b.t,
       open: b.open,
       high: b.high,
@@ -129,7 +147,7 @@ export function intradayToBars(bars: readonly IntradayBar[], mergeTo15Min: boole
   let groupKey = '';
   let groupDate = '';
   for (const b of sorted) {
-    const date = istDateFromEpochMs(b.t * 1000);
+    const date = istDateFromEpochMs(b.t * 1000, timeZone);
     const bucket = Math.floor(b.t / 900) * 900;
     const key = `${date}:${bucket}`;
     if (group.length > 0 && key !== groupKey) {
@@ -160,23 +178,24 @@ export function nextPollDelayMs(
 /** Plain-wording status line shown near the chart legend on intraday views. */
 export function formatIntradayStatus(
   data: StockIntraday | undefined,
-  options: { isError?: boolean; retryAtMs?: number | null } = {},
+  options: { isError?: boolean; retryAtMs?: number | null; timeZone?: string } = {},
 ): string | null {
+  const timeZone = options.timeZone ?? DEFAULT_TIME_ZONE;
   if (options.isError) {
-    const retry = options.retryAtMs ? formatIstTimeFromMs(options.retryAtMs) : null;
+    const retry = options.retryAtMs ? formatIstTimeFromMs(options.retryAtMs, timeZone) : null;
     return retry ? `Couldn't refresh prices, trying again at ${retry}` : "Couldn't refresh prices";
   }
   if (!data) return null;
   if (data.status === 'none') return INTRADAY_NO_DATA_REASON;
   if (data.status === 'delayed') {
-    const next = formatIstClockIso(data.next_refresh_at);
+    const next = formatIstClockIso(data.next_refresh_at, timeZone);
     return next ? `Prices are delayed, trying again at ${next}` : 'Prices are delayed';
   }
   if (data.status === 'final' || data.market === 'closed') {
     const lastSession = data.sessions[data.sessions.length - 1];
     return lastSession ? `Market closed · ${weekdayDate(lastSession)}` : 'Market closed';
   }
-  const updated = formatIstClockIso(data.updated_at);
+  const updated = formatIstClockIso(data.updated_at, timeZone);
   const updatedMs = data.updated_at ? Date.parse(data.updated_at) : Number.NaN;
   const nextMs = data.next_refresh_at ? Date.parse(data.next_refresh_at) : Number.NaN;
   const diffMin = Number.isFinite(updatedMs) && Number.isFinite(nextMs) ? Math.round((nextMs - updatedMs) / 60_000) : null;

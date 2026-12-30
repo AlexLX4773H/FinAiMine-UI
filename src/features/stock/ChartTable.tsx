@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
-import { num, sessionDate, shares, shortDate, fullDate } from '../../lib/format';
+import { sessionDate, shortDate, fullDate } from '../../lib/format';
+import { useMoney } from '../../lib/money';
 import type { Interval } from '../../lib/prefs/schema';
 import { barKey, type Bar } from '../chart/bars';
 import { formatIstDateTimeFromMs } from '../chart/intraday';
@@ -23,7 +25,7 @@ interface ChartTableProps {
   symbol: string;
   /** A fund's NAVs: a date and a NAV to 4 decimals, with no open, high, low, volume or delivery. */
   nav?: boolean;
-  /** Intraday bars: shows IST timestamp instead of session date, and omits Delivery %. */
+  /** Intraday bars: shows timestamp in the active country's zone instead of session date, and omits Delivery %. */
   intraday?: boolean;
   interval: Interval;
   /** The bars on screen, oldest first, at the chart's bar size. */
@@ -43,6 +45,9 @@ const NO_COLUMNS: readonly TableColumn[] = [];
  * it only draws again when what it is given changes.
  */
 export const ChartTable = memo(function ChartTable({ symbol, nav = false, intraday = false, interval, bars, columns = NO_COLUMNS, cell }: ChartTableProps) {
+  const country = useCountry();
+  const money = useMoney();
+  const showDelivery = country.hasDelivery && !intraday;
   const [count, setCount] = useState(PAGE);
   const [said, setSaid] = useState('');
   const region = useRef<HTMLDivElement | null>(null);
@@ -95,7 +100,7 @@ export const ChartTable = memo(function ChartTable({ symbol, nav = false, intrad
           <caption className={styles.caption}>{caption}</caption>
           <thead>
             <tr>
-              <th scope="col">{intraday ? 'Time (IST)' : 'Date'}</th>
+              <th scope="col">{intraday ? `Time (${country.timeLabel})` : 'Date'}</th>
               {nav ? (
                 <th scope="col">NAV</th>
               ) : (
@@ -105,7 +110,7 @@ export const ChartTable = memo(function ChartTable({ symbol, nav = false, intrad
                   <th scope="col">Low</th>
                   <th scope="col">Close</th>
                   <th scope="col">Volume</th>
-                  {!intraday && <th scope="col">Delivery %</th>}
+                  {showDelivery && <th scope="col">Delivery %</th>}
                 </>
               )}
               {columns.map((c) => (
@@ -121,17 +126,17 @@ export const ChartTable = memo(function ChartTable({ symbol, nav = false, intrad
               const extra = columns.length > 0 && cell ? cell(key) : null;
               return (
                 <tr key={key}>
-                  <th scope="row">{b.t !== undefined ? formatIstDateTimeFromMs(b.t * 1000) : sessionDate(b.date)}</th>
+                  <th scope="row">{b.t !== undefined ? formatIstDateTimeFromMs(b.t * 1000, country.timeZone) : sessionDate(b.date)}</th>
                   {nav ? (
-                    <Cell value={b.close} text={(v) => num(v, 4)} />
+                    <Cell value={b.close} text={(v) => money.num(v, 4)} />
                   ) : (
                     <>
-                      <Cell value={b.open} text={(v) => num(v, 2)} />
-                      <Cell value={b.high} text={(v) => num(v, 2)} />
-                      <Cell value={b.low} text={(v) => num(v, 2)} />
-                      <Cell value={b.close} text={(v) => num(v, 2)} />
-                      <Cell value={b.volume} text={shares} />
-                      {!intraday && <Cell value={b.delivery_pct} text={(v) => `${num(v, 1)}%`} />}
+                      <Cell value={b.open} text={(v) => money.num(v, 2)} />
+                      <Cell value={b.high} text={(v) => money.num(v, 2)} />
+                      <Cell value={b.low} text={(v) => money.num(v, 2)} />
+                      <Cell value={b.close} text={(v) => money.num(v, 2)} />
+                      <Cell value={b.volume} text={money.shares} />
+                      {showDelivery && <Cell value={b.delivery_pct} text={(v) => `${money.num(v, 1)}%`} />}
                     </>
                   )}
                   {columns.map((c) => {

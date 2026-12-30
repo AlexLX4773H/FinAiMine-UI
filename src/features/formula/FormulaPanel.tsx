@@ -15,6 +15,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { Tip } from '../../app/layout/Tip';
 import { Segmented } from '../../components/Segmented';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
@@ -25,6 +26,7 @@ import { SERIES_NAMES as COLOUR_NAMES } from '../chart/indicators/catalog';
 import { seriesPalette } from '../chart/theme';
 import { compile } from './compile';
 import { MAX_FORMULA_LENGTH } from './errors';
+import { usesSeries } from './parse';
 import {
   applySuggestion,
   duplicateOf,
@@ -126,6 +128,7 @@ interface Settled {
 
 /** The formula editor: a non-modal panel under the chart, with a live preview and the way to keep what is written. */
 export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, container, id }: FormulaPanelProps) {
+  const country = useCountry();
   const [library, updateLibrary, libraryStatus] = usePref('formulas');
   const palette = useMemo(() => seriesPalette(), []);
   const [name, setName] = useState('');
@@ -168,7 +171,7 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
     return () => clearTimeout(timer);
   }, [name, expr, plotIn, style, color, width]);
 
-  const checked = useMemo(() => (settled.expr.trim() === '' ? null : compile(settled.expr)), [settled.expr]);
+  const checked = useMemo(() => (settled.expr.trim() === '' ? null : compile(settled.expr, country)), [settled.expr, country]);
 
   // Only a formula that parses is drawn. While the text is wrong (mid-typing) the last good one stays, and the error
   // says what is wrong; an empty box has nothing to show.
@@ -206,7 +209,7 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
     boxRef.current?.setSelectionRange(at, at);
   });
 
-  const suggestions = suggestionsAt(expr, caret);
+  const suggestions = suggestionsAt(expr, caret, country);
   const items = suggestions.items;
   const listOpen = focused && !dismissed && items.length > 0;
   const current = Math.min(active, items.length - 1);
@@ -220,8 +223,12 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
   const problem = useMemo(() => {
     if (listOpen) return null;
     if (settled.expr.trim() === '') return tried ? { message: 'Type a formula to plot.', pos: null } : null;
-    return checked && !checked.ok ? { message: checked.error.message, pos: checked.error.pos } : null;
-  }, [listOpen, settled.expr, checked, tried]);
+    if (checked && !checked.ok) return { message: checked.error.message, pos: checked.error.pos };
+    if (!country.hasDelivery && usesSeries(settled.expr, 'delivery_pct')) {
+      return { message: "This figure isn't available for US stocks.", pos: null };
+    }
+    return null;
+  }, [listOpen, settled.expr, checked, tried, country.hasDelivery]);
   // The marked character is only right while the text is the text that was checked.
   const errorAt = problem?.pos != null && settled.expr === expr ? problem.pos - 1 : null;
   const snippet = problem?.pos != null ? errorSnippet(settled.expr, problem.pos) : null;
@@ -273,8 +280,12 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
   const readFormula = (): SavedFormula | null => {
     setTried(true);
     setSettled(live);
-    const result = expr.trim() === '' ? null : compile(expr);
+    const result = expr.trim() === '' ? null : compile(expr, country);
     if (result === null || !result.ok) {
+      boxRef.current?.focus();
+      return null;
+    }
+    if (!country.hasDelivery && usesSeries(expr, 'delivery_pct')) {
       boxRef.current?.focus();
       return null;
     }
@@ -345,9 +356,12 @@ export function FormulaPanel({ onPreview, onPlot, onClose, defaultColor, contain
 
   const loading = libraryStatus === 'loading';
   const describedBy = problem ? errorId : hintId;
+  const fieldsHint = country.hasDelivery
+    ? `open, high, low, close, volume, delivery_pct, ${country.indexField}`
+    : `open, high, low, close, volume, ${country.indexField}`;
   const hint =
     expr.trim() === ''
-      ? 'Fields: open, high, low, close, volume, delivery_pct, nifty. Type a letter to see the functions.'
+      ? `Fields: ${fieldsHint}. Type a letter to see the functions.`
       : 'Shown on the chart. Apply once plots it; Save also keeps it in My formulas.';
 
   return (

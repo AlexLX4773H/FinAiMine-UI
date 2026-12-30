@@ -1,15 +1,20 @@
 import { useState } from 'react';
+import type { Country } from '../../app/country/country';
+import { useCountry } from '../../app/country/CountryContext';
 import { Missing } from '../../components/Missing';
 import { Segmented, type SegmentedOption } from '../../components/Segmented';
 import { Skeleton } from '../../components/Skeleton';
 import type { FinancialPeriod } from '../../data/contract';
 import { useStockFinancialPerformance } from '../../data/queries';
-import { num } from '../../lib/format';
+import { fullDate, num } from '../../lib/format';
+import { useMoney, type MoneyFormatters } from '../../lib/money';
 import styles from './CompanyFinancials.module.css';
 import { FinancialBars, formatCroreInr, formatPeriodShort } from './FinancialBars';
 
 type Metric = 'revenue' | 'profit';
 type Cadence = 'quarterly' | 'yearly';
+
+const DERIVED_EXPLANATION = "The year minus its first nine months. Companies don't report the fourth quarter on its own.";
 
 const METRIC_OPTIONS: ReadonlyArray<SegmentedOption<Metric>> = [
   { value: 'revenue', label: 'Revenue' },
@@ -28,35 +33,37 @@ function describeChange(
   changePct: number | null,
   comparisonEnd: string | null,
   cadence: Cadence,
+  country: Country,
+  money: MoneyFormatters,
 ): { word: string; tone: 'up' | 'down' | 'flat'; text: string } | null {
   if (current === null || change === null || comparisonEnd === null) return null;
   const prior = current - change;
-  const ref = formatPeriodShort(comparisonEnd, cadence);
-  const absCr = formatCroreInr(Math.abs(change));
+  const ref = formatPeriodShort(comparisonEnd, cadence, country.fiscalYearByEndDate);
+  const absAmt = country.currency === 'USD' ? money.big(Math.abs(change)) : formatCroreInr(Math.abs(change));
   const pctPart =
-    changePct === null ? '' : ` (${changePct > 0 ? '+' : changePct < 0 ? '\u2212' : ''}${num(Math.abs(changePct), 1)}%)`;
+    changePct === null ? '' : ` (${changePct > 0 ? '+' : changePct < 0 ? '\u2212' : ''}${num(Math.abs(changePct), 1, country.locale)}%)`;
 
   if (metric === 'profit') {
     if (prior < 0 && current < 0) {
-      if (change > 0) return { word: 'Loss narrowed', tone: 'up', text: `${absCr}${pctPart} vs ${ref}` };
-      if (change < 0) return { word: 'Loss widened', tone: 'down', text: `${absCr}${pctPart} vs ${ref}` };
+      if (change > 0) return { word: 'Loss narrowed', tone: 'up', text: `${absAmt}${pctPart} vs ${ref}` };
+      if (change < 0) return { word: 'Loss widened', tone: 'down', text: `${absAmt}${pctPart} vs ${ref}` };
       return { word: 'Unchanged loss', tone: 'flat', text: `vs ${ref}` };
     }
     if (prior < 0 && current === 0) {
-      return { word: 'Broke even', tone: 'up', text: `+${absCr}${pctPart} vs ${ref}` };
+      return { word: 'Broke even', tone: 'up', text: `+${absAmt}${pctPart} vs ${ref}` };
     }
     if (prior > 0 && current === 0) {
-      return { word: 'Broke even', tone: 'down', text: `\u2212${absCr}${pctPart} vs ${ref}` };
+      return { word: 'Broke even', tone: 'down', text: `\u2212${absAmt}${pctPart} vs ${ref}` };
     }
     if (prior >= 0 && current < 0) {
-      return { word: 'Swung to loss', tone: 'down', text: `\u2212${absCr}${pctPart} vs ${ref}` };
+      return { word: 'Swung to loss', tone: 'down', text: `\u2212${absAmt}${pctPart} vs ${ref}` };
     }
     if (prior <= 0 && current > 0) {
-      return { word: 'Turned profitable', tone: 'up', text: `+${absCr}${pctPart} vs ${ref}` };
+      return { word: 'Turned profitable', tone: 'up', text: `+${absAmt}${pctPart} vs ${ref}` };
     }
   }
-  if (change > 0) return { word: '\u25B2', tone: 'up', text: `+${absCr}${pctPart} vs ${ref}` };
-  if (change < 0) return { word: '\u25BC', tone: 'down', text: `\u2212${absCr}${pctPart} vs ${ref}` };
+  if (change > 0) return { word: '\u25B2', tone: 'up', text: `+${absAmt}${pctPart} vs ${ref}` };
+  if (change < 0) return { word: '\u25BC', tone: 'down', text: `\u2212${absAmt}${pctPart} vs ${ref}` };
   return { word: 'Unchanged', tone: 'flat', text: `vs ${ref}` };
 }
 
@@ -69,18 +76,30 @@ function PeriodSummary({
   metric: Metric;
   cadence: Cadence;
 }) {
+  const country = useCountry();
+  const money = useMoney();
   const value = period[metric];
   const change = metric === 'revenue' ? period.revenue_change : period.profit_change;
   const changePct = metric === 'revenue' ? period.revenue_change_pct : period.profit_change_pct;
-  const desc = describeChange(metric, value, change, changePct, period.comparison_end, cadence);
-  const label = `${metric === 'revenue' ? 'Revenue' : 'Profit'} · ${formatPeriodShort(period.period_end, cadence)}`;
+  const desc = describeChange(metric, value, change, changePct, period.comparison_end, cadence, country, money);
+  const periodLabel = formatPeriodShort(period.period_end, cadence, country.fiscalYearByEndDate);
+  const endPart = country.fiscalYearByEndDate ? ` (ended ${fullDate(period.period_end)})` : '';
+  const label = `${metric === 'revenue' ? 'Revenue' : 'Profit'} · ${periodLabel}${endPart}`;
+  const valueText = country.currency === 'USD' ? money.big(value) : formatCroreInr(value);
 
   return (
     <div className={styles.summary}>
-      <span className={styles.summaryLabel}>{label}</span>
+      <span className={styles.summaryLabel}>
+        {label}
+        {period.derived && (
+          <span className={styles.scopeTag} title={DERIVED_EXPLANATION}>
+            {' Calculated'}
+          </span>
+        )}
+      </span>
       <div className={styles.summaryMain}>
         <span className={styles.summaryValue}>
-          {value === null ? <Missing reason="Not reported for this period" focusable={false} /> : formatCroreInr(value)}
+          {value === null ? <Missing reason="Not reported for this period" focusable={false} /> : valueText}
         </span>
         {desc && (
           <span className={styles.summaryChange}>
@@ -95,11 +114,13 @@ function PeriodSummary({
           </span>
         )}
       </div>
+      {period.derived && <p className={styles.note}>{DERIVED_EXPLANATION}</p>}
     </div>
   );
 }
 
 export function FinancialPerformanceSection({ symbol, enabled }: { symbol: string; enabled: boolean }) {
+  const country = useCountry();
   const query = useStockFinancialPerformance(symbol, enabled);
   const [metric, setMetric] = useState<Metric>('revenue');
   const [cadence, setCadence] = useState<Cadence>('quarterly');
@@ -185,7 +206,7 @@ export function FinancialPerformanceSection({ symbol, enabled }: { symbol: strin
       )}
 
       <div className={styles.footer}>
-        <span>Values in ₹ Cr · Source: NSE filings</span>
+        <span>{country.financialFooter}</span>
         {data?.scope && (
           <span className={styles.scopeTag}>
             {data.scope === 'consolidated' ? 'Consolidated' : 'Standalone'}

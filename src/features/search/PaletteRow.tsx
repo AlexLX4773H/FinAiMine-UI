@@ -2,7 +2,8 @@ import { Command } from 'cmdk';
 import { Star } from 'lucide-react';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
-import { inr, level, navFmt } from '../../lib/format';
+import { navFmt } from '../../lib/format';
+import { useMoney, type MoneyFormatters } from '../../lib/money';
 import { ASSISTANT, NAV_ICON_SIZE, NAV_ICON_STROKE } from '../../app/layout/navItems';
 import { askLabel, type Entry, type Instrument } from './paletteEntries';
 import styles from './CommandPalette.module.css';
@@ -14,12 +15,12 @@ interface PaletteRowProps {
   onSelect: (entry: Entry) => void;
 }
 
-function lastText(item: Instrument): string {
+function lastText(item: Instrument, money: MoneyFormatters): string {
   switch (item.type) {
     case 'index':
-      return level(item.last);
+      return money.level(item.last);
     case 'stock':
-      return inr(item.last);
+      return money.price(item.last);
     case 'fund':
       return navFmt(item.last);
     default: {
@@ -33,6 +34,7 @@ const missingLast = (item: Instrument) => (item.type === 'fund' ? 'No NAV for th
 
 /** Symbol (or scheme name) over the company name; figures as text; a star that shows the watchlist state. */
 function InstrumentRow({ item, watched }: { item: Instrument; watched: boolean }) {
+  const money = useMoney();
   // A fund is named by its scheme; a stock by its symbol, with the company beneath.
   const primary = item.type === 'stock' ? item.id : item.name || item.id;
   const secondary = item.type === 'stock' ? item.name : item.type === 'fund' ? item.id : 'Index';
@@ -50,7 +52,7 @@ function InstrumentRow({ item, watched }: { item: Instrument; watched: boolean }
         )}
       </span>
       <span className={styles.last}>
-        {item.known && (item.last === null ? <Missing reason={missingLast(item)} focusable={false} /> : lastText(item))}
+        {item.known && (item.last === null ? <Missing reason={missingLast(item)} focusable={false} /> : lastText(item, money))}
       </span>
       <span className={styles.change}>
         {item.known && (

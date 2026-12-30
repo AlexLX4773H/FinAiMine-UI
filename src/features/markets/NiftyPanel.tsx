@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { Change } from '../../components/Change';
 import { EmptyState } from '../../components/EmptyState';
 import { MiniAreaChart } from '../../components/MiniAreaChart';
@@ -6,7 +7,8 @@ import { Missing } from '../../components/Missing';
 import { Segmented } from '../../components/Segmented';
 import { Skeleton } from '../../components/Skeleton';
 import type { MarketOverview, NiftyOverview } from '../../data/contract';
-import { level, num, sessionDate } from '../../lib/format';
+import { sessionDate } from '../../lib/format';
+import { useMoney } from '../../lib/money';
 import { Explain } from '../glossary/Explain';
 import { barsInRange, effectiveRange, isAvailable, RANGES, type RangeId } from './niftyRange';
 import styles from './NiftyPanel.module.css';
@@ -17,6 +19,7 @@ const CHART_HEIGHT = 168;
 const SHORT_HISTORY = 'Longer ranges need more history than the warehouse has so far.';
 
 function Figures({ nifty }: { nifty: NiftyOverview }) {
+  const money = useMoney();
   return (
     <div className={styles.figures}>
       <div className={styles.figure}>
@@ -24,7 +27,7 @@ function Figures({ nifty }: { nifty: NiftyOverview }) {
           <Explain term="close">Close</Explain>
         </span>
         <span className={styles.level}>
-          {nifty.close == null ? <Missing reason="No close for the latest session yet" /> : level(nifty.close)}
+          {nifty.close == null ? <Missing reason="No close for the latest session yet" /> : money.level(nifty.close)}
         </span>
       </div>
       <div className={styles.figure}>
@@ -43,6 +46,8 @@ function Figures({ nifty }: { nifty: NiftyOverview }) {
 }
 
 function NiftyBody({ nifty, range }: { nifty: NiftyOverview; range: RangeId }) {
+  const country = useCountry();
+  const money = useMoney();
   const points = useMemo(() => {
     return barsInRange(nifty.bars_1y, range).map((b) => ({ date: b.date, value: b.close }));
   }, [nifty.bars_1y, range]);
@@ -52,14 +57,14 @@ function NiftyBody({ nifty, range }: { nifty: NiftyOverview; range: RangeId }) {
       {points.some((p) => p.value != null) ? (
         <MiniAreaChart
           points={points}
-          label="Nifty 50 close"
-          formatValue={level}
+          label={`${country.indexName} close`}
+          formatValue={money.level}
           formatDate={sessionDate}
-          formatTick={(v) => num(v, 0)}
+          formatTick={(v) => money.num(v, 0)}
           height={CHART_HEIGHT}
         />
       ) : (
-        <EmptyState title="No index history yet">The chart appears once the warehouse holds Nifty 50 closes.</EmptyState>
+        <EmptyState title="No index history yet">{`The chart appears once the warehouse holds ${country.indexName} closes.`}</EmptyState>
       )}
     </div>
   );
@@ -81,17 +86,18 @@ const selectNifty = (o: MarketOverview) => o.nifty;
 
 /** The index: its level and day's move, and its closes over a range you choose. On this chart the index is the subject, so it is gold. */
 export function NiftyPanel() {
+  const country = useCountry();
   const [range, setRange] = useState<RangeId>(DEFAULT_RANGE);
   return (
     <OverviewPanel
-      name="Nifty 50"
-      title="Nifty 50"
+      name={country.indexName}
+      title={country.indexName}
       tileId="markets.nifty"
-      tileLabel="Nifty 50"
+      tileLabel={country.indexName}
       className={styles.panel}
       select={selectNifty}
       isEmpty={(n) => n.close == null && n.bars_1y.length === 0}
-      empty={<EmptyState title="No Nifty 50 data yet">The index appears once the warehouse holds a session.</EmptyState>}
+      empty={<EmptyState title={`No ${country.indexName} data yet`}>The index appears once the warehouse holds a session.</EmptyState>}
       skeleton={<NiftySkeleton />}
       action={(nifty) => (
         <div className={styles.ranges}>

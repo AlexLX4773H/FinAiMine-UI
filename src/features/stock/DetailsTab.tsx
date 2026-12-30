@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { useCountryPath } from '../../app/country/CountryContext';
+import { useCountry, useCountryPath } from '../../app/country/CountryContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
@@ -8,7 +8,8 @@ import { SpikeMark } from '../../components/SpikeMark';
 import type { SentimentDay, StockBar, StockDetail, StockForecast, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
 import { useMe } from '../../data/queries';
 import { canSeePredictions } from '../../data/session';
-import { dateSeenFrom, fullDate, inr, inrBig, num, shares, signed } from '../../lib/format';
+import { dateSeenFrom, fullDate } from '../../lib/format';
+import { useMoney, type MoneyFormatters } from '../../lib/money';
 import type { VisibleRange } from '../chart/engine';
 import { Explain } from '../glossary/Explain';
 import type { TermId } from '../glossary/terms';
@@ -46,9 +47,6 @@ function Figure({ value, text, reason = NO_SESSION }: { value: number | null; te
   return value === null ? <Missing reason={reason} focusable={false} /> : <>{text(value)}</>;
 }
 
-const rupees = (v: number) => inr(v);
-const percent = (v: number) => `${num(v, 2)}%`;
-
 function explained(term: TermId, label: string, value?: number | null) {
   return (
     <Explain term={term} value={value}>
@@ -58,68 +56,79 @@ function explained(term: TermId, label: string, value?: number | null) {
 }
 
 function SessionRows({ q }: { q: StockQuote }) {
+  const country = useCountry();
+  const money = useMoney();
+  const priceText = (v: number) => money.price(v);
   return (
     <dl className={styles.list}>
       <Row label="Open">
-        <Figure value={q.open} text={rupees} />
+        <Figure value={q.open} text={priceText} />
       </Row>
       <Row label="High">
-        <Figure value={q.high} text={rupees} />
+        <Figure value={q.high} text={priceText} />
       </Row>
       <Row label="Low">
-        <Figure value={q.low} text={rupees} />
+        <Figure value={q.low} text={priceText} />
       </Row>
       <Row label="Previous close">
-        <Figure value={q.prev_close} text={rupees} />
+        <Figure value={q.prev_close} text={priceText} />
       </Row>
       <Row label={explained('volume', 'Volume')}>
-        <Figure value={q.volume} text={shares} />
+        <Figure value={q.volume} text={money.shares} />
       </Row>
-      <Row label="Delivery qty">
-        <Figure value={q.delivery_qty} text={shares} />
-      </Row>
-      <Row label={explained('delivery_pct', 'Delivery %', q.delivery_pct)}>
-        <Figure value={q.delivery_pct} text={(v) => `${num(v, 1)}%`} />
-        {q.delivery_pct !== null && q.delivery_spike && (
-          <span className={styles.spike} title="Delivery spike">
-            <SpikeMark label="delivery spike" />
-          </span>
-        )}
-      </Row>
-      <Row label="20D avg delivery">
-        <Figure value={q.delivery_avg_20_pct} text={(v) => `${num(v, 1)}%`} />
-      </Row>
+      {country.hasDelivery && (
+        <>
+          <Row label="Delivery qty">
+            <Figure value={q.delivery_qty} text={money.shares} />
+          </Row>
+          <Row label={explained('delivery_pct', 'Delivery %', q.delivery_pct)}>
+            <Figure value={q.delivery_pct} text={(v) => `${money.num(v, 1)}%`} />
+            {q.delivery_pct !== null && q.delivery_spike && (
+              <span className={styles.spike} title="Delivery spike">
+                <SpikeMark label="delivery spike" />
+              </span>
+            )}
+          </Row>
+          <Row label="20D avg delivery">
+            <Figure value={q.delivery_avg_20_pct} text={(v) => `${money.num(v, 1)}%`} />
+          </Row>
+        </>
+      )}
     </dl>
   );
 }
 
 /** Whether the close is above or below an average, in words (a colour alone would not say). */
 function Against({ close, average }: { close: number | null; average: number | null }) {
+  const money = useMoney();
   if (average === null) return <Missing reason={NOT_YET} focusable={false} />;
   const way = close === null ? null : close > average ? 'above' : close < average ? 'below' : 'level';
   return (
     <>
-      {inr(average)}
+      {money.price(average)}
       {way && <span className={styles.way}>{way === 'level' ? 'level with close' : `close ${way}`}</span>}
     </>
   );
 }
 
 function TechnicalRows({ t, q }: { t: StockTechnicals; q: StockQuote }) {
+  const money = useMoney();
+  const priceText = (v: number) => money.price(v);
+  const percentText = (v: number) => `${money.num(v, 2)}%`;
   const fromHigh = q.close !== null && q.week_52_high !== null && q.week_52_high > 0 ? (q.close / q.week_52_high - 1) * 100 : null;
   return (
     <dl className={styles.list}>
       <Row label={explained('rsi_14', 'RSI 14', t.rsi_14)}>
-        <Figure value={t.rsi_14} text={(v) => num(v, 1)} reason={NOT_YET} />
+        <Figure value={t.rsi_14} text={(v) => money.num(v, 1)} reason={NOT_YET} />
       </Row>
       <Row label={explained('macd', 'MACD')}>
         {t.macd === null && t.macd_signal === null && t.macd_hist === null ? (
           <Missing reason={NOT_YET} focusable={false} />
         ) : (
           <span className={styles.macd}>
-            <span>line {num(t.macd, 2)}</span>
-            <span>signal {num(t.macd_signal, 2)}</span>
-            <span>hist {signed(t.macd_hist, 2)}</span>
+            <span>line {money.num(t.macd, 2)}</span>
+            <span>signal {money.num(t.macd_signal, 2)}</span>
+            <span>hist {money.signedNum(t.macd_hist, 2)}</span>
           </span>
         )}
       </Row>
@@ -133,13 +142,13 @@ function TechnicalRows({ t, q }: { t: StockTechnicals; q: StockQuote }) {
         <Against close={q.close} average={t.sma_200} />
       </Row>
       <Row label={explained('atr_14', 'ATR 14')}>
-        <Figure value={t.atr_14} text={rupees} reason={NOT_YET} />
+        <Figure value={t.atr_14} text={priceText} reason={NOT_YET} />
       </Row>
       <Row label={explained('volatility_20d', 'Volatility 20D')}>
-        <Figure value={t.volatility_20d_pct} text={percent} reason={NOT_YET} />
+        <Figure value={t.volatility_20d_pct} text={percentText} reason={NOT_YET} />
       </Row>
       <Row label="From 52-week high">
-        <Figure value={fromHigh} text={(v) => `${signed(v, 2)}%`} reason="The 52-week high or the close is not in the warehouse yet" />
+        <Figure value={fromHigh} text={(v) => `${money.signedNum(v, 2)}%`} reason="The 52-week high or the close is not in the warehouse yet" />
       </Row>
     </dl>
   );
@@ -155,6 +164,7 @@ function ModelBody({
   forecasts?: readonly StockForecast[] | null;
 }) {
   const countryPath = useCountryPath();
+  const money = useMoney();
   const forecastList = forecasts && forecasts.length > 0 ? forecasts : null;
   if (model === null && forecastList === null) {
     return (
@@ -171,11 +181,11 @@ function ModelBody({
       <Missing reason={NOT_YET} focusable={false} />
     ) : (
       <>
-        {num(model.test_direction_accuracy_pct, 1)}% right vs{' '}
+        {money.num(model.test_direction_accuracy_pct, 1)}% right vs{' '}
         {model.baseline_direction_accuracy_pct === null ? (
           <Missing reason={NOT_YET} focusable={false} />
         ) : (
-          `${num(model.baseline_direction_accuracy_pct, 1)}%`
+          `${money.num(model.baseline_direction_accuracy_pct, 1)}%`
         )}{' '}
         always guessing up
       </>
@@ -197,7 +207,7 @@ function ModelBody({
                     <span>{up ? 'Up' : 'Down'}</span>
                     <Change value={f.predicted_return_pct} pct glyph />
                   </span>
-                  <span className={styles.forecastSub}>{`${inr(f.implied_close)} · for about ${dateSeenFrom(f.target_date, f.as_of_date)}`}</span>
+                  <span className={styles.forecastSub}>{`${money.price(f.implied_close)} · for about ${dateSeenFrom(f.target_date, f.as_of_date)}`}</span>
                 </span>
               </li>
             );
@@ -209,7 +219,7 @@ function ModelBody({
             <Row label={explained('model_estimate', 'Estimated return', model.predicted_return_pct)}>
               <Change value={model.predicted_return_pct} pct glyph />
             </Row>
-            <Row label="Implied close">{inr(model.implied_close)}</Row>
+            <Row label="Implied close">{money.price(model.implied_close)}</Row>
           </dl>
         )
       )}
@@ -240,24 +250,34 @@ interface FundamentalSpec {
   text: (v: number) => string;
 }
 
-const FUNDAMENTAL_PRIMARY: readonly FundamentalSpec[] = [
-  { key: 'market_cap', term: 'market_cap', label: 'Market cap', text: inrBig },
-  { key: 'roe_pct', label: 'ROE', title: "Return on equity: past 12 months' profit as a percent of shareholders' equity", text: percent },
-  { key: 'pe', term: 'pe', label: 'P/E ratio (TTM)', text: (v) => num(v, 2) },
-  { key: 'eps', term: 'eps', label: 'EPS (TTM)', text: rupees },
-  { key: 'pb', term: 'pb', label: 'P/B ratio', text: (v) => num(v, 2) },
-  { key: 'dividend_yield_pct', term: 'dividend_yield', label: 'Dividend yield', text: percent },
-  { key: 'book_value', label: 'Book value', title: "Net worth per share: what the company owns minus what it owes, divided by its shares", text: rupees },
-  { key: 'sector_pe', label: 'Sector P/E', title: 'Middle P/E of the profitable companies tracked here in the same sector', text: (v) => num(v, 2) },
-  { key: 'debt_to_equity', term: 'debt_equity', label: 'Debt to equity', text: (v) => num(v, 2) },
-  { key: 'face_value', label: 'Face value', title: 'Original par value of one share recorded by the company', text: rupees },
-];
+function fundamentalPrimary(money: MoneyFormatters, hasFaceValue: boolean): FundamentalSpec[] {
+  const priceText = (v: number) => money.price(v);
+  const percentText = (v: number) => `${money.num(v, 2)}%`;
+  const rows: FundamentalSpec[] = [
+    { key: 'market_cap', term: 'market_cap', label: 'Market cap', text: money.big },
+    { key: 'roe_pct', label: 'ROE', title: "Return on equity: past 12 months' profit as a percent of shareholders' equity", text: percentText },
+    { key: 'pe', term: 'pe', label: 'P/E ratio (TTM)', text: (v) => money.num(v, 2) },
+    { key: 'eps', term: 'eps', label: 'EPS (TTM)', text: priceText },
+    { key: 'pb', term: 'pb', label: 'P/B ratio', text: (v) => money.num(v, 2) },
+    { key: 'dividend_yield_pct', term: 'dividend_yield', label: 'Dividend yield', text: percentText },
+    { key: 'book_value', label: 'Book value', title: "Net worth per share: what the company owns minus what it owes, divided by its shares", text: priceText },
+    { key: 'sector_pe', label: 'Sector P/E', title: 'Middle P/E of the profitable companies tracked here in the same sector', text: (v) => money.num(v, 2) },
+    { key: 'debt_to_equity', term: 'debt_equity', label: 'Debt to equity', text: (v) => money.num(v, 2) },
+  ];
+  if (hasFaceValue) {
+    rows.push({ key: 'face_value', label: 'Face value', title: 'Original par value of one share recorded by the company', text: priceText });
+  }
+  return rows;
+}
 
-const FUNDAMENTAL_SECONDARY: readonly FundamentalSpec[] = [
-  { key: 'profit_margin_pct', term: 'profit_margin', label: 'Profit margin', text: percent },
-  { key: 'revenue', label: 'Revenue', text: inrBig },
-  { key: 'net_income', label: 'Net income', text: inrBig },
-];
+function fundamentalSecondary(money: MoneyFormatters): FundamentalSpec[] {
+  const percentText = (v: number) => `${money.num(v, 2)}%`;
+  return [
+    { key: 'profit_margin_pct', term: 'profit_margin', label: 'Profit margin', text: percentText },
+    { key: 'revenue', label: 'Revenue', text: money.big },
+    { key: 'net_income', label: 'Net income', text: money.big },
+  ];
+}
 
 function isFundamentalInapplicable(f: StockFundamentals | null, key: keyof StockFundamentals): boolean {
   if (f === null) return false;
@@ -281,10 +301,11 @@ function fundamentalMissingReason(f: StockFundamentals | null, key: keyof StockF
 
 const FUNDAMENTAL_SOURCE_LABELS: Record<string, string> = {
   nse: 'NSE filings',
+  sec: 'SEC filings',
   yahoo: 'Yahoo Finance',
 };
 
-const PREFERRED_SOURCE_ORDER = ['NSE filings', 'Yahoo Finance'];
+const PREFERRED_SOURCE_ORDER = ['NSE filings', 'SEC filings', 'Yahoo Finance'];
 
 function formatMetricSources(metricSources: Record<string, string> | undefined): string[] {
   if (!metricSources) return [];
@@ -306,12 +327,16 @@ function formatMetricSources(metricSources: Record<string, string> | undefined):
 }
 
 function FundamentalsBody({ f }: { f: StockFundamentals | null }) {
+  const country = useCountry();
+  const money = useMoney();
+  const primary = fundamentalPrimary(money, country.hasFaceValue);
+  const secondary = fundamentalSecondary(money);
   const period = f?.period && ISO_DATE.test(f.period) ? fullDate(f.period) : f?.period;
   const reason = f === null ? 'No fundamentals in the warehouse for this stock' : period ? `Not reported for ${period}` : 'Not reported for this period';
-  const anyMissing = f === null || FUNDAMENTAL_PRIMARY.some((r) => typeof f[r.key] !== 'number' && !isFundamentalInapplicable(f, r.key));
+  const anyMissing = f === null || primary.some((r) => typeof f[r.key] !== 'number' && !isFundamentalInapplicable(f, r.key));
   const sectorLine = [f?.sector, f?.industry].filter(Boolean).join(' \u00B7 ');
   const sources = formatMetricSources(f?.metric_sources);
-  const secondaryPresent = f ? FUNDAMENTAL_SECONDARY.filter((r) => typeof f[r.key] === 'number') : [];
+  const secondaryPresent = f ? secondary.filter((r) => typeof f[r.key] === 'number') : [];
 
   return (
     <div className={styles.stack}>
@@ -327,7 +352,7 @@ function FundamentalsBody({ f }: { f: StockFundamentals | null }) {
         </div>
       )}
       <dl className={styles.fundGrid}>
-        {FUNDAMENTAL_PRIMARY.map((r) => {
+        {primary.map((r) => {
           const raw = f === null ? null : f[r.key];
           const val = typeof raw === 'number' ? raw : null;
           const cellReason = fundamentalMissingReason(f, r.key, reason);
@@ -380,6 +405,7 @@ function weightedAverage(days: readonly SentimentDay[]): number | null {
 
 function SentimentBody({ symbol, days }: { symbol: string; days: readonly SentimentDay[] }) {
   const countryPath = useCountryPath();
+  const money = useMoney();
   const total = days.reduce((s, d) => s + d.bullish + d.bearish + d.neutral, 0);
   const sum = days.reduce((c, d) => ({ bullish: c.bullish + d.bullish, bearish: c.bearish + d.bearish, neutral: c.neutral + d.neutral }), {
     bullish: 0,
@@ -396,7 +422,7 @@ function SentimentBody({ symbol, days }: { symbol: string; days: readonly Sentim
           <Strip days={days} columns={Math.max(days.length, 7)} />
           <dl className={styles.list}>
             <Row label={explained('sentiment_score', 'Average score')}>
-              <Figure value={weightedAverage(days)} text={(v) => signed(v, 2)} reason="No scored articles in the last 7 days" />
+              <Figure value={weightedAverage(days)} text={(v) => money.signedNum(v, 2)} reason="No scored articles in the last 7 days" />
             </Row>
           </dl>
         </>
@@ -410,15 +436,16 @@ function SentimentBody({ symbol, days }: { symbol: string; days: readonly Sentim
 
 interface DetailsTabProps {
   detail: StockDetail;
-  /** The whole daily history and the Nifty 50's, for the card that compares them. */
+  /** The whole daily history and the benchmark index's, for the card that compares them. */
   bars: readonly StockBar[];
   nifty: NiftyHistory;
-  /** What the chart is showing now; the VS NIFTY 50 card measures this. */
+  /** What the chart is showing now; the VS index card measures this. */
   range: VisibleRange | null;
 }
 
-/** The dock's Details: up to six sections, each folds away, and which are folded is saved. */
+/** The dock's Details: up to eight sections, each folds away, and which are folded is saved. */
 export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
+  const country = useCountry();
   const countryPath = useCountryPath();
   const showModel = canSeePredictions(useMe().data);
   const { isOpen, toggle } = useSections<SectionId>();
@@ -448,7 +475,7 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
           Ask about {detail.symbol} <span aria-hidden="true">{'\u2192'}</span>
         </Link>
       )}
-      {section('vs_nifty', 'VS NIFTY 50', <VsNiftyCard symbol={detail.symbol} bars={bars} nifty={nifty} range={range} />)}
+      {section('vs_nifty', `VS ${country.indexName.toUpperCase()}`, <VsNiftyCard symbol={detail.symbol} bars={bars} nifty={nifty} range={range} />)}
       {section('session', 'Session', <SessionRows q={detail.quote} />)}
       {section('technicals', 'Technicals', <TechnicalRows t={detail.technicals} q={detail.quote} />)}
       {showModel &&
@@ -459,7 +486,7 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
         )}
       {section('fundamentals', 'Fundamentals', <FundamentalsBody f={detail.fundamentals} />)}
       {section('financial_performance', 'Financial performance', <FinancialPerformanceSection symbol={detail.symbol} enabled={isOpen('financial_performance')} />)}
-      {section('shareholding', 'Shareholding', <ShareholdingSection symbol={detail.symbol} enabled={isOpen('shareholding')} />)}
+      {section('shareholding', country.ownershipTitle, <ShareholdingSection symbol={detail.symbol} enabled={isOpen('shareholding')} />)}
       {section('sentiment', 'Sentiment · 7 days', <SentimentBody symbol={detail.symbol} days={detail.sentiment_daily} />)}
     </div>
   );

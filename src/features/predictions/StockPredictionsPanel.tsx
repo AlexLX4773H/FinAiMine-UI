@@ -7,18 +7,19 @@ import { Missing } from '../../components/Missing';
 import { PanelError } from '../../components/PanelError';
 import { Skeleton } from '../../components/Skeleton';
 import type { PredictionHorizonId, PredictionStockGuess, PredictionStockHistory } from '../../data/contract';
-import { dateSeenFrom, inr, num } from '../../lib/format';
+import { dateSeenFrom } from '../../lib/format';
+import { useMoney, type MoneyFormatters } from '../../lib/money';
 import { PanelFrame } from '../markets/Panel';
 import { formatRatio, MIN_COUNTED_FOR_RANK, reasonText, RESULT_COPY } from './helpers';
 import styles from './Predictions.module.css';
 
-function changeFromBefore(current: PredictionStockGuess, previous: PredictionStockGuess | undefined): string {
+function changeFromBefore(current: PredictionStockGuess, previous: PredictionStockGuess | undefined, money: MoneyFormatters): string {
   if (!previous) return 'First guess';
   const dir = previous.direction === 'UP' ? 'up' : 'down';
   if (previous.direction === current.direction && Math.abs(previous.predicted_return_pct - current.predicted_return_pct) < 0.05) {
     return 'Same as before';
   }
-  return `was ${dir} ${num(Math.abs(previous.predicted_return_pct), 1)}%`;
+  return `was ${dir} ${money.num(Math.abs(previous.predicted_return_pct), 1)}%`;
 }
 
 /** History for one stock and horizon: visual strip of outcomes plus every run with plain-word reasons. */
@@ -44,6 +45,7 @@ export function StockPredictionsPanel({
   onRetry: () => void;
 }) {
   const countryPath = useCountryPath();
+  const money = useMoney();
   const titleSymbol = history?.symbol ?? symbol ?? '';
   const titleHorizon = history?.horizon ?? horizon ?? '';
   const score = history?.score;
@@ -54,11 +56,11 @@ export function StockPredictionsPanel({
     ? ''
     : score.counted === 0
       ? score.pending > 0
-        ? `No counted results yet · ${num(score.pending)} waiting`
+        ? `No counted results yet · ${money.num(score.pending)} waiting`
         : 'No counted results yet'
       : score.counted < MIN_COUNTED_FOR_RANK
         ? `${formatRatio(score.right, score.counted)} right (too few to judge)`
-        : `${num(score.right_pct, 1)}% right (${formatRatio(score.right, score.counted)})`;
+        : `${money.num(score.right_pct, 1)}% right (${formatRatio(score.right, score.counted)})`;
 
   return (
     <PanelFrame
@@ -138,9 +140,9 @@ export function StockPredictionsPanel({
                           <span>{g.direction === 'UP' ? 'Up' : 'Down'}</span>
                           <Change value={g.predicted_return_pct} pct glyph />
                         </span>
-                        <span className={styles.muted}>{`Implied ${inr(g.implied_close)}`}</span>
+                        <span className={styles.muted}>{`Implied ${money.price(g.implied_close)}`}</span>
                       </td>
-                      <td>{changeFromBefore(g, prior)}</td>
+                      <td>{changeFromBefore(g, prior, money)}</td>
                       <td className={styles.resultCell}>
                         <span className={styles.resultBadge} data-result={g.result}>
                           <span aria-hidden="true">{info.glyph}</span>

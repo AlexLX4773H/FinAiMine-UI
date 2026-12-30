@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { useCountryPath } from '../app/country/CountryContext';
+import { useCountry, useCountryPath } from '../app/country/CountryContext';
 import { useBand } from '../app/layout/bands';
 import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
@@ -101,6 +101,7 @@ interface WatchGuidanceProps {
 
 /** "Only my watchlist" with no stock to ask about: the API would read an empty list as every stock, so nothing is asked. */
 function WatchGuidance({ funds, failed, onShowAll }: WatchGuidanceProps) {
+  const country = useCountry();
   const countryPath = useCountryPath();
   const message = failed ? (
     "Your watchlist couldn't be read just now, so its news can't be shown."
@@ -110,7 +111,7 @@ function WatchGuidance({ funds, failed, onShowAll }: WatchGuidanceProps) {
     </>
   ) : (
     <>
-      Your watchlist is empty. Star <StarGlyph /> any stock or fund to keep it here.
+      Your watchlist is empty. Star <StarGlyph /> {country.hasFunds ? 'any stock or fund' : 'any stock'} to keep it here.
     </>
   );
   return (
@@ -140,6 +141,7 @@ const loadedMessage = (added: number, shown: number) => `${added} more ${added =
 
 /** News about the Nifty 50, newest first and grouped by IST day. What is shown is in the address, so it can be linked to and shared. */
 export default function News() {
+  const country = useCountry();
   const { view, change } = useNewsView();
   const watchlist = useWatchlist();
   const stocks = useStocks();
@@ -151,7 +153,7 @@ export default function News() {
   // Asked only when it is known what to ask. An empty list is not sent: the API reads it as no filter, which is every stock.
   const blocked = watchLoading || watchNone;
 
-  const today = istToday();
+  const today = istToday(new Date(), country.timeZone);
   const apiQuery = useMemo(() => toApiQuery(view, today, watchSymbols), [view, today, watchSymbols]);
   const query = useNewsInfinite(apiQuery, { enabled: !blocked });
   // Not asked, so not shown: while blocked the address of the query can be one the unfiltered read already cached.
@@ -162,7 +164,7 @@ export default function News() {
     for (const page of data?.pages ?? []) for (const item of page.items) if (!seen.has(item.id)) seen.set(item.id, item);
     return [...seen.values()];
   }, [data]);
-  const groups = useMemo(() => groupByIstDay(items), [items]);
+  const groups = useMemo(() => groupByIstDay(items, country.timeZone), [items, country.timeZone]);
   const summary = data?.pages[0]?.summary;
   const tracked = useMemo(() => stocks.data?.stocks.map((s) => s.symbol) ?? [], [stocks.data]);
 
@@ -201,7 +203,7 @@ export default function News() {
   const showAll = () => change({ mine: false });
   const clear = () => change({ symbols: [], sentiment: undefined, source: undefined, mine: false });
 
-  const newest = items[0] ? newsTime(items[0].published_at_ist) : null;
+  const newest = items[0] ? newsTime(items[0].published_at_ist, country.timeZone, country.timeLabel) : null;
 
   const footer = nextPageFailed ? (
     <div ref={footerRef}>
@@ -253,14 +255,14 @@ export default function News() {
         <h1 className={styles.title}>News</h1>
         <p className={styles.asOf}>
           {newest ? (
-            `Times in IST \u00B7 newest ${newest}`
+            `Times in ${country.timeLabel} \u00B7 newest ${newest}`
           ) : query.isPending ? (
             // The line is as long once it has loaded, so its arrival does not move the heading beside it.
             <span className={styles.asOfLoading}>
-              Times in IST {'\u00B7'} newest <Skeleton width={128} height={16} />
+              {`Times in ${country.timeLabel}`} {'\u00B7'} newest <Skeleton width={128} height={16} />
             </span>
           ) : (
-            'Times in IST'
+            `Times in ${country.timeLabel}`
           )}
         </p>
       </header>

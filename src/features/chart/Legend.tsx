@@ -1,17 +1,20 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Eye, EyeOff, Settings, X } from 'lucide-react';
 import { useMemo, type CSSProperties } from 'react';
+import type { Country } from '../../app/country/country';
+import { useCountry } from '../../app/country/CountryContext';
 import { Tip } from '../../app/layout/Tip';
 import { Missing } from '../../components/Missing';
 import { SpikeMark } from '../../components/SpikeMark';
 import { fullDate } from '../../lib/format';
 import type { IndicatorConfig } from '../../lib/prefs/schema';
 import { compile } from '../formula/compile';
+import { usesSeries } from '../formula/parse';
 import { Explain } from '../glossary/Explain';
 import type { IndicatorReadouts, IndicatorValue } from './engine';
 import { IndicatorSettings } from './IndicatorSettings';
 import { FORMULA_PREVIEW_ID, indicatorTitle, isFormulaKind, lineColors, specFor, type CatalogEntry } from './indicators/catalog';
-import { figureReadouts, spikeLine } from './indicators/readout';
+import { DELIVERY_INDICATOR_KINDS, figureReadouts, indicatorDisplayLabel, spikeLine } from './indicators/readout';
 import styles from './Legend.module.css';
 import type { LayoutAction } from './layoutReducer';
 
@@ -41,12 +44,14 @@ function Values({
   values,
   bars,
   container,
+  country,
 }: {
   config: IndicatorConfig;
   spec: CatalogEntry;
   values: IndicatorValue[];
   bars: number;
   container: HTMLElement | null;
+  country: Country;
 }) {
   if (config.kind === 'delivery_spikes') {
     const text = spikeLine(values);
@@ -58,7 +63,7 @@ function Values({
       </span>
     );
   }
-  const figures = figureReadouts(config, spec, values, bars);
+  const figures = figureReadouts(config, spec, values, bars, country);
   const lines = figures.filter((f) => f.type === 'line');
   const colors = spec.source === 'builtin' ? lineColors(config.color, lines.length) : [];
   return (
@@ -89,25 +94,32 @@ interface RowProps extends Pick<PaneLegendProps, 'readouts' | 'bars' | 'rebasedA
 }
 
 /** Why a formula cannot be drawn, or `null` when it can (and for anything that is not a formula). */
-function formulaProblem(kind: string, expr: string | undefined): string | null {
+function formulaProblem(kind: string, expr: string | undefined, country: Country): string | null {
   if (!isFormulaKind(kind)) return null;
-  const compiled = compile(expr ?? '');
-  return compiled.ok ? null : compiled.error.message;
+  const compiled = compile(expr ?? '', country);
+  if (!compiled.ok) return compiled.error.message;
+  if (!country.hasDelivery && usesSeries(expr ?? '', 'delivery_pct')) {
+    return "This figure isn't available for US stocks.";
+  }
+  return null;
 }
 
 function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: RowProps) {
+  const country = useCountry();
   const spec = specFor(config);
   // A formula that no longer compiles (an old save, an edit) says so here and draws nothing. Checked only when it changes.
   const expr = config.formula?.expr;
-  const broken = useMemo(() => formulaProblem(config.kind, expr), [config.kind, expr]);
+  const broken = useMemo(() => formulaProblem(config.kind, expr, country), [config.kind, expr, country]);
   if (!spec) return null;
+  if (!country.hasDelivery && DELIVERY_INDICATOR_KINDS.has(config.kind)) return null;
   // The formula being written: named and valued like the others, marked as a preview, and with nothing to hide, set or remove.
   const preview = config.id === FORMULA_PREVIEW_ID;
-  const title = indicatorTitle(spec.label, config.params);
+  const displayLabel = indicatorDisplayLabel(spec, country);
+  const title = indicatorTitle(displayLabel, config.params);
   const needs = spec.warmup(config.params);
   const waiting = bars < needs;
   const values = readouts[config.id] ?? [];
-  const name = spec.term && sameParams(config.params, spec.defaults) ? <Explain term={spec.term} container={container}>{spec.label}</Explain> : spec.label;
+  const name = spec.term && sameParams(config.params, spec.defaults) ? <Explain term={spec.term} container={container}>{displayLabel}</Explain> : displayLabel;
 
   return (
     <div className={styles.row} role="group" aria-label={preview ? `${title} (preview)` : title} data-preview={preview ? 'true' : undefined} data-hidden={config.visible ? undefined : 'true'}>
@@ -128,7 +140,7 @@ function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: R
         <span className={styles.warm}>needs {needs} sessions</span>
       ) : config.visible ? (
         <span className={styles.values}>
-          <Values config={config} spec={spec} values={values} bars={bars} container={container} />
+          <Values config={config} spec={spec} values={values} bars={bars} container={container} country={country} />
         </span>
       ) : null}
       {config.kind === 'vs_nifty' && rebasedAt !== null && config.visible && !waiting && (

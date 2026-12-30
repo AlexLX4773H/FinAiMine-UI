@@ -11,6 +11,11 @@ export const SERIES_NAMES = [
 
 export type SeriesName = (typeof SERIES_NAMES)[number];
 
+/** Aliases accepted by formulas so shared formulas work across countries (`index` reads the active country's benchmark). */
+export const SERIES_ALIASES: Readonly<Record<string, SeriesName>> = {
+  index: 'nifty',
+};
+
 export type SeriesData = Record<SeriesName, (number | null)[]>;
 
 export interface FunctionSpec {
@@ -55,4 +60,9 @@ export function findFunction(name: string): FunctionSpec | undefined {
 
 export function isSeriesName(name: string): name is SeriesName {
   return (SERIES_NAMES as readonly string[]).includes(name);
+}
+
+export function resolveSeriesName(name: string): SeriesName | null {
+  if (isSeriesName(name)) return name;
+  return Object.prototype.hasOwnProperty.call(SERIES_ALIASES, name) ? SERIES_ALIASES[name] : null;
 }

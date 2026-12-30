@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { useCountryPath } from '../../app/country/CountryContext';
+import { useCountry, useCountryPath } from '../../app/country/CountryContext';
 import { usePalette } from '../../app/palette/PaletteContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import { Change } from '../../components/Change';
@@ -14,7 +14,7 @@ import { Star } from '../../components/Star';
 import { StarGlyph } from '../../components/StarGlyph';
 import type { StockRow } from '../../data/contract';
 import { useFunds, useOverview, useStocks } from '../../data/queries';
-import { level } from '../../lib/format';
+import { useMoney } from '../../lib/money';
 import { useCountryPref } from '../../lib/prefs/usePref';
 import { RowMenu } from './RowMenu';
 import { useRowDrag } from './useRowDrag';
@@ -93,20 +93,22 @@ function RowFigures({ shown, width, market = false }: { shown: Shown; width: num
  * (mouse) or by the row menu (keyboard and touch); the saved list lives in `useWatchlist`.
  */
 export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
+  const country = useCountry();
   const countryPath = useCountryPath();
+  const money = useMoney();
   const watchlist = useWatchlist();
   const { items } = watchlist;
   const palette = usePalette();
   const { dataUnavailable } = useServiceStatus();
   const stocks = useStocks();
-  const funds = useFunds();
+  const funds = useFunds(country.hasFunds);
   const overview = useOverview();
 
   // A failed first read leaves the defaults (an empty list) in place: that is not "nothing saved".
   const readFailed = watchlist.status === 'error' && items.length === 0;
   const empty = watchlist.status !== 'loading' && !readFailed && items.length === 0;
   const needStocks = empty || items.some((item) => item.kind === 'stock');
-  const needFunds = items.some((item) => item.kind === 'fund');
+  const needFunds = country.hasFunds && items.some((item) => item.kind === 'fund');
 
   const lookups = useMemo<Lookups>(
     () => ({
@@ -141,7 +143,7 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
   }, [items]);
 
   const labelFor = (item: (typeof items)[number]) => {
-    const shown = show(item, lookups);
+    const shown = show(item, lookups, country);
     return shown.state === 'ready' ? shown.label : item.id;
   };
 
@@ -196,13 +198,13 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
   const width = SPARK_WIDTH[variant];
   const niftyShown: Shown = {
     state: 'ready',
-    label: 'Nifty 50',
+    label: country.indexName,
     sub: 'Index',
     to: null,
-    last: nifty?.close == null ? null : level(nifty.close),
-    lastReason: overview.isError ? "Can't load the Nifty 50 right now" : 'No Nifty 50 close for this session',
+    last: nifty?.close == null ? null : money.level(nifty.close),
+    lastReason: overview.isError ? `Can't load the ${country.indexName} right now` : `No ${country.indexName} close for this session`,
     change: nifty?.change_pct ?? null,
-    changeReason: overview.isError ? "Can't load the Nifty 50 right now" : 'No change for the day',
+    changeReason: overview.isError ? `Can't load the ${country.indexName} right now` : 'No change for the day',
     spark: stocks.data?.nifty_spark_30 ?? null,
     niftySpark: undefined,
   };
@@ -219,7 +221,7 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
 
   const itemRows = items.map((item, index) => {
     const key = keyOf(item);
-    const shown = show(item, lookups);
+    const shown = show(item, lookups, country);
     if (shown.state === 'loading') return <SkeletonRow key={key} />;
     const body = <RowFigures shown={shown} width={width} />;
     return (
@@ -260,7 +262,9 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
 
   const emptyState = empty && (
     <>
-      <EmptyState>Your watchlist is empty. Star <StarGlyph /> any stock or fund to keep it here.</EmptyState>
+      <EmptyState>
+        Your watchlist is empty. Star <StarGlyph /> {country.hasFunds ? 'any stock or fund' : 'any stock'} to keep it here.
+      </EmptyState>
       <ul className={styles.suggestions}>
         {suggestions === null
           ? Array.from({ length: SUGGESTIONS }, (_, i) => (
