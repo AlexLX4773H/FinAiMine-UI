@@ -69,6 +69,12 @@ interface Entry {
   idleWaiters: (() => void)[];
 }
 
+/**
+ * What may happen to `us:` keys. "off": nothing, the account has no US access. "starting": it has, but its local US values
+ * are still on their way to the server, so changes are kept and no request is sent. "on": they work like any other key.
+ */
+export type UsSaving = 'off' | 'starting' | 'on';
+
 export interface PrefsController {
   subscribe(key: StateKey, listener: () => void): () => void;
   snapshot<K extends StateKey>(key: K): PrefSnapshot<K>;
@@ -91,10 +97,10 @@ export interface PrefsController {
    */
   flushAll(): Promise<void>;
   /**
-   * Enables or disables `us:` keys. Disabling forgets every `us:` entry (timers, pending saves, failure notices)
-   * and prevents any `us:` request from being sent; re-enabling starts fresh reads for subscribed `us:` keys.
+   * Says what may happen to `us:` keys. "off" forgets every `us:` entry (timers, pending saves, failure notices); "on"
+   * starts the reads that were waited for, and saves the changes made since "starting".
    */
-  setUsEnabled(enabled: boolean): void;
+  setUsSaving(state: UsSaving): void;
   /**
    * Retires the controller for good: waiting saves are dropped, no further request is started, and the results of
    * requests already in flight are ignored. Called when the signed-in user changes, so nothing is sent as the wrong user.
@@ -109,8 +115,8 @@ export interface PrefsControllerOptions {
   onAccountChanged?: () => void;
   /** A `us:` read or save was refused with 403 (`UsAccessDeniedError`). */
   onUsAccessDenied?: () => void;
-  /** Whether `us:` keys may be read or saved. Defaults to true. */
-  usEnabled?: boolean;
+  /** What may happen to `us:` keys at first. Defaults to "on". */
+  usSaving?: UsSaving;
 }
 
 const apply = (value: unknown, fn: AnyUpdater) => fn(value);
@@ -122,11 +128,12 @@ const apply = (value: unknown, fn: AnyUpdater) => fn(value);
 export function createPrefsController(store: PrefsStore, debounceMs?: number, options: PrefsControllerOptions = {}): PrefsController {
   const entries = new Map<StateKey, Entry>();
   let disposed = false;
-  let usEnabled = options.usEnabled ?? true;
+  let usSaving = options.usSaving ?? 'on';
   let failureList: readonly SaveFailure[] = [];
   const failureListeners = new Set<() => void>();
 
-  const canUse = (key: StateKey) => !disposed && (usEnabled || !isUsKey(key));
+  /** Whether a request for this key may be sent. */
+  const canUse = (key: StateKey) => !disposed && (usSaving === 'on' || !isUsKey(key));
 
   function rebuildFailures(): void {
     failureList = [...entries.values()].flatMap((e) => (e.failure === null ? [] : [{ key: e.key, kind: e.failure }]));
@@ -423,7 +430,7 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
     },
 
     update<K extends StateKey>(key: K, fn: Updater<K>) {
-      if (!canUse(key)) return;
+      if (disposed || (usSaving === 'off' && isUsKey(key))) return;
       const entry = entryFor(key);
       start(key, entry, false);
       const updater = fn as AnyUpdater;
@@ -450,15 +457,18 @@ export function createPrefsController(store: PrefsStore, debounceMs?: number, op
       return Promise.all(settled).then(() => undefined);
     },
 
-    setUsEnabled(enabled) {
-      if (disposed || usEnabled === enabled) return;
-      usEnabled = enabled;
-      if (!enabled) {
+    setUsSaving(state) {
+      if (disposed || usSaving === state) return;
+      usSaving = state;
+      if (state === 'off') {
         clearUsEntries();
         return;
       }
+      if (state !== 'on') return;
       for (const [key, entry] of entries) {
-        if (isUsKey(key) && entry.listeners.size > 0) start(key, entry, true);
+        if (!isUsKey(key)) continue;
+        if (entry.listeners.size > 0 || entry.pending.length > 0) start(key, entry, true);
+        if (entry.pending.length > 0) schedule(key, entry);
       }
     },
 

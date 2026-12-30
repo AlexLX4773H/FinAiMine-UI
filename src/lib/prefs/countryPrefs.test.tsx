@@ -798,6 +798,33 @@ describe('trap 8: no us: requests or migration without us_access', () => {
     expect(storage.getItem('finaimine:alex:us:watchlist')).toBeNull();
   });
 
+  it('keeps a US change made while US saving is still starting, and saves it once it has', async () => {
+    const storage = createMemoryStorage();
+    // A local value makes the start slower: it has to reach the server before anything is read.
+    storage.setItem(
+      'finaimine:alex:us:watchlist',
+      JSON.stringify({ schema: 1, version: 1, value: { items: [{ kind: 'stock', id: 'MSFT' }] } }),
+    );
+    const server = createFakeStateServer();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['me'], { username: 'alex', role: 'admin', predictions: true, us_access: true });
+
+    const wrapper = makeProviderWrapper({ client, server, storage, initialPath: '/us/stocks/AAPL' });
+    const { result } = renderHook(
+      () => {
+        useRecordRecent('stock', 'AAPL');
+        return useCountryPref('prefs');
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(server.requests.some((r) => r.key === 'us:prefs' && r.method === 'PUT')).toBe(true), {
+      timeout: 2000,
+    });
+    expect(result.current[0].recent).toEqual([{ kind: 'stock', id: 'AAPL' }]);
+    expect(server.requests.filter((r) => r.key === 'us:prefs').map((r) => r.method)).toEqual(['GET', 'PUT']);
+  });
+
   it('migrateLocalToServer skips remaining us: keys on UsAccessDeniedError and preserves local US data', async () => {
     const storage = createMemoryStorage();
     storage.setItem('finaimine:alex:watchlist', JSON.stringify({ schema: 1, version: 1, value: { items: [{ kind: 'stock', id: 'TCS' }] } }));

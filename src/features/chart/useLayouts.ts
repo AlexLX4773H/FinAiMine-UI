@@ -134,10 +134,10 @@ export function useLayouts(symbol: string, base?: ChartLayout): Layouts {
   }, [identity, symbol, layout, update]);
 
   const saveAsDefault = useCallback(async () => {
-    const { layout: now, unreadable: blocked, builtIn: nowBuiltIn } = latest.current;
+    const { layout: now, unreadable: blocked } = latest.current;
     // A fund has no default to save: the stock default is not its to change.
     if (blocked || base) return false;
-    update((prev) => ({ ...normaliseLayouts(prev, nowBuiltIn), default: now }));
+    update((prev) => ({ ...prev, default: now }));
     return saveNow();
   }, [update, saveNow, base]);
 

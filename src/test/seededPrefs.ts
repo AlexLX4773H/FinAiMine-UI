@@ -53,7 +53,7 @@ export function seededPrefs(initial?: Partial<ChartLayout>, symbol = 'RELIANCE',
     dismiss: () => undefined,
     save: () => Promise.resolve(true),
     flushAll: () => Promise.resolve(),
-    setUsEnabled: () => undefined,
+    setUsSaving: () => undefined,
     dispose: () => undefined,
   };
 

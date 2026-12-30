@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMe } from '../../data/queries';
 import { canSeeUs, onUsAccessLost } from '../../data/session';
 import { env, type PrefsMode } from '../../env';
-import { createPrefsController, type PrefsController } from './controller';
+import { createPrefsController, type PrefsController, type UsSaving } from './controller';
 import {
   createLocalStore,
   createServerStore,
@@ -122,9 +122,9 @@ export function PrefsProvider({
     };
   }, [mode, username, isMigrated, usAccess, isUsMigrated, apiUrl, fetchFn, storage]);
 
-  const usEnabled = usAccess && (mode !== 'server' || isUsMigrated);
-  const usEnabledRef = useRef(usEnabled);
-  usEnabledRef.current = usEnabled;
+  const usSaving: UsSaving = !usAccess ? 'off' : mode === 'server' && !isUsMigrated ? 'starting' : 'on';
+  const usSavingRef = useRef(usSaving);
+  usSavingRef.current = usSaving;
 
   const store = useMemo<PrefsStore | null>(() => {
     if (!username) return null;
@@ -141,10 +141,10 @@ export function PrefsProvider({
       onAuthError: () => authError.current?.(),
       onAccountChanged: () => accountChanged.current?.(),
       onUsAccessDenied: () => usAccessDenied.current?.(),
-      usEnabled: usEnabledRef.current,
+      usSaving: usSavingRef.current,
     });
     setMade({ store, controller });
-    const stopUsLost = onUsAccessLost(() => controller.setUsEnabled(false));
+    const stopUsLost = onUsAccessLost(() => controller.setUsSaving('off'));
     const flush = () => void controller.flushAll();
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flush();
@@ -162,8 +162,8 @@ export function PrefsProvider({
   const controller = store !== null && made?.store === store ? made.controller : null;
 
   useEffect(() => {
-    controller?.setUsEnabled(usEnabled);
-  }, [controller, usEnabled]);
+    controller?.setUsSaving(usSaving);
+  }, [controller, usSaving]);
 
   return <PrefsContext.Provider value={controller}>{children}</PrefsContext.Provider>;
 }
