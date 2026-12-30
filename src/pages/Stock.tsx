@@ -7,7 +7,7 @@ import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import { NotFoundError } from '../data/errors';
-import { useNiftyHistory, useStock, useStockHistory } from '../data/queries';
+import { useIndexHistory, useStock, useStockHistory } from '../data/queries';
 import { ChartWorkspace, type TableView } from '../features/chart/ChartWorkspace';
 import type { VisibleRange } from '../features/chart/engine';
 import { useRecordRecent } from '../features/search/useRecordRecent';
@@ -25,7 +25,7 @@ export default function Stock() {
   const name = symbol.toUpperCase();
   const stock = useStock(symbol);
   const history = useStockHistory(symbol);
-  const nifty = useNiftyHistory();
+  const nifty = useIndexHistory();
   const [, , layoutStatus] = usePref('layouts');
   const palette = usePalette();
   const stacked = useBand() === 'mobile';

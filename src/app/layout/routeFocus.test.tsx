@@ -8,7 +8,7 @@ import { renderApp, setWidth } from '../../test/harness';
 import { AppShell } from './AppShell';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn(), stocks: vi.fn(), funds: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 let controller: PrefsController | null = null;
 

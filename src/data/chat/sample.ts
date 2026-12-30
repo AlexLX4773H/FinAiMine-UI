@@ -379,8 +379,10 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
       loaded: true,
     }),
 
-    listSessions: async (cursor) => {
+    listSessions: async (cursor, market) => {
+      const targetMarket = market ?? 'in';
       const ordered = [...sessions.values()]
+        .filter((s) => (s.session.market ?? 'in') === targetMarket)
         .sort((a, b) => b.session.updated_at.localeCompare(a.session.updated_at) || b.seq - a.seq)
         .map((s) => cloneSession(s.session));
       const offset = cursor ? Math.max(0, Number.parseInt(cursor, 10) || 0) : 0;
@@ -389,12 +391,13 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
       return { sessions: page, next_cursor: next };
     },
 
-    createSession: async (context) => {
+    createSession: async (context, market) => {
       const now = isoIst(Date.now());
       const id = `sample-chat-${nextSessionId++}`;
       const session: ChatSession = {
         id,
         title: 'New chat',
+        ...(market === 'us' ? { market: 'us' } : {}),
         context: context ? { ...context } : null,
         created_at: now,
         updated_at: now,

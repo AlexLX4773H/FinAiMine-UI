@@ -22,7 +22,7 @@ const source = vi.hoisted(() => ({
   createAccessRequest: vi.fn(),
   withdrawAccessRequest: vi.fn(),
 }));
-vi.mock('../data/source', () => ({ dataSource: source }));
+vi.mock('../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const env = vi.hoisted(() => ({
   dataUrl: '',

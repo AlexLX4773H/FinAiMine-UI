@@ -9,7 +9,7 @@ import { renderApp, setWidth } from '../../test/harness';
 import { parseNewsQuery, toApiQuery, toNewsSearch, type NewsView } from './query';
 
 const source = vi.hoisted(() => ({ news: vi.fn(), stocks: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const watched = vi.hoisted(() => ({
   items: [] as Array<{ kind: 'stock' | 'fund'; id: string }>,
@@ -353,7 +353,7 @@ describe('the feed', () => {
     await screen.findByRole('button', { name: 'Try again' });
     // Something else re-reads the news (a refocus, an invalidation) and it now has two articles.
     await act(async () => {
-      await client.refetchQueries({ queryKey: ['news'] });
+      await client.refetchQueries({ queryKey: ['in', 'news'] });
     });
     await waitFor(() => expect(articles()).toHaveLength(2));
     expect(articles()[1]).not.toHaveFocus();

@@ -109,11 +109,14 @@ function flushPendingWrites(): void {
   for (const write of writes) write();
 }
 
+const isSessionsListKey = (queryKey: readonly unknown[]) =>
+  queryKey[1] === 'chat' && queryKey[2] === 'sessions';
+
 function patchSessionTitle(client: QueryClient, sessionId: string, title: string): void {
   client.setQueryData<ChatSessionDetail>(['chat', 'session', sessionId], (prev) =>
     prev ? { ...prev, session: { ...prev.session, title } } : prev,
   );
-  client.setQueryData<InfiniteSessions>(['chat', 'sessions'], (prev) => {
+  client.setQueriesData<InfiniteSessions>({ predicate: (q) => isSessionsListKey(q.queryKey) }, (prev) => {
     if (!prev) return prev;
     return {
       ...prev,
@@ -160,18 +163,20 @@ function writeFinalMessages(
       });
     });
   }
-  void client.invalidateQueries({ queryKey: ['chat', 'sessions'] });
+  void client.invalidateQueries({ predicate: (q) => isSessionsListKey(q.queryKey) });
 }
 
 function cachedSessionTitle(client: QueryClient | null, sessionId: string): string | null {
   if (!client) return null;
   const detail = client.getQueryData<ChatSessionDetail>(['chat', 'session', sessionId]);
   if (detail?.session.title) return detail.session.title;
-  const list = client.getQueryData<InfiniteSessions>(['chat', 'sessions']);
-  if (!list) return null;
-  for (const page of list.pages) {
-    const match = page.sessions.find((session) => session.id === sessionId);
-    if (match?.title) return match.title;
+  const lists = client.getQueriesData<InfiniteSessions>({ predicate: (q) => isSessionsListKey(q.queryKey) });
+  for (const [, list] of lists) {
+    if (!list) continue;
+    for (const page of list.pages) {
+      const match = page.sessions.find((session) => session.id === sessionId);
+      if (match?.title) return match.title;
+    }
   }
   return null;
 }
@@ -246,7 +251,7 @@ function invalidateSessionQueries(sessionId: string, run: StoredRun): void {
   writeIfOwned(() => {
     if (!queryClientRef) return;
     void queryClientRef.invalidateQueries({ queryKey: ['chat', 'session', sessionId] });
-    void queryClientRef.invalidateQueries({ queryKey: ['chat', 'sessions'] });
+    void queryClientRef.invalidateQueries({ predicate: (q) => isSessionsListKey(q.queryKey) });
   });
 }
 
@@ -403,10 +408,14 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       const epoch = runEpoch;
       const owner = getActiveUiUser() ?? queryClient.getQueryData<{ username?: string }>(['me'])?.username ?? null;
       let id = sessionId;
+      const activeCountry = countryOf(currentPathRef.current);
       if (!id) {
         let session: ChatSession;
         try {
-          session = await sourceRef.current.createSession(context);
+          session =
+            activeCountry === 'us'
+              ? await sourceRef.current.createSession(context, 'us')
+              : await sourceRef.current.createSession(context);
         } catch (error) {
           if (epoch !== runEpoch) return false;
           // No run exists yet, so there is nothing to mark failed: say it, and let send() resolve.
@@ -418,8 +427,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
           session,
           messages: [],
         });
-        void queryClient.invalidateQueries({ queryKey: ['chat', 'sessions'] });
-        const activeCountry = countryOf(currentPathRef.current);
+        void queryClient.invalidateQueries({ queryKey: [activeCountry, 'chat', 'sessions'] });
         const fromAssistantIndex = stripCountryPrefix(currentPathRef.current).replace(/\/+$/, '') === '/assistant';
         const chatPath = pathFor(activeCountry, `/assistant/${session.id}`);
         if (fromAssistantIndex) {

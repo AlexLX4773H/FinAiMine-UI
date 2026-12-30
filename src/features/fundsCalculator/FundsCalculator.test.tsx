@@ -12,7 +12,7 @@ const source = vi.hoisted(() => ({
   calculatorSearch: vi.fn(),
   calculatorNav: vi.fn(),
 }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const DIRECT_SCHEME: CalculatorScheme = {
   code: '111111',

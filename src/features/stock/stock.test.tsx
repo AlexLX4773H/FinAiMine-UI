@@ -20,7 +20,7 @@ const source = vi.hoisted(() => ({
   stockShareholding: vi.fn(),
   stockFinancialPerformance: vi.fn(),
 }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 beforeEach(() => {
   source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'reader', predictions: true });

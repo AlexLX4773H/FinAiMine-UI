@@ -119,7 +119,7 @@ export function ShareholdingSection({ symbol, enabled }: { symbol: string; enabl
     );
   }
 
-  const quarters = query.data?.quarters ?? [];
+  const quarters = query.data && 'quarters' in query.data ? query.data.quarters : [];
   if (quarters.length === 0) {
     return (
       <div className={styles.root}>

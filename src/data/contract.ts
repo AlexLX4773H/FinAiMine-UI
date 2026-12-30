@@ -354,11 +354,25 @@ export interface ShareholdingQuarter {
   source: string;
 }
 
-export interface ShareholdingResponse {
+export interface ShareholdingSnapshot {
+  as_of: string;
+  insiders_pct: number | null;
+  institutions_pct: number | null;
+}
+
+export interface IndiaShareholdingResponse {
   symbol: string;
   source: string;
   quarters: ShareholdingQuarter[];
 }
+
+export interface UsShareholdingResponse {
+  symbol: string;
+  source: string;
+  snapshots: ShareholdingSnapshot[];
+}
+
+export type ShareholdingResponse = IndiaShareholdingResponse | UsShareholdingResponse;
 
 // GET /api/stocks/{symbol}/financial-performance
 export interface FinancialPeriod {
@@ -373,6 +387,8 @@ export interface FinancialPeriod {
   profit_change_pct: number | null;
   comparison_end: string | null;
   source: string;
+  /** True when derived from annual minus 9-month filings (US Q4 SEC filings). */
+  derived?: boolean;
 }
 
 export interface FinancialPerformanceResponse {
@@ -563,7 +579,7 @@ export interface PredictionStockHistory {
   guesses: PredictionStockGuess[];
 }
 
-// GET /api/index/nifty50/history
+// GET /api/index/nifty50/history or /api/index/sp500/history
 export interface IndexHistory extends Provenance {
   bars: IndexBar[];
 }
@@ -606,7 +622,7 @@ export interface FundNav extends Provenance {
 export interface NewsItem {
   /** sha1 of the article URL. */
   id: string;
-  /** ISO 8601 with offset +05:30. */
+  /** ISO 8601 with offset +05:30 for India or America/New_York offset for US. */
   published_at_ist: string;
   source: string;
   headline: string;
@@ -847,6 +863,7 @@ export type ChatContext = { kind: 'stock'; symbol: string } | { kind: 'watchlist
 export interface ChatSession {
   id: string;
   title: string;
+  market?: 'in' | 'us';
   context: ChatContext | null;
   created_at: string;
   updated_at: string;
@@ -875,6 +892,7 @@ export interface ChatMessage {
   steps: ChatStep[];
   sources: SourceRef[];
   context: ChatContext | null;
+  cross_country?: boolean;
   created_at: string;
   elapsed_ms: number | null;
 }

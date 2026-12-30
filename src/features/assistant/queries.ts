@@ -5,14 +5,19 @@ import {
   useQueryClient,
   type UseMutationResult,
 } from '@tanstack/react-query';
+import { useCountry } from '../../app/country/CountryContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import { useChatSource } from '../../data/chat/ChatSourceContext';
 import type { ChatContext, ChatSession, ChatSessionDetail } from '../../data/contract';
-import { shouldRetry } from '../../data/queries';
+import { shouldRetry, useMe } from '../../data/queries';
+import { canSeeUs } from '../../data/session';
 import { abortChatRun } from './ChatRunProvider';
 
 const CHAT_STATUS_STALE_MS = 30_000;
 const CHAT_STATUS_OFFLINE_POLL_MS = 10_000;
+
+const isSessionsListKey = (queryKey: readonly unknown[]) =>
+  queryKey[1] === 'chat' && queryKey[2] === 'sessions';
 
 export const useChatStatus = () => {
   const source = useChatSource();
@@ -31,12 +36,16 @@ export const useChatStatus = () => {
 
 export const useChatSessions = () => {
   const source = useChatSource();
+  const country = useCountry();
+  const me = useMe().data;
+  const allowed = country.id !== 'us' || canSeeUs(me);
   const { aiUnavailable, dataUnavailable } = useServiceStatus();
   return useInfiniteQuery({
-    queryKey: ['chat', 'sessions'],
+    queryKey: [country.id, 'chat', 'sessions'],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => source.listSessions(pageParam),
-    enabled: !aiUnavailable && !dataUnavailable,
+    queryFn: ({ pageParam }) =>
+      country.id === 'us' ? source.listSessions(pageParam, 'us') : source.listSessions(pageParam),
+    enabled: allowed && !aiUnavailable && !dataUnavailable,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     retry: shouldRetry,
   });
@@ -55,12 +64,14 @@ export const useChatSession = (id: string | undefined) => {
 
 export function useCreateSession(): UseMutationResult<ChatSession, Error, ChatContext | null> {
   const source = useChatSource();
+  const country = useCountry();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (context: ChatContext | null) => source.createSession(context),
+    mutationFn: (context: ChatContext | null) =>
+      country.id === 'us' ? source.createSession(context, 'us') : source.createSession(context),
     onSuccess: (session) => {
       client.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], { session, messages: [] });
-      void client.invalidateQueries({ queryKey: ['chat', 'sessions'] });
+      void client.invalidateQueries({ queryKey: [country.id, 'chat', 'sessions'] });
     },
   });
 }
@@ -74,7 +85,7 @@ export function useRenameSession(): UseMutationResult<ChatSession, Error, { id: 
       client.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], (prev) =>
         prev ? { ...prev, session } : prev,
       );
-      void client.invalidateQueries({ queryKey: ['chat', 'sessions'] });
+      void client.invalidateQueries({ predicate: (q) => isSessionsListKey(q.queryKey) });
     },
   });
 }
@@ -89,7 +100,7 @@ export function useDeleteSession(): UseMutationResult<void, Error, string> {
     },
     onSuccess: (_void, id) => {
       client.removeQueries({ queryKey: ['chat', 'session', id] });
-      void client.invalidateQueries({ queryKey: ['chat', 'sessions'] });
+      void client.invalidateQueries({ predicate: (q) => isSessionsListKey(q.queryKey) });
     },
   });
 }

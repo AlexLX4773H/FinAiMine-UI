@@ -55,7 +55,7 @@ export interface DataSource extends CalculatorSource {
   predictionsBoard(): Promise<PredictionBoard>;
   predictionsLatest(params: { model?: string; horizon?: PredictionHorizonId }): Promise<PredictionLatest>;
   predictionsStock(symbol: string, params: { model?: string; horizon?: PredictionHorizonId }): Promise<PredictionStockHistory>;
-  niftyHistory(range?: DateRange): Promise<IndexHistory>;
+  indexHistory(range?: DateRange): Promise<IndexHistory>;
   funds(): Promise<FundsResponse>;
   fund(code: string): Promise<FundDetail>;
   fundNav(code: string, range?: DateRange): Promise<FundNav>;

@@ -148,7 +148,7 @@ describe('createSampleSource', () => {
     expect(row.ret_1m_pct).toBe(pct(row.close as number, closeOnOrBefore('2026-11-09')));
     expect(row.ret_1y_pct).toBe(pct(row.close as number, closeOnOrBefore('2025-12-09')));
 
-    const nifty = await source.niftyHistory();
+    const nifty = await source.indexHistory();
     const niftyOnOrBefore = (date: string) => [...nifty.bars].reverse().find((b) => b.date <= date)?.close as number;
     const niftyLast = nifty.bars[nifty.bars.length - 1].close as number;
     const niftyPrev = nifty.bars[nifty.bars.length - 2].close as number;
@@ -167,7 +167,7 @@ describe('createSampleSource', () => {
       expect(day).toBeLessThanOrEqual(5);
     }
     expect(rowOf(stocks, 'INFY').spark_30).toEqual(bars.slice(-30).map((b) => b.close));
-    const nifty = await source.niftyHistory();
+    const nifty = await source.indexHistory();
     expect(nifty_spark_30).toEqual(nifty.bars.slice(-30).map((b) => b.close));
 
     const detail = await source.stock('infy');
@@ -187,7 +187,7 @@ describe('createSampleSource', () => {
   it('filters history by an inclusive date range', async () => {
     const { bars } = await source.stockHistory('TCS', { from: '2026-11-02', to: '2026-11-06' });
     expect(bars.map((b) => b.date)).toEqual(['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06']);
-    const nifty = await source.niftyHistory({ from: '2026-12-08' });
+    const nifty = await source.indexHistory({ from: '2026-12-08' });
     expect(nifty.bars.map((b) => b.date)).toEqual(['2026-12-08', '2026-12-09']);
   });
 
@@ -412,6 +412,8 @@ describe('createSampleSource', () => {
     expect(lossFund?.eps).toBeLessThan(0);
     expect(lossFund?.roe_pct).toBeLessThan(0);
     const lossSh = await source.stockShareholding(SAMPLE_EDGE.lossMaking);
+    expect('quarters' in lossSh).toBe(true);
+    if (!('quarters' in lossSh)) throw new Error('Expected India shareholding response');
     expect(lossSh.quarters[0].promoters_pct).toBe(0);
     expect(lossSh.quarters.length).toBeGreaterThanOrEqual(5);
     const lossFp = await source.stockFinancialPerformance(SAMPLE_EDGE.lossMaking);
@@ -423,6 +425,8 @@ describe('createSampleSource', () => {
 
     const emptySh = await source.stockShareholding(SAMPLE_EDGE.noFilings);
     const emptyFp = await source.stockFinancialPerformance(SAMPLE_EDGE.noFilings);
+    expect('quarters' in emptySh).toBe(true);
+    if (!('quarters' in emptySh)) throw new Error('Expected India shareholding response');
     expect(emptySh.quarters).toEqual([]);
     expect(emptyFp.quarters).toEqual([]);
     expect(emptyFp.years).toEqual([]);

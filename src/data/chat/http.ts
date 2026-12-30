@@ -73,16 +73,20 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
         headers: { Accept: 'application/json' },
       }),
 
-    listSessions: (cursor) =>
-      requestJson<ChatSessionsResponse>(`/api/chat/sessions${query([['cursor', cursor]])}`, {
-        headers: { Accept: 'application/json' },
-      }),
+    listSessions: (cursor, market) =>
+      requestJson<ChatSessionsResponse>(
+        `/api/chat/sessions${query([
+          ['cursor', cursor],
+          ['market', market === 'us' ? 'us' : undefined],
+        ])}`,
+        { headers: { Accept: 'application/json' } },
+      ),
 
-    createSession: (context) =>
+    createSession: (context, market) =>
       requestJson<ChatSession>('/api/chat/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...expectedUserHeaders() },
-        body: JSON.stringify({ context }),
+        body: JSON.stringify(market === 'us' ? { context, market: 'us' } : { context }),
       }),
 
     getSession: (sessionId) =>

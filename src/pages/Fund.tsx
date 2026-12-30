@@ -8,7 +8,7 @@ import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import { NotFoundError } from '../data/errors';
-import { useFund, useFundNav, useNiftyHistory } from '../data/queries';
+import { useFund, useFundNav, useIndexHistory } from '../data/queries';
 import { ChartWorkspace, type TableView } from '../features/chart/ChartWorkspace';
 import type { VisibleRange } from '../features/chart/engine';
 import { NIFTY_REFERENCE } from '../features/funds/copy';
@@ -25,7 +25,7 @@ export default function Fund() {
   const { code = '' } = useParams();
   const fund = useFund(code);
   const navQuery = useFundNav(code);
-  const nifty = useNiftyHistory();
+  const nifty = useIndexHistory();
   const [, , layoutStatus] = usePref('layouts');
   const palette = usePalette();
   const stacked = useBand() === 'mobile';

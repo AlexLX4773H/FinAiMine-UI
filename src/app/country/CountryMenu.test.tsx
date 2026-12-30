@@ -8,7 +8,7 @@ import { renderApp, setWidth } from '../../test/harness';
 import { TopBar } from '../layout/TopBar';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const emptyStore: PrefsStore = {
   get: async () => ({ value: null, version: 0 }),

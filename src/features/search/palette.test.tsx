@@ -26,7 +26,7 @@ const source = vi.hoisted(() => ({
   funds: vi.fn(),
   search: vi.fn(),
 }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const env = vi.hoisted(() => ({
   dataUrl: 'http://localhost:8090',

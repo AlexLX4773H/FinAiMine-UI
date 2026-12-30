@@ -480,7 +480,7 @@ describe('useChatRun', () => {
       },
     };
     const client = createTestClient();
-    client.setQueryData(['chat', 'sessions'], {
+    client.setQueryData(['in', 'chat', 'sessions'], {
       pages: [{ sessions: [awaySession], next_cursor: null }],
       pageParams: [undefined],
     });

@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import type { IntradaySessions, StockIntraday } from '../../data/contract';
 import { NotFoundError, UnavailableError } from '../../data/errors';
-import { dataSource } from '../../data/source';
+import { useMe } from '../../data/queries';
+import { canSeeUs } from '../../data/session';
+import { useDataSource } from '../../data/source';
 import { ERROR_RETRY_MS, nextPollDelayMs } from './intraday';
 
 export interface IntradayState {
@@ -25,14 +28,18 @@ const isOlderServerError = (error: unknown): boolean =>
  * hidden, refetches once on return only if overdue, and backs off to 60s on errors.
  */
 export function useIntraday(symbol: string, sessions: IntradaySessions | null, enabled: boolean): IntradayState {
-  const active = enabled && sessions !== null;
+  const country = useCountry();
+  const source = useDataSource();
+  const me = useMe().data;
+  const allowed = country.id !== 'us' || canSeeUs(me);
+  const active = allowed && enabled && sessions !== null;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextRefreshRef = useRef<number | null>(null);
   const [retryAtMs, setRetryAtMs] = useState<number | null>(null);
 
   const query = useQuery<StockIntraday>({
-    queryKey: ['stock', symbol.toUpperCase(), 'intraday', sessions],
-    queryFn: () => dataSource.stockIntraday(symbol, sessions as IntradaySessions),
+    queryKey: [country.id, 'stock', symbol.toUpperCase(), 'intraday', sessions],
+    queryFn: () => source.stockIntraday(symbol, sessions as IntradaySessions),
     enabled: active,
     retry: false,
     refetchInterval: false,

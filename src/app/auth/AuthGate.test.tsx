@@ -8,7 +8,7 @@ import { urlOf } from '../../test/urlOf';
 import { AuthGate } from './AuthGate';
 
 const source = vi.hoisted(() => ({ me: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const ME = { username: 'alex', role: 'admin', predictions: true };
 const Shell = () => <h1>The shell</h1>;

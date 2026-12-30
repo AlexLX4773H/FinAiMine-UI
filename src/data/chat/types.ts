@@ -1,3 +1,4 @@
+import type { CountryId } from '../../app/country/country';
 import type {
   ChatContext,
   ChatEvent,
@@ -9,8 +10,8 @@ import type {
 
 export interface ChatSource {
   status(): Promise<ChatStatus>;
-  listSessions(cursor?: string): Promise<ChatSessionsResponse>;
-  createSession(context: ChatContext | null): Promise<ChatSession>;
+  listSessions(cursor?: string, market?: CountryId): Promise<ChatSessionsResponse>;
+  createSession(context: ChatContext | null, market?: CountryId): Promise<ChatSession>;
   getSession(id: string): Promise<ChatSessionDetail>;
   renameSession(id: string, title: string): Promise<ChatSession>;
   deleteSession(id: string): Promise<void>;

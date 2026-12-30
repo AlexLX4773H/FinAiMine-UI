@@ -16,7 +16,7 @@ import { NiftyPanel } from './NiftyPanel';
 import { SentimentPanel } from './SentimentPanel';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 // The shell's watchlist and palette are not under test here; the star is a plain button.
 vi.mock('../../features/watchlist/useWatchlist', () => ({
   useWatchlist: () => ({ has: () => false, add: () => undefined, remove: () => undefined, items: [], status: 'ready' }),
@@ -459,7 +459,7 @@ describe('Markets page', () => {
     source.overview.mockReset().mockImplementationOnce(async () => base).mockRejectedValue(new Error('down'));
     const { client } = await renderApp(<Markets />);
     await act(async () => {
-      await client.refetchQueries({ queryKey: ['overview'] });
+      await client.refetchQueries({ queryKey: ['in', 'overview'] });
     });
     await waitFor(() => expect(screen.getAllByText(/^As of your last successful load, \d\d:\d\d$/)).toHaveLength(1));
     expect(screen.queryAllByRole('alert')).toHaveLength(0);

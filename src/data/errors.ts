@@ -84,3 +84,11 @@ export class AccountChangedError extends Error {
     this.name = 'AccountChangedError';
   }
 }
+
+/** A US market request was refused with HTTP 403 because US stocks are not available to this account. */
+export class UsAccessDeniedError extends ActionError {
+  constructor(message = 'US stocks are not available to this account.') {
+    super(message, 403);
+    this.name = 'UsAccessDeniedError';
+  }
+}

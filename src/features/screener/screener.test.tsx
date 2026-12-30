@@ -13,7 +13,7 @@ import Stocks from '../../pages/Stocks';
 import { renderApp, setWidth } from '../../test/harness';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), stocks: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const watched = vi.hoisted(() => ({ held: new Set<string>(), add: vi.fn(), remove: vi.fn() }));
 vi.mock('../watchlist/useWatchlist', () => ({
@@ -646,7 +646,7 @@ describe('Stocks page: states', () => {
     expect(symbols()).toHaveLength(4);
     source.stocks.mockReset().mockRejectedValue(new Error('down'));
     await act(async () => {
-      await client.refetchQueries({ queryKey: ['stocks'] });
+      await client.refetchQueries({ queryKey: ['in', 'stocks'] });
     });
     expect(await screen.findByText(/As of your last successful load, \d\d:\d\d/)).toBeInTheDocument();
     expect(symbols()).toHaveLength(4);

@@ -21,7 +21,7 @@ import Tracking from './Tracking';
 const holder = vi.hoisted(() => ({ source: {} as Record<string, unknown> }));
 const reader = vi.hoisted(() => ({ read: vi.fn() }));
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
-vi.mock('../data/source', () => ({ dataSource: holder.source }));
+vi.mock('../data/source', () => ({ dataSource: holder.source, dataSourceFor: () => holder.source, useDataSource: () => holder.source }));
 vi.mock('sonner', () => ({ toast: toasts }));
 vi.mock('../features/holdings-file/readHoldingsFile', () => ({ ACCEPTED: '.csv,.xlsx', readHoldingsFile: reader.read }));
 

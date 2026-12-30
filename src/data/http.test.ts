@@ -165,7 +165,7 @@ describe('createHttpSource', () => {
       ['/api/market/overview', (s) => s.overview()],
       ['/api/stocks', (s) => s.stocks()],
       ['/api/stocks/RELIANCE', (s) => s.stock('RELIANCE')],
-      ['/api/index/nifty50/history?from=2026-01-01&to=2026-02-01', (s) => s.niftyHistory({ from: '2026-01-01', to: '2026-02-01' })],
+      ['/api/index/nifty50/history?from=2026-01-01&to=2026-02-01', (s) => s.indexHistory({ from: '2026-01-01', to: '2026-02-01' })],
       ['/api/funds', (s) => s.funds()],
       ['/api/funds/120503', (s) => s.fund('120503')],
       ['/api/funds/120503/nav', (s) => s.fundNav('120503')],

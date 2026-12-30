@@ -1,3 +1,5 @@
+import { useCountry } from '../app/country/CountryContext';
+import type { CountryId } from '../app/country/country';
 import { env } from '../env';
 import type { Me } from './contract';
 import { ActionError } from './errors';
@@ -45,9 +47,25 @@ export function withDevAuth(source: DataSource): DataSource {
  */
 const SAMPLE_BUILD = import.meta.env.VITE_DATA_MODE === 'sample';
 
-function pickSource(): DataSource {
-  const base = SAMPLE_BUILD ? createSampleSource() : createHttpSource(env.dataUrl);
+function pickSource(country: CountryId): DataSource {
+  const base = SAMPLE_BUILD ? createSampleSource(undefined, country) : createHttpSource(env.dataUrl, fetch, country);
   return env.authMode === 'dev' ? withDevAuth(base) : base;
 }
 
-export const dataSource: DataSource = pickSource();
+const sources: Record<CountryId, DataSource> = {
+  in: pickSource('in'),
+  us: pickSource('us'),
+};
+
+/** Returns the DataSource bound to a specific country (`in` or `us`). */
+export function dataSourceFor(country: CountryId): DataSource {
+  return sources[country];
+}
+
+/** Returns the DataSource for the active country from the current route. */
+export function useDataSource(): DataSource {
+  const { id } = useCountry();
+  return dataSourceFor(id);
+}
+
+export const dataSource: DataSource = sources.in;

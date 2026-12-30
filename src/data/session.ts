@@ -118,6 +118,10 @@ export function resolveWorkspaceLinks(
 export const UI_AUTH_CHANNEL = 'finaimine:ui-auth';
 export const UI_AUTH_EVENT_KEY = 'finaimine:ui-auth-event';
 export const ACCOUNT_CHANGED_MESSAGE = 'Your account changed in another tab.';
+export const US_ACCESS_DENIED_TOAST_ID = 'us-access-denied';
+export const US_ACCESS_DENIED_MESSAGE = 'US stocks are not available to this account.';
+
+const inFlightUsAccessChecks = new WeakMap<QueryClient, Promise<void>>();
 
 let activeUiUser: string | null = null;
 let activeUiAccountId: string | null = null;
@@ -168,11 +172,59 @@ export function reportAccountChanged(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: ['me'] });
 }
 
+/** Cancel in-flight requests and drop all cached US data and mutations so none remain after losing US access. */
+export function clearUsCaches(client: QueryClient): void {
+  const predicate = (query: { queryKey: readonly unknown[] }) => query.queryKey[0] === 'us';
+  void client.cancelQueries({ predicate });
+  client.removeQueries({ predicate });
+}
+
+/**
+ * A US market request returned HTTP 403 saying US stocks are unavailable to this account.
+ * Refetches `/api/me` at most once while in flight; if access is gone, cancels and removes all US queries
+ * and shows one error toast. If access is still granted (or `/api/me` fails transiently), leaves state alone
+ * so the panel shows its normal error and nothing loops.
+ */
+export function reportUsAccessDenied(client: QueryClient): void {
+  if (client.getQueryState(['me'])?.error instanceof AuthError) return;
+  if (inFlightUsAccessChecks.has(client)) return;
+
+  const check = client
+    .refetchQueries({ queryKey: ['me'], exact: true })
+    .then(() => {
+      const state = client.getQueryState<Me>(['me']);
+      if (state?.status !== 'success' || !state.data) return;
+      const fresh = normaliseMe(state.data);
+      if (!canSeeUs(fresh)) {
+        clearUsCaches(client);
+        toast.error(US_ACCESS_DENIED_MESSAGE, { id: US_ACCESS_DENIED_TOAST_ID });
+      }
+    })
+    .finally(() => {
+      inFlightUsAccessChecks.delete(client);
+    });
+
+  inFlightUsAccessChecks.set(client, check);
+}
+
 /** Cancel in-flight requests and drop all cached data and mutations except `['me']` (so stale responses cannot cross users). */
 export function clearUiSessionCaches(client: QueryClient): void {
   void client.cancelQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
   client.getMutationCache().clear();
+}
+
+function isPermissionAffectedQuery(queryKey: readonly unknown[]): boolean {
+  const hasCountry = queryKey[0] === 'in' || queryKey[0] === 'us';
+  const root = hasCountry ? queryKey[1] : queryKey[0];
+  const restLength = hasCountry ? queryKey.length - 1 : queryKey.length;
+  return (
+    root === 'overview' ||
+    root === 'portfolio' ||
+    root === 'stocks' ||
+    (root === 'stock' && restLength === 2) ||
+    root === 'chat'
+  );
 }
 
 /**
@@ -182,10 +234,7 @@ export function clearUiSessionCaches(client: QueryClient): void {
 export function refreshUiPermissionCaches(client: QueryClient, includeAll: boolean): void {
   const predicate = includeAll
     ? (query: { queryKey: readonly unknown[] }) => query.queryKey[0] !== 'me'
-    : (query: { queryKey: readonly unknown[] }) => {
-        const root = query.queryKey[0];
-        return root === 'overview' || root === 'portfolio' || root === 'stocks' || (root === 'stock' && query.queryKey.length === 2) || root === 'chat';
-      };
+    : (query: { queryKey: readonly unknown[] }) => isPermissionAffectedQuery(query.queryKey);
   void client.cancelQueries({ predicate });
   client.removeQueries({ predicate, type: 'inactive' });
   void client.resetQueries({ predicate, type: 'active' });

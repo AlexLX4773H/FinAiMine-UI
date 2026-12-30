@@ -15,7 +15,7 @@ import {
 import { useIntraday } from './useIntraday';
 
 const source = vi.hoisted(() => ({ stockIntraday: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 function makeWrapper() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

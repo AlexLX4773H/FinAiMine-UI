@@ -31,7 +31,7 @@ function setWidth(width: number) {
 
 // The top bar asks for the user and the data date; neither answers here, so nothing in the shell changes mid-test.
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn(), stocks: vi.fn(), funds: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const emptyStore: PrefsStore = {
   get: async () => ({ value: null, version: 0 }),

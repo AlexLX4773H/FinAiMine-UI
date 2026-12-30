@@ -6,6 +6,7 @@ import { AuthError } from '../../data/errors';
 import { useMe } from '../../data/queries';
 import {
   clearUiSessionCaches,
+  clearUsCaches,
   normaliseMe,
   notifyUiAuthChanged,
   refreshUiPermissionCaches,
@@ -140,6 +141,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
         const usChanged = prev.usAccess !== usAccess;
         if (roleChanged || usChanged || (prev.predictions && !predictions)) {
           resetChatRuns();
+        }
+        if (prev.usAccess && !usAccess) {
+          clearUsCaches(queryClient);
         }
         refreshUiPermissionCaches(queryClient, roleChanged || usChanged);
       }

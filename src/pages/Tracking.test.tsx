@@ -12,7 +12,7 @@ const source = vi.hoisted(() => ({
   trackingRequests: vi.fn(),
   requestTracking: vi.fn(),
 }));
-vi.mock('../data/source', () => ({ dataSource: source }));
+vi.mock('../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const CANDIDATES: TrackingCandidate[] = [
   { symbol: 'TATAPOWER', name: 'Tata Power Company Limited', exchange: 'NSE', type: 'EQUITY' },

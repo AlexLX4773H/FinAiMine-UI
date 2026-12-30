@@ -14,7 +14,7 @@ const source = vi.hoisted(() => ({
   predictionsLatest: vi.fn(),
   predictionsStock: vi.fn(),
 }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const sample = createSampleSource();
 

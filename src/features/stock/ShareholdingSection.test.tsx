@@ -9,7 +9,7 @@ const source = vi.hoisted(() => ({
   me: vi.fn(),
   stockShareholding: vi.fn(),
 }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const FULL_DATA: ShareholdingResponse = {
   symbol: 'ETERNAL',

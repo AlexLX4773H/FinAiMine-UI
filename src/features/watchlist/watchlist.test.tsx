@@ -19,7 +19,7 @@ import { useWatchlist } from './useWatchlist';
 import { WatchlistPanel } from './WatchlistPanel';
 
 const source = vi.hoisted(() => ({ stocks: vi.fn(), funds: vi.fn(), overview: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const DASH = '—';
 const EMPTY_COPY = 'Your watchlist is empty. Star any stock or fund to keep it here.';
@@ -522,7 +522,7 @@ describe('WatchlistPanel add and states', () => {
     expect(within(rowFor('TCS')).getByRole('link')).toBeInTheDocument();
     source.stocks.mockRejectedValue(new Error('down'));
     await act(async () => {
-      await client.refetchQueries({ queryKey: ['stocks'] });
+      await client.refetchQueries({ queryKey: ['in', 'stocks'] });
     });
     expect(await screen.findByText(/As of your last successful load/)).toBeInTheDocument();
     expect(within(rowFor('TCS')).getByRole('link')).toBeInTheDocument();

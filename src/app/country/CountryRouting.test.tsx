@@ -16,14 +16,14 @@ const source = vi.hoisted(() => ({
   stockHistory: vi.fn(),
   stockShareholding: vi.fn(),
   stockFinancialPerformance: vi.fn(),
-  niftyHistory: vi.fn(),
+  indexHistory: vi.fn(),
   funds: vi.fn(),
   news: vi.fn(),
   search: vi.fn(),
   predictionsBoard: vi.fn(),
   trackingRequests: vi.fn(),
 }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const emptyStore: PrefsStore = {
   get: async () => ({ value: null, version: 0 }),
@@ -87,7 +87,7 @@ beforeEach(() => {
   source.stockHistory.mockReset().mockRejectedValue(new Error('should not load history'));
   source.stockShareholding.mockReset().mockRejectedValue(new Error('should not load shareholding'));
   source.stockFinancialPerformance.mockReset().mockRejectedValue(new Error('should not load financials'));
-  source.niftyHistory.mockReset().mockResolvedValue({ as_of: '2026-12-09', source: 'sample', bars: [] });
+  source.indexHistory.mockReset().mockResolvedValue({ as_of: '2026-12-09', source: 'sample', bars: [] });
   source.funds.mockReset().mockResolvedValue({ as_of: '2026-12-09', source: 'sample', funds: [] });
   source.news.mockReset().mockResolvedValue({
     as_of: '2026-12-09',

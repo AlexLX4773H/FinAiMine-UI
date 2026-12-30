@@ -18,7 +18,7 @@ import { TopBar } from '../layout/TopBar';
 import { AuthGate } from './AuthGate';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 beforeEach(() => {
   source.me.mockReset();
@@ -106,8 +106,8 @@ describe('scoped UI auth and multi-tab switching', () => {
   it('re-checks /api/me on cross-tab storage event, clears stale caches, and remounts shell for new user', async () => {
     source.me.mockResolvedValue({ username: 'alice', role: 'reader', predictions: true });
     const client = createTestClient();
-    client.setQueryData(['tracking', 'requests'], [{ symbol: 'ALICE.NS' }]);
-    client.setQueryData(['chat', 'sessions'], { pages: [{ sessions: [{ id: 'a1' }], next_cursor: null }], pageParams: [undefined] });
+    client.setQueryData(['in', 'tracking', 'requests'], [{ symbol: 'ALICE.NS' }]);
+    client.setQueryData(['in', 'chat', 'sessions'], { pages: [{ sessions: [{ id: 'a1' }], next_cursor: null }], pageParams: [undefined] });
     savePendingDraft({ sessionId: null, text: 'Alice draft', context: null }, 'alice');
 
     let mountCount = 0;
@@ -138,8 +138,8 @@ describe('scoped UI auth and multi-tab switching', () => {
 
     await vi.waitFor(() => expect(getActiveUiUser()).toBe('bob'));
     expect(mountCount).toBeGreaterThan(initialMounts);
-    expect(client.getQueryData(['tracking', 'requests'])).toBeUndefined();
-    expect(client.getQueryData(['chat', 'sessions'])).toBeUndefined();
+    expect(client.getQueryData(['in', 'tracking', 'requests'])).toBeUndefined();
+    expect(client.getQueryData(['in', 'chat', 'sessions'])).toBeUndefined();
     expect(client.getMutationCache().getAll()).toHaveLength(0);
     expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
   });
@@ -319,10 +319,10 @@ describe('scoped UI auth and multi-tab switching', () => {
     source.me.mockResolvedValue({ username: 'alice', role: 'viewer', predictions: true });
     source.overview.mockResolvedValue({ as_of: '2026-12-09', model: { rows_total: 10 } });
     const client = createTestClient();
-    client.setQueryData(['stocks'], { as_of: '2026-12-09', stocks: [{ symbol: 'RELIANCE', model: { predicted_return_pct: 1.2 } }] });
-    client.setQueryData(['stock', 'RELIANCE'], { symbol: 'RELIANCE', model: { predicted_return_pct: 1.2 } });
-    client.setQueryData(['stock', 'RELIANCE', 'history'], { symbol: 'RELIANCE', bars: [] });
-    client.setQueryData(['chat', 'sessions'], { pages: [{ sessions: [{ id: 'c1' }], next_cursor: null }], pageParams: [undefined] });
+    client.setQueryData(['in', 'stocks'], { as_of: '2026-12-09', stocks: [{ symbol: 'RELIANCE', model: { predicted_return_pct: 1.2 } }] });
+    client.setQueryData(['in', 'stock', 'RELIANCE'], { symbol: 'RELIANCE', model: { predicted_return_pct: 1.2 } });
+    client.setQueryData(['in', 'stock', 'RELIANCE', 'history'], { symbol: 'RELIANCE', bars: [] });
+    client.setQueryData(['in', 'chat', 'sessions'], { pages: [{ sessions: [{ id: 'c1' }], next_cursor: null }], pageParams: [undefined] });
     client.setQueryData(['funds'], { funds: [{ code: '900101' }] });
 
     function OverviewReader() {
@@ -348,11 +348,11 @@ describe('scoped UI auth and multi-tab switching', () => {
 
     await vi.waitFor(() => expect(screen.getByTestId('has-model')).toHaveTextContent('no'));
     expect(source.overview).toHaveBeenCalledTimes(2);
-    expect(client.getQueryData(['stocks'])).toBeUndefined();
-    expect(client.getQueryData(['stock', 'RELIANCE'])).toBeUndefined();
-    expect(client.getQueryData(['chat', 'sessions'])).toBeUndefined();
+    expect(client.getQueryData(['in', 'stocks'])).toBeUndefined();
+    expect(client.getQueryData(['in', 'stock', 'RELIANCE'])).toBeUndefined();
+    expect(client.getQueryData(['in', 'chat', 'sessions'])).toBeUndefined();
     // Unrelated caches stay intact when only predictions flipped.
-    expect(client.getQueryData(['stock', 'RELIANCE', 'history'])).toBeDefined();
+    expect(client.getQueryData(['in', 'stock', 'RELIANCE', 'history'])).toBeDefined();
     expect(client.getQueryData(['funds'])).toBeDefined();
 
     // Flipping false -> true refetches overview so predictions return.
@@ -371,9 +371,9 @@ describe('scoped UI auth and multi-tab switching', () => {
     source.me.mockResolvedValue({ username: 'alice', role: 'reader', predictions: true });
     source.overview.mockResolvedValue({ as_of: '2026-12-09', model: { rows_total: 10 } });
     const client = createTestClient();
-    client.setQueryData(['tracking', 'requests'], [{ symbol: 'TCS' }]);
+    client.setQueryData(['in', 'tracking', 'requests'], [{ symbol: 'TCS' }]);
     client.setQueryData(['funds'], { funds: [{ code: '900101' }] });
-    client.setQueryData(['stock', 'RELIANCE', 'history'], { symbol: 'RELIANCE', bars: [] });
+    client.setQueryData(['in', 'stock', 'RELIANCE', 'history'], { symbol: 'RELIANCE', bars: [] });
 
     function OverviewReader() {
       const overview = useOverview();
@@ -396,9 +396,9 @@ describe('scoped UI auth and multi-tab switching', () => {
     });
 
     await vi.waitFor(() => expect(source.overview).toHaveBeenCalledTimes(2));
-    expect(client.getQueryData(['tracking', 'requests'])).toBeUndefined();
+    expect(client.getQueryData(['in', 'tracking', 'requests'])).toBeUndefined();
     expect(client.getQueryData(['funds'])).toBeUndefined();
-    expect(client.getQueryData(['stock', 'RELIANCE', 'history'])).toBeUndefined();
+    expect(client.getQueryData(['in', 'stock', 'RELIANCE', 'history'])).toBeUndefined();
   });
 
   it('does not log out the new account when Sign out gets 403/412 from a stale tab', async () => {

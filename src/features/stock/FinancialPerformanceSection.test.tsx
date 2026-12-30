@@ -11,7 +11,7 @@ const source = vi.hoisted(() => ({
   me: vi.fn(),
   stockFinancialPerformance: vi.fn(),
 }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const MIXED_DATA: FinancialPerformanceResponse = {
   symbol: 'SWIGGYLIKE',

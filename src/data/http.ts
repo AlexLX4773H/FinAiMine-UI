@@ -1,3 +1,4 @@
+import type { CountryId } from '../app/country/country';
 import { createCalculatorHttpSource } from '../features/fundsCalculator/api';
 import type {
   AccessRequest,
@@ -15,9 +16,19 @@ import type {
   TrackingRequest,
   TrackResult,
 } from './contract';
-import { AccountChangedError, ActionError, AuthError, BusyError, NotFoundError, UnavailableError } from './errors';
-import { getActiveUiAccountId, getActiveUiUser, normaliseMe, type RawMe } from './session';
+import {
+  AccountChangedError,
+  ActionError,
+  AuthError,
+  BusyError,
+  NotFoundError,
+  UnavailableError,
+  UsAccessDeniedError,
+} from './errors';
+import { getActiveUiAccountId, getActiveUiUser, normaliseMe, US_ACCESS_DENIED_MESSAGE, type RawMe } from './session';
 import type { DataSource } from './types';
+
+export { US_ACCESS_DENIED_MESSAGE };
 
 /** How the API's own 404 for an unknown symbol or code begins (contract, "404s"). */
 const NOT_TRACKED = "FinAiMine doesn't track";
@@ -171,6 +182,7 @@ export async function sendRequest(fetchFn: typeof fetch, url: string, init: Requ
 
 export interface ErrorMapping {
   onNotFound?: (detail: string | null) => Error | null;
+  onForbidden?: (detail: string | null) => Error | null;
   busy?: boolean;
 }
 
@@ -178,6 +190,11 @@ export async function assertOk(res: Response, mapping: ErrorMapping = {}): Promi
   if (res.ok) return;
   if (res.status === 401) throw new AuthError();
   if (res.status === 412) throw new AccountChangedError();
+  if (res.status === 403 && mapping.onForbidden) {
+    const detail = await readDetail(res);
+    const err = mapping.onForbidden(detail);
+    if (err) throw err;
+  }
   if (res.status === 404 && mapping.onNotFound) {
     const detail = await readDetail(res);
     const err = mapping.onNotFound(detail);
@@ -201,17 +218,41 @@ export async function readJson<T>(res: Response): Promise<T> {
   }
 }
 
-export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch): DataSource {
+export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch, country: CountryId = 'in'): DataSource {
   const root = baseUrl.replace(/\/+$/, '');
+  const isUs = country === 'us';
+  const marketParam: [string, QueryParam] = ['market', isUs ? 'us' : undefined];
+  const indexSlug = isUs ? 'sp500' : 'nifty50';
 
-  async function get<T>(path: string): Promise<T> {
+  const onUsForbidden = isUs
+    ? (detail: string | null) => new UsAccessDeniedError(detail ?? US_ACCESS_DENIED_MESSAGE)
+    : undefined;
+
+  const marketQuery = (params: [string, QueryParam][] = []): string => query([...params, marketParam]);
+  const marketRangeQuery = (range?: DateRange): string =>
+    marketQuery([
+      ['from', range?.from],
+      ['to', range?.to],
+    ]);
+
+  async function get<T>(path: string, allowUsForbidden = false): Promise<T> {
     const res = await sendRequest(fetchFn, `${root}${path}`, {
       headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
     });
     await assertOk(res, {
+      onForbidden: allowUsForbidden ? onUsForbidden : undefined,
       onNotFound: (detail) => (detail !== null && detail.startsWith(NOT_TRACKED) ? new NotFoundError(detail) : null),
     });
     return readJson<T>(res);
+  }
+
+  async function handlePredictionForbidden(res: Response): Promise<void> {
+    if (res.status !== 403) return;
+    if (isUs) {
+      const detail = await readDetail(res);
+      if (detail === US_ACCESS_DENIED_MESSAGE) throw new UsAccessDeniedError(detail);
+    }
+    throw new ActionError("You don't have permission to view predictions.", 403);
   }
 
   const id = encodeURIComponent;
@@ -293,60 +334,63 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
     createAccessRequest: (body, expectedUser) => writeAccount('/api/me/access-requests', 'POST', body, expectedUser),
     withdrawAccessRequest: (requestId, expectedUser) =>
       writeAccount(`/api/me/access-requests/${id(requestId)}/withdraw`, 'POST', {}, expectedUser),
-    overview: () => get('/api/market/overview'),
-    stocks: () => get('/api/stocks'),
-    stock: (symbol) => get(`/api/stocks/${id(symbol)}`),
-    stockHistory: (symbol, range) => get(`/api/stocks/${id(symbol)}/history${rangeQuery(range)}`),
+    overview: () => get(`/api/market/overview${marketQuery()}`, true),
+    stocks: () => get(`/api/stocks${marketQuery()}`, true),
+    stock: (symbol) => get(`/api/stocks/${id(symbol)}${marketQuery()}`, true),
+    stockHistory: (symbol, range) => get(`/api/stocks/${id(symbol)}/history${marketRangeQuery(range)}`, true),
     stockIntraday: async (symbol, sessions) => {
-      const res = await sendRequest(fetchFn, `${root}/api/stocks/${id(symbol)}/intraday${query([['sessions', sessions]])}`, {
-        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
-      });
+      const res = await sendRequest(
+        fetchFn,
+        `${root}/api/stocks/${id(symbol)}/intraday${marketQuery([['sessions', sessions]])}`,
+        { headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' } },
+      );
       await assertOk(res, {
+        onForbidden: onUsForbidden,
         onNotFound: (detail) => (detail !== null && detail.startsWith(NOT_TRACKED) ? new NotFoundError(detail) : null),
       });
       return readJson(res);
     },
     stockShareholding: (symbol, limit) =>
-      get(`/api/stocks/${id(symbol)}/shareholding${query([['limit', limit]])}`),
+      get(`/api/stocks/${id(symbol)}/shareholding${marketQuery([['limit', limit]])}`, true),
     stockFinancialPerformance: (symbol) =>
-      get(`/api/stocks/${id(symbol)}/financial-performance`),
+      get(`/api/stocks/${id(symbol)}/financial-performance${marketQuery()}`, true),
     predictionsBoard: async () => {
-      const res = await sendRequest(fetchFn, `${root}/api/predictions/board`, {
+      const res = await sendRequest(fetchFn, `${root}/api/predictions/board${marketQuery()}`, {
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
       });
-      if (res.status === 403) throw new ActionError("You don't have permission to view predictions.", 403);
+      await handlePredictionForbidden(res);
       await assertOk(res);
       return readJson(res);
     },
     predictionsLatest: async ({ model, horizon }) => {
       const res = await sendRequest(
         fetchFn,
-        `${root}/api/predictions/latest${query([['model', model], ['horizon', horizon]])}`,
+        `${root}/api/predictions/latest${marketQuery([['model', model], ['horizon', horizon]])}`,
         { headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' } },
       );
-      if (res.status === 403) throw new ActionError("You don't have permission to view predictions.", 403);
+      await handlePredictionForbidden(res);
       await assertOk(res);
       return readJson(res);
     },
     predictionsStock: async (symbol, { model, horizon }) => {
       const res = await sendRequest(
         fetchFn,
-        `${root}/api/predictions/stocks/${id(symbol)}${query([['model', model], ['horizon', horizon]])}`,
+        `${root}/api/predictions/stocks/${id(symbol)}${marketQuery([['model', model], ['horizon', horizon]])}`,
         { headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' } },
       );
-      if (res.status === 403) throw new ActionError("You don't have permission to view predictions.", 403);
+      await handlePredictionForbidden(res);
       await assertOk(res, {
         onNotFound: (detail) => (detail !== null && detail.startsWith(NOT_TRACKED) ? new NotFoundError(detail) : null),
       });
       return readJson(res);
     },
-    niftyHistory: (range) => get(`/api/index/nifty50/history${rangeQuery(range)}`),
+    indexHistory: (range) => get(`/api/index/${indexSlug}/history${rangeQuery(range)}`, true),
     funds: () => get('/api/funds'),
     fund: (code) => get(`/api/funds/${id(code)}`),
     fundNav: (code, range) => get(`/api/funds/${id(code)}/nav${rangeQuery(range)}`),
     news: (q: NewsQuery & { cursor?: string }) =>
       get(
-        `/api/news${query([
+        `/api/news${marketQuery([
           ['symbols', q.symbols],
           ['sentiment', q.sentiment],
           ['source', q.source],
@@ -355,28 +399,29 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
           ['cursor', q.cursor],
           ['limit', q.limit],
         ])}`,
+        true,
       ),
-    search: (q) => get(`/api/search${query([['q', q.trim() === '' ? undefined : q]])}`),
+    search: (q) => get(`/api/search${marketQuery([['q', q.trim() === '' ? undefined : q]])}`, true),
     trackingSearch: async (q, expectedUser, expectedAccountId) => {
-      const res = await sendRequest(fetchFn, `${root}/api/tracking/search${query([['q', q.trim()]])}`, {
+      const res = await sendRequest(fetchFn, `${root}/api/tracking/search${marketQuery([['q', q.trim()]])}`, {
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedUserHeaders(expectedUser, expectedAccountId) },
       });
-      await assertOk(res);
+      await assertOk(res, { onForbidden: onUsForbidden });
       const body = await readJson<unknown>(res);
       if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
       return body as TrackingCandidate[];
     },
     trackingRequests: async (expectedUser, expectedAccountId) => {
-      const res = await sendRequest(fetchFn, `${root}/api/tracking/requests`, {
+      const res = await sendRequest(fetchFn, `${root}/api/tracking/requests${marketQuery()}`, {
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedUserHeaders(expectedUser, expectedAccountId) },
       });
-      await assertOk(res);
+      await assertOk(res, { onForbidden: onUsForbidden });
       const body = await readJson<unknown>(res);
       if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
       return body as TrackingRequest[];
     },
     requestTracking: async (symbol, expectedUser, expectedAccountId) => {
-      const res = await sendRequest(fetchFn, `${root}/api/tracking/requests`, {
+      const res = await sendRequest(fetchFn, `${root}/api/tracking/requests${marketQuery()}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -389,7 +434,13 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch)
       });
       if (res.status === 401) throw new AuthError();
       if (res.status === 412) throw new AccountChangedError();
-      if (res.status === 403) throw new ActionError("You don't have permission to request tracking.", 403);
+      if (res.status === 403) {
+        if (isUs) {
+          const detail = await readDetail(res);
+          if (detail === US_ACCESS_DENIED_MESSAGE) throw new UsAccessDeniedError(detail);
+        }
+        throw new ActionError("You don't have permission to request tracking.", 403);
+      }
       if (res.status === 404) throw new ActionError("That symbol wasn't found.", 404);
       if (res.status === 409) throw new ActionError('That symbol has already been requested.', 409);
       if (res.status === 400 || res.status === 422) {

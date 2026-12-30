@@ -14,8 +14,8 @@ import { seededPrefs } from '../test/seededPrefs';
 import { detail } from '../test/stockFixtures';
 import Stock from './Stock';
 
-const source = vi.hoisted(() => ({ stock: vi.fn(), stockHistory: vi.fn(), niftyHistory: vi.fn(), news: vi.fn() }));
-vi.mock('../data/source', () => ({ dataSource: source }));
+const source = vi.hoisted(() => ({ stock: vi.fn(), stockHistory: vi.fn(), indexHistory: vi.fn(), news: vi.fn() }));
+vi.mock('../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const fakes = vi.hoisted(() => ({ list: [] as unknown[] }));
 // The factory runs when the page first imports the chart, after the static import of `makeFake` above has been evaluated.
@@ -64,7 +64,7 @@ beforeEach(() => {
   fakes.list.length = 0;
   source.stock.mockReset().mockImplementation(async () => detail());
   source.stockHistory.mockReset().mockImplementation(async () => ({ as_of: '2026-12-09', source: 'test', symbol: 'RELIANCE', bars: HISTORY.map((b) => ({ ...b })) }));
-  source.niftyHistory.mockReset().mockImplementation(async () => ({ as_of: '2026-12-09', source: 'test', bars: NIFTY.map((b) => ({ ...b })) }));
+  source.indexHistory.mockReset().mockImplementation(async () => ({ as_of: '2026-12-09', source: 'test', bars: NIFTY.map((b) => ({ ...b })) }));
   source.news.mockReset().mockImplementation(async () => ({ as_of: '2026-12-09', source: 'test', items: [], next_cursor: null, summary: {} }));
   vi.stubGlobal(
     'ResizeObserver',
@@ -115,7 +115,7 @@ describe('the stock page around the chart', () => {
   });
 
   it('shows VS NIFTY 50 as a labelled skeleton while the Nifty 50 history loads, not a reason that is false', async () => {
-    source.niftyHistory.mockImplementation(() => new Promise(() => undefined));
+    source.indexHistory.mockImplementation(() => new Promise(() => undefined));
     await mount();
     act(() => fake().range.forEach((cb) => cb({ from: HISTORY[10].date, to: HISTORY[60].date })));
     const dock = within(screen.getByTestId('dock'));
@@ -124,7 +124,7 @@ describe('the stock page around the chart', () => {
   });
 
   it('says the Nifty 50 history did not load, rather than that there is too little to compare, when it fails', async () => {
-    source.niftyHistory.mockImplementation(async () => {
+    source.indexHistory.mockImplementation(async () => {
       throw new UnavailableError();
     });
     await mount();
@@ -138,8 +138,8 @@ describe('the stock page around the chart', () => {
     await mount();
     expect(fake().engine.setBars).toHaveBeenCalledTimes(1);
     await act(async () => {
-      await queryClient.refetchQueries({ queryKey: ['stock', 'RELIANCE', 'history'] });
-      await queryClient.refetchQueries({ queryKey: ['index', 'nifty50', 'history'] });
+      await queryClient.refetchQueries({ queryKey: ['in', 'stock', 'RELIANCE', 'history'] });
+      await queryClient.refetchQueries({ queryKey: ['in', 'index', 'nifty50', 'history'] });
     });
     await settle();
     expect(source.stockHistory).toHaveBeenCalledTimes(2);
@@ -156,7 +156,7 @@ describe('the stock page around the chart', () => {
       bars: HISTORY.map((b, i, all) => ({ ...b, close: i === all.length - 1 ? 999 : b.close })),
     }));
     await act(async () => {
-      await queryClient.refetchQueries({ queryKey: ['stock', 'RELIANCE', 'history'] });
+      await queryClient.refetchQueries({ queryKey: ['in', 'stock', 'RELIANCE', 'history'] });
     });
     await settle();
     expect(fake().engine.setBars).toHaveBeenCalledTimes(2);

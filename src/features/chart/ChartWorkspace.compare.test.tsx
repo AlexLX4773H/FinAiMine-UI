@@ -16,12 +16,12 @@ import { DEFAULTS } from '../../lib/prefs/schema';
 
 const source = vi.hoisted(() => ({
   stockHistory: vi.fn(),
-  niftyHistory: vi.fn(),
+  indexHistory: vi.fn(),
   fundNav: vi.fn(),
   funds: vi.fn(),
   search: vi.fn(),
 }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const MINUS = '\u2212';
 const HISTORY = sessions('2025-06-02', 400);
@@ -62,7 +62,7 @@ beforeEach(() => {
   fakes = [];
   factory.mockClear();
   source.stockHistory.mockReset().mockImplementation(async (symbol: string) => stockHistory(symbol));
-  source.niftyHistory.mockReset().mockResolvedValue(niftyHistory);
+  source.indexHistory.mockReset().mockResolvedValue(niftyHistory);
   source.fundNav.mockReset().mockImplementation(async (code: string) => fundNav(code));
   source.funds.mockReset().mockResolvedValue(FUNDS);
   source.search.mockReset().mockResolvedValue(SEARCH);

@@ -18,8 +18,8 @@ import { renderApp, setWidth } from '../test/harness';
 import { seededPrefs } from '../test/seededPrefs';
 import Fund from './Fund';
 
-const source = vi.hoisted(() => ({ fund: vi.fn(), fundNav: vi.fn(), funds: vi.fn(), niftyHistory: vi.fn(), search: vi.fn() }));
-vi.mock('../data/source', () => ({ dataSource: source }));
+const source = vi.hoisted(() => ({ fund: vi.fn(), fundNav: vi.fn(), funds: vi.fn(), indexHistory: vi.fn(), search: vi.fn() }));
+vi.mock('../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const recent = vi.hoisted(() => ({ record: vi.fn() }));
 vi.mock('../features/search/useRecordRecent', async (original) => ({
@@ -80,7 +80,7 @@ beforeEach(() => {
   prefs = seededPrefs();
   recent.record.mockReset();
   serve();
-  source.niftyHistory.mockReset().mockImplementation(async () => ({ as_of: '2026-12-08', source: 'test', bars: NIFTY.map((b) => ({ ...b })) }));
+  source.indexHistory.mockReset().mockImplementation(async () => ({ as_of: '2026-12-08', source: 'test', bars: NIFTY.map((b) => ({ ...b })) }));
   source.funds.mockReset().mockResolvedValue({ as_of: '2026-12-08', source: 'test', funds: [] });
   source.search.mockReset().mockResolvedValue({ results: [] });
   vi.stubGlobal(
@@ -418,7 +418,7 @@ describe('the fund page and a background refetch', () => {
     expect(fake().engine.setBars).toHaveBeenCalledTimes(1);
     await act(async () => {
       await queryClient.refetchQueries({ queryKey: ['fund', '900101', 'nav'] });
-      await queryClient.refetchQueries({ queryKey: ['index', 'nifty50', 'history'] });
+      await queryClient.refetchQueries({ queryKey: ['in', 'index', 'nifty50', 'history'] });
     });
     await settle();
     expect(source.fundNav).toHaveBeenCalledTimes(2);

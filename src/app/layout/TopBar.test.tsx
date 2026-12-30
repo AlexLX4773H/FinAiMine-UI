@@ -9,7 +9,7 @@ import { urlOf } from '../../test/urlOf';
 import { TopBar } from './TopBar';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const env = vi.hoisted(() => ({
   dataUrl: 'http://localhost:8090',

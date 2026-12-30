@@ -10,7 +10,7 @@ import { renderApp, setWidth } from '../test/harness';
 import Funds from './Funds';
 
 const source = vi.hoisted(() => ({ funds: vi.fn() }));
-vi.mock('../data/source', () => ({ dataSource: source }));
+vi.mock('../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const MINUS = '\u2212';
 const ROWS = [

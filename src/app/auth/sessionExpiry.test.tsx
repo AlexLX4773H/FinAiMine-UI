@@ -22,7 +22,7 @@ import { createFakeStateServer } from '../../test/fakeStateServer';
 import { AuthGate } from './AuthGate';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
-vi.mock('../../data/source', () => ({ dataSource: source }));
+vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const ME = { username: 'alex', role: 'admin', predictions: true };
 
@@ -93,7 +93,7 @@ describe('a session that ends while the app is open', () => {
 
     source.overview.mockRejectedValue(new AuthError());
     await act(async () => {
-      await client.refetchQueries({ queryKey: ['overview'] });
+      await client.refetchQueries({ queryKey: ['in', 'overview'] });
     });
 
     expect(await screen.findByRole('heading', SIGN_IN)).toBeInTheDocument();
