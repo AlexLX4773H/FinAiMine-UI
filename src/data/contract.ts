@@ -920,6 +920,8 @@ export type ChatEvent =
   | { event: 'step'; data: ChatStep }
   | { event: 'reasoning'; data: { text: string } }
   | { event: 'token'; data: { text: string } }
+  /** Replaces all text so far: the model's answer was refused and is written again. */
+  | { event: 'rewrite'; data: { text: string } }
   | { event: 'title'; data: { title: string } }
   | { event: 'done'; data: { message: ChatMessage } }
   | { event: 'error'; data: { code: 'model_unavailable' | 'timeout' | 'internal'; message: string; partial: ChatMessage | null } };

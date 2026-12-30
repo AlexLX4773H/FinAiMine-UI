@@ -90,6 +90,8 @@ function applyEvent(state: RunState, event: ChatEvent, at: number): RunState {
         phaseStartedAt: writing ? at : state.phaseStartedAt,
       };
     }
+    case 'rewrite':
+      return { ...state, text: event.data.text };
     case 'title':
       return state;
     case 'done': {

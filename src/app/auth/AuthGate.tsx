@@ -135,6 +135,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
         const roleChanged = prev.role !== role;
         const usChanged = prev.usAccess !== usAccess;
         const usLost = prev.usAccess && !usAccess;
+        // An answer being written may hold estimates or wiki text the account no longer sees. Other changes leave it alone.
+        if ((prev.predictions && !predictions) || (roleChanged && role === 'viewer')) resetChatRuns();
         if (usLost) {
           clearUsCaches(queryClient);
         }

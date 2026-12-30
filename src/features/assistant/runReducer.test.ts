@@ -35,6 +35,15 @@ const runningStep: ChatStep = {
   as_of: null,
 };
 
+it('replaces the text when a refused answer is written again', () => {
+  let state = sendAt();
+  state = runReducer(state, { type: 'event', at: 2_000, event: { event: 'token', data: { text: 'Sure. TCS ' } } });
+  state = runReducer(state, { type: 'event', at: 2_100, event: { event: 'rewrite', data: { text: '' } } });
+  expect(state).toMatchObject({ phase: 'writing', text: '' });
+  state = runReducer(state, { type: 'event', at: 2_200, event: { event: 'token', data: { text: 'TCS closed at ₹3,800.' } } });
+  expect(state.text).toBe('TCS closed at ₹3,800.');
+});
+
 function sendAt(at = 1_000): RunState {
   return runReducer(initialRun, { type: 'send', at });
 }

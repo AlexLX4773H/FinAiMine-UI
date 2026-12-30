@@ -1134,6 +1134,38 @@ describe('US access granted', () => {
   });
 });
 
+describe('access taken away while an Indian answer is written', () => {
+  it.each([
+    ['predictions', { predictions: false }, true],
+    ['the reader role', { role: 'viewer' as const, predictions: true }, true],
+    ['the writer role', { role: 'reader' as const, us_access: false }, false],
+  ])('losing %s', async (_name, change, stops) => {
+    let lost = false;
+    vi.spyOn(dataSourceFor('in'), 'me').mockImplementation(async () => ({ ...WRITER, predictions: true, ...(lost ? change : {}) }));
+    const controlled = makeControlledSend();
+    const session = makeSession({ id: 'in-lose', market: 'in', message_count: 0 });
+    const source = spySource({ getSession: async () => ({ session, messages: [] }), send: controlled.send });
+    const client = createTestClient();
+    await renderApp(
+      <AuthGate>
+        <Routes>
+          <Route path="/assistant/:sessionId" element={<Assistant />} />
+        </Routes>
+      </AuthGate>,
+      { path: '/assistant/in-lose', chatSource: source, client },
+    );
+    await userEvent.type(await screen.findByLabelText(COMPOSER_LABEL), 'How is TCS?{Enter}');
+    await waitFor(() => expect(controlled.aborted).toHaveLength(1));
+    lost = true;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['me'] });
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(controlled.aborted[0].aborted).toBe(stops);
+    controlled.gate.resolve();
+  });
+});
+
 it('R5 invalidates a creation across page exit and restore', async () => {
   const slow = deferred<ChatSession>();
   const source = spySource({ createSession: () => slow.promise });

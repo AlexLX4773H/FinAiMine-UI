@@ -34,6 +34,7 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
       case 'step':
       case 'reasoning':
       case 'token':
+      case 'rewrite':
       case 'title':
       case 'done':
       case 'error':
