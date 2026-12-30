@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
+import { COUNTRIES, pathFor, type Country } from '../../app/country/country';
 import type { FundRow, SearchResult, StockRow } from '../../data/contract';
 import { ASSISTANT, FUNDS, FUNDS_CALCULATOR, MARKETS, NEWS, PORTFOLIO, STOCKS, TRACKING, WATCHLIST } from '../../app/layout/navItems';
 import { MAX_QUESTION_CHARS } from '../assistant/copy';
@@ -51,15 +52,15 @@ export const INDEX_ROUTE = MARKETS.to;
 export const stockRoute = (symbol: string) => `/stocks/${encodeURIComponent(symbol)}`;
 export const fundRoute = (code: string) => `/funds/${encodeURIComponent(code)}`;
 
-export function instrumentFromResult(result: SearchResult): Instrument {
+export function instrumentFromResult(result: SearchResult, country: Country = COUNTRIES.in): Instrument {
   const base = { id: result.id, name: result.name, last: result.last, change: result.ret_1d_pct, known: true };
   switch (result.kind) {
     case 'index':
-      return { ...base, type: 'index', value: `index:${result.id}`, to: INDEX_ROUTE };
+      return { ...base, type: 'index', value: `index:${result.id}`, to: pathFor(country.id, INDEX_ROUTE) };
     case 'stock':
-      return { ...base, type: 'stock', value: `stock:${result.id}`, to: stockRoute(result.id) };
+      return { ...base, type: 'stock', value: `stock:${result.id}`, to: pathFor(country.id, stockRoute(result.id)) };
     case 'fund':
-      return { ...base, type: 'fund', value: `fund:${result.id}`, to: fundRoute(result.id) };
+      return { ...base, type: 'fund', value: `fund:${result.id}`, to: pathFor(country.id, fundRoute(result.id)) };
     default: {
       const unreachable: never = result.kind;
       return unreachable;
@@ -72,6 +73,7 @@ export function instrumentFromRecent(
   item: WatchItem,
   stocks: ReadonlyMap<string, StockRow> | undefined,
   funds: ReadonlyMap<string, FundRow> | undefined,
+  country: Country = COUNTRIES.in,
 ): Instrument {
   const value = `${item.kind}:${item.id}`;
   switch (item.kind) {
@@ -85,7 +87,7 @@ export function instrumentFromRecent(
         last: row?.close ?? null,
         change: row?.ret_1d_pct ?? null,
         known: row !== undefined,
-        to: stockRoute(item.id),
+        to: pathFor(country.id, stockRoute(item.id)),
       };
     }
     case 'fund': {
@@ -98,7 +100,7 @@ export function instrumentFromRecent(
         last: row?.nav ?? null,
         change: row?.ret_1d_pct ?? null,
         known: row !== undefined,
-        to: fundRoute(item.id),
+        to: pathFor(country.id, fundRoute(item.id)),
       };
     }
     default: {
@@ -112,12 +114,20 @@ export function instrumentFromRecent(
 export function pageEntries(
   query: string,
   mobile: boolean,
-  options: { assistantDisabled?: boolean; assistantDescription?: string; dataDisabled?: boolean } = {},
+  options: { assistantDisabled?: boolean; assistantDescription?: string; dataDisabled?: boolean; country?: Country } = {},
 ): PageEntry[] {
+  const country = options.country ?? COUNTRIES.in;
   const q = query.trim().toLowerCase();
-  const items = mobile
-    ? [MARKETS, PORTFOLIO, STOCKS, FUNDS, FUNDS_CALCULATOR, NEWS, TRACKING, ASSISTANT, WATCHLIST]
-    : [MARKETS, PORTFOLIO, STOCKS, FUNDS, FUNDS_CALCULATOR, NEWS, TRACKING, ASSISTANT];
+  const base = [
+    MARKETS,
+    ...(country.hasPortfolio ? [PORTFOLIO] : []),
+    STOCKS,
+    ...(country.hasFunds ? [FUNDS, FUNDS_CALCULATOR] : []),
+    NEWS,
+    TRACKING,
+    ASSISTANT,
+  ];
+  const items = mobile ? [...base, WATCHLIST] : base;
   return items
     .filter((item) => q === '' || ` ${item.label.toLowerCase()}`.includes(` ${q}`))
     .map(({ to, label, Icon }) => {
@@ -126,7 +136,7 @@ export function pageEntries(
         ? Boolean(options.assistantDisabled || options.dataDisabled)
         : Boolean(options.dataDisabled);
       const description = isAssistant ? options.assistantDescription : undefined;
-      return { type: 'page', value: `page:${to}`, label, to, Icon, disabled, description };
+      return { type: 'page', value: `page:${to}`, label, to: pathFor(country.id, to), Icon, disabled, description };
     });
 }
 

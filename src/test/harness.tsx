@@ -4,6 +4,7 @@ import { act, render } from '@testing-library/react';
 import { useMemo, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
+import { CountryProvider } from '../app/country/CountryContext';
 import { PaletteContext, PaletteProvider, type PaletteApi } from '../app/palette/PaletteContext';
 import { ServiceStatusContext, type ServiceStatusValue } from '../app/services/serviceStatus';
 import { ChatSourceProvider } from '../data/chat/ChatSourceContext';
@@ -83,9 +84,11 @@ export function Harness({
         <PrefsContext.Provider value={controller}>
           <Tooltip.Provider delayDuration={0}>
             <MemoryRouter initialEntries={[path]}>
-              <ChatSourceProvider source={source}>
-                <ChatRunProvider>{withPalette}</ChatRunProvider>
-              </ChatSourceProvider>
+              <CountryProvider>
+                <ChatSourceProvider source={source}>
+                  <ChatRunProvider>{withPalette}</ChatRunProvider>
+                </ChatSourceProvider>
+              </CountryProvider>
             </MemoryRouter>
           </Tooltip.Provider>
         </PrefsContext.Provider>

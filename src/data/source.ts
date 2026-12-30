@@ -15,7 +15,7 @@ const DEV_ACCOUNT_DISABLED = 'Account changes are disabled in dev mode.';
 export function withDevAuth(source: DataSource): DataSource {
   return {
     ...source,
-    me: async () => DEV_USER,
+    me: async () => (SAMPLE_BUILD ? { ...DEV_USER, us_access: true } : DEV_USER),
     profile: async (expectedUser) => ({
       username: expectedUser || DEV_USER.username,
       role: DEV_USER.role,

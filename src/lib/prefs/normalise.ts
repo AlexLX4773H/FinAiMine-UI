@@ -7,6 +7,7 @@
 // This is the gate, not a schema version: the `version` the server stores beside a value is its optimistic-concurrency
 // counter (API contract), and the wire format is not changed. Layouts and drawings have their own readers
 // (`normaliseLayouts`, the drawings hook) at the chart.
+import { isCountryId } from '../../app/country/country';
 import { normalisePanelWidth } from '../../app/layout/panelWidths';
 import { seriesSlot } from '../../features/chart/theme';
 import { DEFAULTS, type Band, type FormulasState, type PanelWidths, type PrefsState, type SavedFormula, type WatchItem } from './schema';
@@ -54,7 +55,7 @@ function panelWidths(raw: unknown): PanelWidths | undefined {
 /** The saved settings, whole: every field is its own where it is valid and the default where it is not. */
 export function normalisePrefs(raw: unknown): PrefsState {
   const source = isRecord(raw) ? raw : {};
-  const { panelWidths: rawPanelWidths, ...rest } = source;
+  const { panelWidths: rawPanelWidths, country: rawCountry, ...rest } = source;
   const base = DEFAULTS.prefs;
   const widths = panelWidths(rawPanelWidths);
   return {
@@ -67,6 +68,7 @@ export function normalisePrefs(raw: unknown): PrefsState {
     sectionsClosed: strings(source.sectionsClosed) ?? [],
     tilesClosed: strings(source.tilesClosed) ?? [],
     ...(widths !== undefined ? { panelWidths: widths } : {}),
+    ...(isCountryId(rawCountry) ? { country: rawCountry } : {}),
   };
 }
 

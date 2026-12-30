@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { Tip } from '../../app/layout/Tip';
 import { EmptyState } from '../../components/EmptyState';
 import { Skeleton } from '../../components/Skeleton';
@@ -69,6 +70,7 @@ export function Strip({ days, columns = 14 }: { days: readonly DayCounts[]; colu
 }
 
 export function SentimentBody({ sentiment }: { sentiment: OverviewSentiment }) {
+  const countryPath = useCountryPath();
   const { last_session: last, daily_14: days, most_covered: covered } = sentiment;
   return (
     <div className={styles.body}>
@@ -95,7 +97,7 @@ export function SentimentBody({ sentiment }: { sentiment: OverviewSentiment }) {
           <ul className={styles.coveredList} aria-label="Most covered">
             {covered.map((c) => (
               <li key={c.symbol}>
-                <Link className={styles.coveredLink} to={`/news?symbols=${encodeURIComponent(c.symbol)}`}>
+                <Link className={styles.coveredLink} to={countryPath(`/news?symbols=${encodeURIComponent(c.symbol)}`)}>
                   {c.symbol}
                 </Link>
                 {` (${num(c.count)})`}

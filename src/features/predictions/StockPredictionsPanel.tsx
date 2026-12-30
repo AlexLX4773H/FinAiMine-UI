@@ -1,5 +1,6 @@
 import type { Ref } from 'react';
 import { Link } from 'react-router-dom';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { Change } from '../../components/Change';
 import { EmptyState } from '../../components/EmptyState';
 import { Missing } from '../../components/Missing';
@@ -42,6 +43,7 @@ export function StockPredictionsPanel({
   onClear: () => void;
   onRetry: () => void;
 }) {
+  const countryPath = useCountryPath();
   const titleSymbol = history?.symbol ?? symbol ?? '';
   const titleHorizon = history?.horizon ?? horizon ?? '';
   const score = history?.score;
@@ -67,7 +69,7 @@ export function StockPredictionsPanel({
       action={
         <div className={styles.stockActions}>
           {titleSymbol && (
-            <Link className={styles.textLink} to={`/stocks/${encodeURIComponent(titleSymbol)}`}>
+            <Link className={styles.textLink} to={countryPath(`/stocks/${encodeURIComponent(titleSymbol)}`)}>
               Open chart
             </Link>
           )}

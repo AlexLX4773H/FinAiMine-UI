@@ -75,7 +75,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const me = useMe();
   const services = useServiceStatus();
   const queryClient = useQueryClient();
-  const lastAuthRef = useRef<{ username: string; accountId: string | undefined; role: Role; predictions: boolean } | null>(null);
+  const lastAuthRef = useRef<{
+    username: string;
+    accountId: string | undefined;
+    role: Role;
+    predictions: boolean;
+    usAccess: boolean;
+  } | null>(null);
   const lastFocusCheckRef = useRef(0);
   const focusTimerRef = useRef<number | null>(null);
   const pendingSwitchRef = useRef(false);
@@ -88,6 +94,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const accountId = current?.account_id;
   const role = current?.role ?? null;
   const predictions = current?.predictions ?? null;
+  const usAccess = current?.us_access === true;
   const signedOut = me.error instanceof AuthError;
 
   const accountChanged =
@@ -123,23 +130,24 @@ export function AuthGate({ children }: { children: ReactNode }) {
         pendingSwitchRef.current = false;
         setMasked(false);
         notifyUiAuthChanged();
-        lastAuthRef.current = { username, accountId, role, predictions };
+        lastAuthRef.current = { username, accountId, role, predictions, usAccess };
         setActiveUiUser(username);
         setActiveUiAccountId(accountId ?? null);
         setShellGen((gen) => gen + 1);
         return;
-      } else if (prev !== null && (prev.role !== role || prev.predictions !== predictions)) {
+      } else if (prev !== null && (prev.role !== role || prev.predictions !== predictions || prev.usAccess !== usAccess)) {
         const roleChanged = prev.role !== role;
-        if (roleChanged || (prev.predictions && !predictions)) {
+        const usChanged = prev.usAccess !== usAccess;
+        if (roleChanged || usChanged || (prev.predictions && !predictions)) {
           resetChatRuns();
         }
-        refreshUiPermissionCaches(queryClient, roleChanged);
+        refreshUiPermissionCaches(queryClient, roleChanged || usChanged);
       }
       if (prev === null) {
         // Fresh sign-in / load completed: wake any sibling tab masked during a switch.
         notifyUiAuthChanged();
       }
-      lastAuthRef.current = { username, accountId, role, predictions };
+      lastAuthRef.current = { username, accountId, role, predictions, usAccess };
       setActiveUiUser(username);
       setActiveUiAccountId(accountId ?? null);
       return;
@@ -159,7 +167,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       setActiveUiUser(null);
       setActiveUiAccountId(null);
     }
-  }, [username, accountId, role, predictions, signedOut, queryClient]);
+  }, [username, accountId, role, predictions, usAccess, signedOut, queryClient]);
 
   useEffect(() => {
     return () => {

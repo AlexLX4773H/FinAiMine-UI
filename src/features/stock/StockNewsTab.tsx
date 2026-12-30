@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { EmptyState } from '../../components/EmptyState';
 import { PanelError } from '../../components/PanelError';
 import { Skeleton } from '../../components/Skeleton';
@@ -11,10 +12,11 @@ const LIMIT = 20;
 
 /** This stock's latest headlines, newest first, with the way to all of its news. */
 export function StockNewsTab({ symbol }: { symbol: string }) {
+  const countryPath = useCountryPath();
   const query = useNewsInfinite({ symbols: [symbol], limit: LIMIT });
   const items = query.data?.pages[0]?.items ?? [];
   const all = (
-    <Link className={styles.all} to={`/news?symbols=${encodeURIComponent(symbol)}`}>
+    <Link className={styles.all} to={countryPath(`/news?symbols=${encodeURIComponent(symbol)}`)}>
       All news for {symbol} {'\u2192'}
     </Link>
   );

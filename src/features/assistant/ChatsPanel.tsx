@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import menu from '../../components/menu.module.css';
 import { PanelError } from '../../components/PanelError';
@@ -62,6 +63,7 @@ interface ChatRowProps {
 
 function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
   const navigate = useNavigate();
+  const countryPath = useCountryPath();
   const rename = useRenameSession();
   const remove = useDeleteSession();
   const problemId = useId();
@@ -138,7 +140,7 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
   const confirmDelete = () => {
     remove.mutateAsync(session.id).then(
       () => {
-        if (selected) void navigate('/assistant');
+        if (selected) void navigate(countryPath('/assistant'));
       },
       () => toast.error(CHAT_DELETE_FAILED),
     );
@@ -188,7 +190,7 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
       ) : (
         <Link
           data-chat-id={session.id}
-          to={`/assistant/${session.id}`}
+          to={countryPath(`/assistant/${session.id}`)}
           className={styles.link}
           aria-current={selected ? 'page' : undefined}
         >
@@ -256,7 +258,9 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
 export function ChatsPanel() {
   const { aiUnavailable, dataUnavailable, retry } = useServiceStatus();
   const query = useChatSessions();
-  const open = useMatch('/assistant/:sessionId');
+  const inOpen = useMatch('/assistant/:sessionId');
+  const usOpen = useMatch('/us/assistant/:sessionId');
+  const open = inOpen ?? usOpen;
   const openId = open?.params.sessionId;
   // A fresh object for every request, so asking again runs the effect below again.
   const [focus, setFocus] = useState<{ id: string } | null>(null);

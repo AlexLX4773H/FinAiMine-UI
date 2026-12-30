@@ -1,5 +1,6 @@
 import { useMemo, useRef, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useCountryPath } from '../app/country/CountryContext';
 import { useBand } from '../app/layout/bands';
 import { useServiceStatus } from '../app/services/serviceStatus';
 import { DataTable, type SortState } from '../components/DataTable';
@@ -37,6 +38,7 @@ interface ResultsProps {
 /** The count and the table, or what to do when the filters leave nothing. */
 function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
   const navigate = useNavigate();
+  const countryPath = useCountryPath();
   const columns = useMemo(() => buildColumns(ids, data?.nifty_spark_30 ?? []), [ids, data?.nifty_spark_30]);
   // A sort on a column that is not shown cannot be seen, so the table falls back to the symbol order.
   const sort: SortState = ids.includes(state.sort.col) ? { id: state.sort.col, dir: state.sort.dir } : { id: DEFAULT_SORT.col, dir: DEFAULT_SORT.dir };
@@ -76,7 +78,7 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
           getKey={(r) => r.symbol}
           sort={sort}
           onSortChange={onSort}
-          onRowActivate={(r) => void navigate(`/stocks/${encodeURIComponent(r.symbol)}`)}
+          onRowActivate={(r) => void navigate(countryPath(`/stocks/${encodeURIComponent(r.symbol)}`))}
           loading={!data}
         />
       </div>
@@ -86,6 +88,7 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
 
 /** The Nifty 50 as a table you can search, filter and sort. What you chose is in the address, so it can be shared. */
 export default function Stocks() {
+  const countryPath = useCountryPath();
   const { dataUnavailable } = useServiceStatus();
   const showModel = canSeePredictions(useMe().data);
   const query = useStocks();
@@ -129,7 +132,7 @@ export default function Stocks() {
               Request tracking
             </span>
           ) : (
-            <Link to="/tracking" className={styles.trackLink}>
+            <Link to={countryPath('/tracking')} className={styles.trackLink}>
               Request tracking
             </Link>
           )}

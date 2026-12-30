@@ -3,6 +3,8 @@ import { forwardRef, type ComponentPropsWithoutRef, type MouseEvent } from 'reac
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useMe } from '../../data/queries';
 import { canSeePredictions } from '../../data/session';
+import { stripCountryPrefix } from '../country/country';
+import { useCountry, useCountryPath } from '../country/CountryContext';
 import { useServiceStatus } from '../services/serviceStatus';
 import styles from './Sidebar.module.css';
 import {
@@ -26,8 +28,6 @@ interface SidebarProps {
   state: 'expanded' | 'rail';
   onToggle: () => void;
 }
-
-const BASE_EXPLORE: NavItem[] = [MARKETS, PORTFOLIO, STOCKS, FUNDS, FUNDS_CALCULATOR, NEWS, TRACKING];
 
 const sideClass = (isActive: boolean, disabled = false) =>
   `${styles.item} ${isActive ? styles.active : ''} ${disabled ? styles.disabled : ''}`;
@@ -75,10 +75,19 @@ const WORKING = 'WORKING';
 /** The left navigation: resizable open bar with labels (220px default), or a 56px icon rail with tooltips. */
 export function Sidebar({ state, onToggle }: SidebarProps) {
   const showPredictions = canSeePredictions(useMe().data);
-  const explore = showPredictions
-    ? [MARKETS, PORTFOLIO, STOCKS, FUNDS, FUNDS_CALCULATOR, NEWS, PREDICTIONS, TRACKING]
-    : BASE_EXPLORE;
-  const onCalculator = useLocation().pathname === FUNDS_CALCULATOR.to;
+  const country = useCountry();
+  const countryPath = useCountryPath();
+  const explore: NavItem[] = [
+    MARKETS,
+    ...(country.hasPortfolio ? [PORTFOLIO] : []),
+    STOCKS,
+    ...(country.hasFunds ? [FUNDS, FUNDS_CALCULATOR] : []),
+    NEWS,
+    ...(showPredictions ? [PREDICTIONS] : []),
+    TRACKING,
+  ];
+  const { pathname } = useLocation();
+  const onCalculator = country.hasFunds && stripCountryPrefix(pathname) === FUNDS_CALCULATOR.to;
   const rail = state === 'rail';
   const labelClass = rail ? styles.srOnly : styles.label;
   const { Icon: AssistantIcon } = ASSISTANT;
@@ -111,7 +120,7 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
                 >
                   {/* The calculator sits under /funds in the address but has its own entry, so only one of the two is lit. */}
                   <SideLink
-                    to={to}
+                    to={countryPath(to)}
                     end={end}
                     active={to === FUNDS.to && onCalculator ? false : undefined}
                     disabled={dataUnavailable}

@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { EmptyState } from '../../components/EmptyState';
 import type { MapTile, MarketOverview } from '../../data/contract';
 import type { MapRange } from '../../lib/prefs/schema';
@@ -28,7 +29,7 @@ const selectMap = (o: MarketOverview): MapSlice => ({
   asOf: o.as_of,
 });
 
-function toTreemapItems(rows: readonly MapTile[], range: MapRange): TreemapItem[] {
+function toTreemapItems(rows: readonly MapTile[], range: MapRange, countryPath: (path: string) => string): TreemapItem[] {
   return rows.map((t) => {
     const resolved = tileChange(t, t.ret_1d_pct, range);
     return {
@@ -38,14 +39,16 @@ function toTreemapItems(rows: readonly MapTile[], range: MapRange): TreemapItem[
       size: t.market_cap,
       change: resolved.value,
       missingReason: resolved.explicitNull ? 'history too short' : undefined,
-      to: `/stocks/${encodeURIComponent(t.symbol)}`,
+      to: countryPath(`/stocks/${encodeURIComponent(t.symbol)}`),
     };
   });
 }
 
 function MapBody({ slice, noteId, range }: { slice: MapSlice; noteId: string; range: MapRange }) {
-  const items = useMemo(() => toTreemapItems(slice.rows, range), [slice.rows, range]);
-  return <Treemap map={items} noteId={noteId} words={WORDS} range={range} asOf={slice.asOf} />;
+  const countryPath = useCountryPath();
+  const items = useMemo(() => toTreemapItems(slice.rows, range, countryPath), [slice.rows, range, countryPath]);
+  const words = useMemo<TreemapWords>(() => ({ ...WORDS, othersTo: countryPath('/stocks') }), [countryPath]);
+  return <Treemap map={items} noteId={noteId} words={words} range={range} asOf={slice.asOf} />;
 }
 
 /**

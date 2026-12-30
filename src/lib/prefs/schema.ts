@@ -1,5 +1,6 @@
 // What a user saves, and what they get before they have saved anything. The server stores these as opaque JSON
 // (contract: `/api/me/state/{key}`), so these shapes are owned here.
+import type { CountryId } from '../../app/country/country';
 
 /** Bump when a stored shape changes incompatibly. A local envelope from any other schema reads as empty. */
 export const SCHEMA_VERSION = 1;
@@ -101,6 +102,8 @@ export interface PrefsState {
    * widths (220 / 320); returning a side to its standard width removes its field.
    */
   panelWidths?: PanelWidths;
+  /** Last selected market country. Absent in older saved prefs and defaults to India (`in`). */
+  country?: CountryId;
 }
 
 /** Drawing overlays are KLineChart's own objects; the chart module owns their shape. */

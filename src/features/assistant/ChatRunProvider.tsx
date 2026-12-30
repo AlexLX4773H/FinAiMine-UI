@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { countryOf, pathFor, stripCountryPrefix } from '../../app/country/country';
 import { useChatSource } from '../../data/chat/ChatSourceContext';
 import type { ChatSource } from '../../data/chat/types';
 import type {
@@ -176,11 +177,11 @@ function cachedSessionTitle(client: QueryClient | null, sessionId: string): stri
 }
 
 function showAnswerReady(sessionId: string): void {
-  if (pathnameRef === `/assistant/${sessionId}`) return;
+  if (stripCountryPrefix(pathnameRef) === `/assistant/${sessionId}`) return;
   toast(answerReadyToast(cachedSessionTitle(queryClientRef, sessionId)), {
     action: {
       label: ANSWER_READY_OPEN,
-      onClick: () => navigateRef?.(`/assistant/${sessionId}`),
+      onClick: () => navigateRef?.(pathFor(countryOf(pathnameRef), `/assistant/${sessionId}`)),
     },
   });
 }
@@ -418,11 +419,13 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
           messages: [],
         });
         void queryClient.invalidateQueries({ queryKey: ['chat', 'sessions'] });
-        const fromAssistantIndex = currentPathRef.current.replace(/\/+$/, '') === '/assistant';
+        const activeCountry = countryOf(currentPathRef.current);
+        const fromAssistantIndex = stripCountryPrefix(currentPathRef.current).replace(/\/+$/, '') === '/assistant';
+        const chatPath = pathFor(activeCountry, `/assistant/${session.id}`);
         if (fromAssistantIndex) {
-          void navigate(`/assistant/${session.id}`, { replace: true, state: { keepFocus: true } });
+          void navigate(chatPath, { replace: true, state: { keepFocus: true } });
         } else {
-          void navigate(`/assistant/${session.id}`);
+          void navigate(chatPath);
         }
         id = session.id;
       }

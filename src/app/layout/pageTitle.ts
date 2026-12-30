@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation, useMatch } from 'react-router-dom';
 import { useChatSession } from '../../features/assistant/queries';
+import { stripCountryPrefix } from '../country/country';
 
 const APP = 'FinAiMine';
 
@@ -34,7 +35,8 @@ export const SIGN_IN_TITLE = `Sign in \u00B7 ${APP}`;
  * An open chat is named by its title once that is known, and by `Assistant` alone until then.
  */
 export function pageTitle(pathname: string, chatTitle?: string | null): string {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  const stripped = stripCountryPrefix(pathname);
+  const path = stripped.length > 1 ? stripped.replace(/\/+$/, '') : stripped;
   const named = NAMED[path];
   if (named) return `${named} \u00B7 ${APP}`;
   const stock = /^\/stocks\/([^/]+)$/.exec(path);
@@ -52,7 +54,9 @@ export function pageTitle(pathname: string, chatTitle?: string | null): string {
 export function useDocumentTitle(): void {
   const { pathname } = useLocation();
   // The same query the chat page reads, so a chat's first question or a rename reaches the tab at once and nothing is fetched twice.
-  const chatId = useMatch('/assistant/:sessionId')?.params.sessionId;
+  const inChatId = useMatch('/assistant/:sessionId')?.params.sessionId;
+  const usChatId = useMatch('/us/assistant/:sessionId')?.params.sessionId;
+  const chatId = inChatId ?? usChatId;
   const chatTitle = useChatSession(chatId).data?.session.title;
   useEffect(() => {
     document.title = pageTitle(pathname, chatTitle);

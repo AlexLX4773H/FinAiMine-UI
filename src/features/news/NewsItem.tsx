@@ -1,5 +1,6 @@
 import { ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { NewsItem as Article, SentimentLabel } from '../../data/contract';
@@ -33,6 +34,7 @@ interface NewsListItemProps {
 
 /** One article, as a list item. The headline and the snippet are always text: they can hold a literal "<", and nothing here reads them as markup. */
 export function NewsListItem({ item, variant }: NewsListItemProps) {
+  const countryPath = useCountryPath();
   const label = item.sentiment_label === null ? null : LABELS[item.sentiment_label];
   const page = variant === 'page';
   return (
@@ -66,7 +68,7 @@ export function NewsListItem({ item, variant }: NewsListItemProps) {
             <ul className={styles.chips} aria-label="Stocks mentioned">
               {item.symbols.map((symbol) => (
                 <li key={symbol}>
-                  <Link className={styles.chip} to={`/stocks/${encodeURIComponent(symbol)}`}>
+                  <Link className={styles.chip} to={countryPath(`/stocks/${encodeURIComponent(symbol)}`)}>
                     {symbol}
                   </Link>
                 </li>

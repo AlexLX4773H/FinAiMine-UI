@@ -2,6 +2,7 @@ import * as Tabs from '@radix-ui/react-tabs';
 import { ArrowRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { useBand } from '../../app/layout/bands';
 import { CompanyLogo } from '../../components/CompanyLogo';
 import { Change } from '../../components/Change';
@@ -143,6 +144,7 @@ function columns(compact: boolean, list: ListId, spark: Array<number | null>): C
 
 function MoversTable({ slice, list }: { slice: Slice; list: ListInfo }) {
   const navigate = useNavigate();
+  const countryPath = useCountryPath();
   const compact = useBand() === 'mobile';
   const rows = slice.movers[list.id];
   const cols = useMemo(() => columns(compact, list.id, slice.spark), [compact, list.id, slice.spark]);
@@ -153,7 +155,7 @@ function MoversTable({ slice, list }: { slice: Slice; list: ListInfo }) {
       columns={cols}
       rows={rows}
       getKey={(r) => r.symbol}
-      onRowActivate={(r) => void navigate(`/stocks/${encodeURIComponent(r.symbol)}`)}
+      onRowActivate={(r) => void navigate(countryPath(`/stocks/${encodeURIComponent(r.symbol)}`))}
     />
   );
 }
@@ -173,6 +175,7 @@ const selectMovers = (o: MarketOverview): Slice => ({ movers: o.movers, spark: n
 
 /** Four ranked lists of ten, one at a time. A row opens its stock; the star beside it keeps it on the watchlist. */
 export function Movers() {
+  const countryPath = useCountryPath();
   const [active, setActive] = useState<ListId>('gainers');
   return (
     <OverviewPanel
@@ -201,7 +204,7 @@ export function Movers() {
             </Tabs.Content>
           ))}
           <div className={styles.more}>
-            <Link to="/stocks" className={styles.seeAll}>
+            <Link to={countryPath('/stocks')} className={styles.seeAll}>
               See all in Stocks
               <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
             </Link>

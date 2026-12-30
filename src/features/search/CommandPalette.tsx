@@ -1,6 +1,7 @@
 import { Command } from 'cmdk';
 import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useCountry } from '../../app/country/CountryContext';
 import { useBand } from '../../app/layout/bands';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import type { FundRow, StockRow } from '../../data/contract';
@@ -61,6 +62,7 @@ export function noMatchCopy(query: string, fundCount: number | undefined): strin
 /** The dialog and everything in it. Mounted only while open, so its data and query start fresh each time. */
 function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>) {
   const navigate = useNavigate();
+  const country = useCountry();
   const { send } = useChatRunApi();
   const { aiUnavailable, dataUnavailable } = useServiceStatus();
   const chatStatus = useChatStatus();
@@ -121,12 +123,18 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
   const failed = text !== '' && settled && search.isError;
   const results = useMemo(() => {
     if (text === '' || !settled || !search.data) return [];
-    return search.data.results.map(instrumentFromResult);
-  }, [text, settled, search.data]);
+    return search.data.results
+      .filter((r) => country.hasFunds || r.kind !== 'fund')
+      .map((r) => instrumentFromResult(r, country));
+  }, [text, settled, search.data, country]);
 
   const recent = useMemo(
-    () => cleanRecent(prefs.recent).slice(0, RECENT_MAX).map((item) => instrumentFromRecent(item, stockLookup, fundLookup)),
-    [prefs.recent, stockLookup, fundLookup],
+    () =>
+      cleanRecent(prefs.recent)
+        .filter((item) => country.hasFunds || item.kind !== 'fund')
+        .slice(0, RECENT_MAX)
+        .map((item) => instrumentFromRecent(item, stockLookup, fundLookup, country)),
+    [prefs.recent, stockLookup, fundLookup, country],
   );
   // Pages wait for the results like everything else: a Page shown early would take the highlight, and Enter would open
   // it instead of the best match that lands a moment later.
@@ -142,9 +150,10 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
                 ? AI_UNREACHABLE_SHORT
                 : undefined,
             dataDisabled: dataUnavailable,
+            country,
           })
         : [],
-    [mode, ready, text, mobile, aiUnavailable, dataUnavailable],
+    [mode, ready, text, mobile, aiUnavailable, dataUnavailable, country],
   );
 
   // Last, so Enter on a typed name still opens what it names; and, like the pages, only once the results are in.
@@ -219,7 +228,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
     }
   };
 
-  const placeholder = PLACEHOLDER[mode];
+  const placeholder = mode === 'go' && !country.hasFunds ? 'Search stocks and pages' : PLACEHOLDER[mode];
   return (
     <Command.Dialog
       open

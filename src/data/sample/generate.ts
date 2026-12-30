@@ -80,7 +80,14 @@ export function createSampleSource(seed = 20261209): DataSource {
   const sampleAccountDisabled = 'Account changes are disabled in sample mode.';
 
   return {
-    me: async () => ({ username: 'sample', account_id: 'sample-account', role: 'admin', predictions: true, workspace_url: null }),
+    me: async () => ({
+      username: 'sample',
+      account_id: 'sample-account',
+      role: 'admin',
+      predictions: true,
+      us_access: true,
+      workspace_url: null,
+    }),
     profile: async (expectedUser) => ({
       username: expectedUser || 'sample',
       role: 'admin',

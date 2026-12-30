@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { Skeleton } from '../../components/Skeleton';
 import type { NewsSummary as Summary } from '../../data/contract';
 import { num } from '../../lib/format';
@@ -15,6 +16,7 @@ const notScored = (s: Summary) => Math.max(0, s.total - s.bullish - s.bearish - 
 const articlesText = (total: number) => `${num(total)} ${total === 1 ? 'article' : 'articles'}`;
 
 function Body({ summary, showTotal }: { summary: Summary; showTotal: boolean }) {
+  const countryPath = useCountryPath();
   const labelled = summary.bullish + summary.bearish + summary.neutral;
   const unscored = notScored(summary);
   return (
@@ -53,7 +55,7 @@ function Body({ summary, showTotal }: { summary: Summary; showTotal: boolean }) 
           <ul className={styles.coveredList} aria-label="Most covered">
             {summary.most_covered.map((c) => (
               <li key={c.symbol}>
-                <Link className={styles.coveredLink} to={`/news?symbols=${encodeURIComponent(c.symbol)}`}>
+                <Link className={styles.coveredLink} to={countryPath(`/news?symbols=${encodeURIComponent(c.symbol)}`)}>
                   {c.symbol}
                 </Link>{' '}
                 <span>{`(${num(c.count)})`}</span>

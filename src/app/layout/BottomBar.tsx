@@ -1,16 +1,26 @@
 import type { MouseEvent } from 'react';
 import { Link, NavLink } from 'react-router-dom';
+import { useCountry, useCountryPath } from '../country/CountryContext';
 import { useServiceStatus } from '../services/serviceStatus';
 import styles from './BottomBar.module.css';
 import { ASSISTANT, FUNDS, MARKETS, NAV_ICON_SIZE, NAV_ICON_STROKE, NEWS, PORTFOLIO, STOCKS, WATCHLIST } from './navItems';
 import { ASSISTANT_WORKING, useAssistantActive, useAssistantHref, useAssistantWorkingAway } from './useAssistantWorking';
 
-const ITEMS = [MARKETS, PORTFOLIO, STOCKS, FUNDS, NEWS, WATCHLIST];
 const cellClass = (isActive: boolean, disabled = false) =>
   `${styles.item} ${isActive ? styles.active : ''} ${disabled ? styles.disabled : ''}`;
 
 /** The mobile navigation, in place of the sidebar. Assistant is the last cell, and marks it while an answer is written elsewhere. */
 export function BottomBar() {
+  const country = useCountry();
+  const countryPath = useCountryPath();
+  const items = [
+    MARKETS,
+    ...(country.hasPortfolio ? [PORTFOLIO] : []),
+    STOCKS,
+    ...(country.hasFunds ? [FUNDS] : []),
+    NEWS,
+    WATCHLIST,
+  ];
   const { dataUnavailable, aiUnavailable } = useServiceStatus();
   const working = useAssistantWorkingAway();
   const assistantHref = useAssistantHref();
@@ -22,11 +32,11 @@ export function BottomBar() {
   return (
     <nav aria-label="Main" className={styles.bar}>
       <ul className={styles.list}>
-        {ITEMS.map(({ to, label, short, Icon, end }) => (
+        {items.map(({ to, label, short, Icon, end }) => (
           <li key={to} className={styles.cell}>
             {dataUnavailable ? (
               <Link
-                to={to}
+                to={countryPath(to)}
                 className={cellClass(false, true)}
                 aria-disabled="true"
                 tabIndex={-1}
@@ -36,7 +46,7 @@ export function BottomBar() {
                 <span>{short ?? label}</span>
               </Link>
             ) : (
-              <NavLink to={to} end={end} className={({ isActive }) => cellClass(isActive)}>
+              <NavLink to={countryPath(to)} end={end} className={({ isActive }) => cellClass(isActive)}>
                 <Icon size={NAV_ICON_SIZE} strokeWidth={NAV_ICON_STROKE} aria-hidden />
                 <span>{short ?? label}</span>
               </NavLink>

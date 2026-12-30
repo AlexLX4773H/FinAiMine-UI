@@ -3,10 +3,11 @@ import { toast } from 'sonner';
 import type { Me, Role } from './contract';
 import { AuthError } from './errors';
 
-/** Raw `GET /api/me` body from older Data versions where `account_id`, `predictions` or `workspace_url` may be absent. */
-export type RawMe = Omit<Me, 'account_id' | 'predictions' | 'workspace_url'> & {
+/** Raw `GET /api/me` body from older Data versions where `account_id`, `predictions`, `us_access` or `workspace_url` may be absent. */
+export type RawMe = Omit<Me, 'account_id' | 'predictions' | 'us_access' | 'workspace_url'> & {
   account_id?: unknown;
   predictions?: unknown;
+  us_access?: unknown;
   workspace_url?: unknown;
 };
 
@@ -57,6 +58,9 @@ export function normaliseMe(raw: RawMe): Me {
   if (typeof raw.account_id === 'string' && raw.account_id.trim() !== '') {
     base.account_id = raw.account_id.trim();
   }
+  if (typeof raw.us_access === 'boolean') {
+    base.us_access = raw.us_access;
+  }
   const workspaceUrl = normaliseWorkspaceUrl(raw.workspace_url);
   if (workspaceUrl !== undefined) {
     base.workspace_url = workspaceUrl;
@@ -67,6 +71,11 @@ export function normaliseMe(raw: RawMe): Me {
 /** False while `/api/me` is loading or absent, so prediction UI never flashes before permissions are known. */
 export function canSeePredictions(me: Me | undefined | null): boolean {
   return me ? resolvePredictions(me) : false;
+}
+
+/** True only when `me.us_access` is strictly `true`. Older servers omit it, so Viewers/Readers and legacy APIs see India only. */
+export function canSeeUs(me: Me | undefined | null): boolean {
+  return me?.us_access === true;
 }
 
 export interface WorkspaceLinks {

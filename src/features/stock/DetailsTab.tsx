@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
@@ -153,6 +154,7 @@ function ModelBody({
   model: StockModel | null;
   forecasts?: readonly StockForecast[] | null;
 }) {
+  const countryPath = useCountryPath();
   const forecastList = forecasts && forecasts.length > 0 ? forecasts : null;
   if (model === null && forecastList === null) {
     return (
@@ -222,7 +224,7 @@ function ModelBody({
           <Row label="As of">{fullDate(model.as_of_date)}</Row>
         </dl>
       )}
-      <Link className={styles.link} to={`/predictions?model=pooled-gb&stock=${encodeURIComponent(symbol)}&horizon=1D`}>
+      <Link className={styles.link} to={countryPath(`/predictions?model=pooled-gb&stock=${encodeURIComponent(symbol)}&horizon=1D`)}>
         See guess history {'\u2192'}
       </Link>
       <p className={styles.advice}>{NOT_ADVICE}</p>
@@ -377,6 +379,7 @@ function weightedAverage(days: readonly SentimentDay[]): number | null {
 }
 
 function SentimentBody({ symbol, days }: { symbol: string; days: readonly SentimentDay[] }) {
+  const countryPath = useCountryPath();
   const total = days.reduce((s, d) => s + d.bullish + d.bearish + d.neutral, 0);
   const sum = days.reduce((c, d) => ({ bullish: c.bullish + d.bullish, bearish: c.bearish + d.bearish, neutral: c.neutral + d.neutral }), {
     bullish: 0,
@@ -398,7 +401,7 @@ function SentimentBody({ symbol, days }: { symbol: string; days: readonly Sentim
           </dl>
         </>
       )}
-      <Link className={styles.link} to={`/news?symbols=${encodeURIComponent(symbol)}`}>
+      <Link className={styles.link} to={countryPath(`/news?symbols=${encodeURIComponent(symbol)}`)}>
         News for {symbol} {'\u2192'}
       </Link>
     </div>
@@ -416,6 +419,7 @@ interface DetailsTabProps {
 
 /** The dock's Details: up to six sections, each folds away, and which are folded is saved. */
 export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
+  const countryPath = useCountryPath();
   const showModel = canSeePredictions(useMe().data);
   const { isOpen, toggle } = useSections<SectionId>();
   const { aiUnavailable, dataUnavailable } = useServiceStatus();
@@ -440,7 +444,7 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
           Ask about {detail.symbol} <span aria-hidden="true">{'\u2192'}</span>
         </span>
       ) : (
-        <Link className={`${styles.link} ${styles.ask}`} to={`/assistant?about=${encodeURIComponent(detail.symbol)}`}>
+        <Link className={`${styles.link} ${styles.ask}`} to={countryPath(`/assistant?about=${encodeURIComponent(detail.symbol)}`)}>
           Ask about {detail.symbol} <span aria-hidden="true">{'\u2192'}</span>
         </Link>
       )}

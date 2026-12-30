@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
+import { useCountryPath } from '../app/country/CountryContext';
 import { useBand } from '../app/layout/bands';
 import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
@@ -100,6 +101,7 @@ interface WatchGuidanceProps {
 
 /** "Only my watchlist" with no stock to ask about: the API would read an empty list as every stock, so nothing is asked. */
 function WatchGuidance({ funds, failed, onShowAll }: WatchGuidanceProps) {
+  const countryPath = useCountryPath();
   const message = failed ? (
     "Your watchlist couldn't be read just now, so its news can't be shown."
   ) : funds ? (
@@ -117,7 +119,7 @@ function WatchGuidance({ funds, failed, onShowAll }: WatchGuidanceProps) {
         action={
           <div className={styles.actions}>
             {!failed && (
-              <Link className={styles.action} to="/stocks">
+              <Link className={styles.action} to={countryPath('/stocks')}>
                 Browse stocks
               </Link>
             )}

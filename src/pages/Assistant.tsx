@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useCountryPath } from '../app/country/CountryContext';
 import { useBand } from '../app/layout/bands';
 import { useDockSlot } from '../app/layout/DockContext';
 import { useServiceStatus } from '../app/services/serviceStatus';
@@ -47,6 +48,7 @@ export default function Assistant() {
   const username = useMe().data?.username;
   useDockSlot(DOCK_CHATS);
   // A phone has no dock: its chats are a drawer the page opens.
+  const countryPath = useCountryPath();
   const phone = useBand() === 'mobile';
   const [params] = useSearchParams();
   const aboutSymbol = parseSymbol(params.get('about'));
@@ -165,7 +167,7 @@ export default function Assistant() {
     body = (
       <div className={styles.missing}>
         <p className={styles.missingText}>{CHAT_NOT_FOUND}</p>
-        <Link to="/assistant" className={styles.link}>
+        <Link to={countryPath('/assistant')} className={styles.link}>
           {NEW_CHAT}
         </Link>
       </div>

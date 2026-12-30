@@ -33,4 +33,13 @@ describe('pageTitle', () => {
     expect(pageTitle('/nope')).toBe('Page not found \u00B7 FinAiMine');
     expect(pageTitle('/stocks/100%')).toBe('100% \u00B7 Stocks \u00B7 FinAiMine');
   });
+
+  it('names US routes the same way as India routes', () => {
+    expect(pageTitle('/us')).toBe('Markets \u00B7 FinAiMine');
+    expect(pageTitle('/us/')).toBe('Markets \u00B7 FinAiMine');
+    expect(pageTitle('/us/stocks')).toBe('Stocks \u00B7 FinAiMine');
+    expect(pageTitle('/us/stocks/aapl')).toBe('AAPL \u00B7 Stocks \u00B7 FinAiMine');
+    expect(pageTitle('/us/assistant/abc', 'AAPL vs S&P 500')).toBe('AAPL vs S&P 500 \u00B7 Assistant \u00B7 FinAiMine');
+    expect(pageTitle('/us/news')).toBe('News \u00B7 FinAiMine');
+  });
 });

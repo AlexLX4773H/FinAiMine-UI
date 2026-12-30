@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { usePalette } from '../../app/palette/PaletteContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import { Change } from '../../components/Change';
@@ -92,6 +93,7 @@ function RowFigures({ shown, width, market = false }: { shown: Shown; width: num
  * (mouse) or by the row menu (keyboard and touch); the saved list lives in `useWatchlist`.
  */
 export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
+  const countryPath = useCountryPath();
   const watchlist = useWatchlist();
   const { items } = watchlist;
   const palette = usePalette();
@@ -224,7 +226,7 @@ export function WatchlistPanel({ variant = 'dock' }: WatchlistPanelProps) {
       <li key={key} className={styles.row} data-kind={item.kind} {...drag.rowProps(key, index)}>
         {shown.to ? (
           // The link would start a drag of its address; the row is what moves.
-          <Link className={styles.link} to={shown.to} draggable={false}>
+          <Link className={styles.link} to={countryPath(shown.to)} draggable={false}>
             {body}
           </Link>
         ) : (

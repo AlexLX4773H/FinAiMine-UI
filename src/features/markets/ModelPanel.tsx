@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { EmptyState } from '../../components/EmptyState';
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
@@ -43,6 +44,7 @@ function Accuracy({ model }: { model: OverviewModel }) {
 }
 
 function Estimates({ title, glyph, rows }: { title: string; glyph: string; rows: readonly TopEstimate[] }) {
+  const countryPath = useCountryPath();
   return (
     <div className={styles.group}>
       <h3 className={styles.groupTitle}>
@@ -55,7 +57,7 @@ function Estimates({ title, glyph, rows }: { title: string; glyph: string; rows:
       <ul className={styles.rows} aria-label={`${title} estimates`}>
         {rows.map((r) => (
           <li key={r.symbol} className={styles.row}>
-            <Link className={styles.symbol} to={`/stocks/${encodeURIComponent(r.symbol)}`} title={r.name}>
+            <Link className={styles.symbol} to={countryPath(`/stocks/${encodeURIComponent(r.symbol)}`)} title={r.name}>
               {r.symbol}
             </Link>
             <Change value={r.predicted_return_pct} pct />
@@ -70,6 +72,7 @@ function Estimates({ title, glyph, rows }: { title: string; glyph: string; rows:
 }
 
 export function ModelBody({ model }: { model: OverviewModel }) {
+  const countryPath = useCountryPath();
   const hasLists = model.top_up.length + model.top_down.length > 0;
   return (
     <div className={styles.body}>
@@ -92,7 +95,7 @@ export function ModelBody({ model }: { model: OverviewModel }) {
           </div>
         </>
       )}
-      <Link className={styles.symbol} to="/predictions">
+      <Link className={styles.symbol} to={countryPath('/predictions')}>
         See all predictions {'\u2192'}
       </Link>
       <p className={styles.advice}>{NOT_ADVICE}</p>

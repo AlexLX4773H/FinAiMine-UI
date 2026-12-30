@@ -122,6 +122,8 @@ export interface Me {
   account_id?: string;
   role: Role;
   predictions: boolean;
+  /** Present on Data servers with US stocks support; strictly true grants access to the US screen. */
+  us_access?: boolean;
   /**
    * Present on current Data servers (`null` suppresses workspace/wiki links).
    * Omitted (`undefined`) only on older Data versions so the client falls back to `role !== 'viewer'`.

@@ -4,6 +4,8 @@ import { useShortcut } from '../../lib/keys';
 import { usePref } from '../../lib/prefs/usePref';
 import { SEARCH_HINT } from '../../lib/shortcutHint';
 import { FALLBACK_OPENER_ATTRIBUTE } from '../../features/search/CommandPalette';
+import { useCountry, useCountryPath } from '../country/CountryContext';
+import { CountryMenu } from '../country/CountryMenu';
 import { usePalette } from '../palette/PaletteContext';
 import { useServiceStatus } from '../services/serviceStatus';
 import { useBand } from './bands';
@@ -24,6 +26,8 @@ const FALLBACK_OPENER = { [FALLBACK_OPENER_ATTRIBUTE]: '' };
 /** The 48px bar: wordmark, search, data freshness and the user menu. On mobile the search and the user shrink to icons. */
 export function TopBar() {
   const mobile = useBand() === 'mobile';
+  const country = useCountry();
+  const countryPath = useCountryPath();
   const { open } = usePalette();
   const { dataUnavailable } = useServiceStatus();
   const [prefs, updatePrefs] = usePref('prefs');
@@ -42,7 +46,7 @@ export function TopBar() {
 
   return (
     <header className={styles.topbar}>
-      <Link to="/" className={styles.wordmarkLink}>
+      <Link to={countryPath('/')} className={styles.wordmarkLink}>
         <Wordmark />
       </Link>
       {mobile ? (
@@ -69,12 +73,13 @@ export function TopBar() {
           {...FALLBACK_OPENER}
         >
           <Search size={SEARCH_ICON_SIZE} strokeWidth={SEARCH_ICON_STROKE} aria-hidden />
-          <span className={styles.searchText}>Search stocks &amp; funds&hellip;</span>
+          <span className={styles.searchText}>{country.hasFunds ? 'Search stocks & funds\u2026' : 'Search stocks\u2026'}</span>
           <kbd className={styles.hint} aria-hidden>
             {SEARCH_HINT}
           </kbd>
         </button>
       )}
+      <CountryMenu />
       <div className={styles.spacer} />
       {!mobile && (
         <Tip
