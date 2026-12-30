@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { useCountryPath } from '../../app/country/CountryContext';
+import { useCountry, useCountryPath } from '../../app/country/CountryContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import menu from '../../components/menu.module.css';
 import { PanelError } from '../../components/PanelError';
@@ -254,8 +254,9 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
   );
 }
 
-/** The Chats tab of the dock: every chat, grouped by day in Mumbai, with rename and a confirmed delete. */
+/** The Chats tab of the dock: every chat, grouped by day in the screen's time zone, with rename and a confirmed delete. */
 export function ChatsPanel() {
+  const country = useCountry();
   const { aiUnavailable, dataUnavailable, retry } = useServiceStatus();
   const query = useChatSessions();
   const inOpen = useMatch('/assistant/:sessionId');
@@ -268,8 +269,8 @@ export function ChatsPanel() {
 
   const pages = query.data?.pages;
   const sections = useMemo(
-    () => groupByDay(pages?.flatMap((page) => page.sessions) ?? [], Date.now()),
-    [pages],
+    () => groupByDay(pages?.flatMap((page) => page.sessions) ?? [], Date.now(), country.timeZone),
+    [pages, country.timeZone],
   );
   const headingBase = useId();
   const panelRef = useRef<HTMLDivElement>(null);

@@ -37,6 +37,7 @@ function sendingView(at: number): TurnView {
     text: '',
     reasoning: '',
     sources: [],
+    crossCountry: false,
     elapsedMs: null,
     error: null,
   };

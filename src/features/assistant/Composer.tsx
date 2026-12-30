@@ -11,10 +11,11 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { num } from '../../lib/format';
+import { useCountry } from '../../app/country/CountryContext';
+import { useMoney } from '../../lib/money';
 import {
   COMPOSER_LABEL,
-  COMPOSER_PLACEHOLDER,
+  composerPlaceholder,
   COUNTER_FROM_CHARS,
   MAX_QUESTION_CHARS,
   SEND,
@@ -49,6 +50,8 @@ export const Composer = memo(
     { running, blocked, inputDisabled = false, restored, onSend, onStop },
     ref,
   ) {
+    const country = useCountry();
+    const { num } = useMoney();
     const [draft, setDraft] = useState('');
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const appliedNonce = useRef<number | null>(null);
@@ -108,7 +111,7 @@ export const Composer = memo(
             value={draft}
             disabled={inputDisabled}
             maxLength={MAX_QUESTION_CHARS}
-            placeholder={COMPOSER_PLACEHOLDER}
+            placeholder={composerPlaceholder(country)}
             aria-describedby={showCounter ? counterId : undefined}
             onChange={onChange}
             onKeyDown={onKeyDown}

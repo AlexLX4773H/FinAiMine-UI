@@ -53,11 +53,14 @@ export const useChatSessions = () => {
 
 export const useChatSession = (id: string | undefined) => {
   const source = useChatSource();
+  const country = useCountry();
+  const me = useMe().data;
+  const allowed = country.id !== 'us' || canSeeUs(me);
   const { aiUnavailable, dataUnavailable } = useServiceStatus();
   return useQuery({
     queryKey: ['chat', 'session', id],
     queryFn: () => source.getSession(id as string),
-    enabled: Boolean(id) && !aiUnavailable && !dataUnavailable,
+    enabled: Boolean(id) && allowed && !aiUnavailable && !dataUnavailable,
     retry: shouldRetry,
   });
 };

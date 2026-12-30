@@ -42,6 +42,13 @@ The stock chart supports intraday views (`1D` and `2D` at 5-minute bars, `1W` me
 
 You can't place orders here, and nothing it shows is financial advice.
 
+## India and United States
+
+Accounts with **Writer**, **Contributor** or **Admin** access get a country dropdown right after the search bar (**India** and **United States**). **Viewer** and **Reader** accounts see the India screen only: no dropdown, no US requests, and any `/us/…` address opens India. The server enforces this; the dashboard follows `us_access`.
+
+- **Separate screens and saved state:** US pages live under `/us/…` (dollars, New York time labelled ET, S&P 500, SEC filings and Ownership). Funds, the Funds Calculator and My Portfolio are India-only. Watchlists, chart layouts, drawings, recent searches, table columns and Assistant chats are kept per country.
+- **Cross-country Assistant disclaimer:** when an Assistant answer uses data from the other country, it shows both currencies as returned by the server and ends with: *"Comparing stocks between countries is experimental and can give mixed results."*
+
 ## Your portfolio
 
 1. Export your **holdings** report from your broker or fund app. A trade book or order book won't work, because it lists trades and not what you hold.

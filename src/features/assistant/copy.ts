@@ -1,3 +1,4 @@
+import type { Country } from '../../app/country/country';
 import type { ChatContext } from '../../data/contract';
 
 /** Cut-off stream: the iterator ended with neither `done` nor `error`. */
@@ -41,6 +42,8 @@ export function usedTools(count: number, elapsed: string | null): string {
 
 export const STOPPED = 'Stopped';
 export const ADVICE = 'Not financial advice.';
+export const CROSS_COUNTRY_DISCLAIMER =
+  'Comparing stocks between countries is experimental and can give mixed results.';
 export const NO_DATA_USED = 'No FinAiMine data used';
 export const SOURCES_LABEL = 'Sources';
 
@@ -67,6 +70,11 @@ export const PAGE_TITLE = 'Assistant';
 export const EMPTY_LEAD = 'Start with one of these, or ask your own.';
 export const COMPOSER_LABEL = 'Ask the assistant';
 export const COMPOSER_PLACEHOLDER = 'Ask about a stock, a fund or the market…';
+export const COMPOSER_PLACEHOLDER_US = 'Ask about a stock or the market…';
+
+export function composerPlaceholder(country: Country): string {
+  return country.hasFunds ? COMPOSER_PLACEHOLDER : COMPOSER_PLACEHOLDER_US;
+}
 export const SEND = 'Send';
 export const STOP = 'Stop';
 export const CHAT_NOT_FOUND = "There's no chat at this address.";
@@ -90,6 +98,17 @@ export const STARTING_PROMPTS: ReadonlyArray<{ label: string; prompt: string }> 
   { label: 'Learning to invest', prompt: 'What does delivery % tell me?' },
   { label: 'What to watch out for', prompt: 'What are the risks of buying after a big delivery spike?' },
 ];
+
+export const STARTING_PROMPTS_US: ReadonlyArray<{ label: string; prompt: string }> = [
+  { label: 'Stocks', prompt: 'How did AAPL do against the S&P 500 this year?' },
+  { label: 'Market', prompt: 'Which stocks gained most this month?' },
+  { label: 'Learning to invest', prompt: 'What does RSI tell me?' },
+  { label: 'What to watch out for', prompt: 'What are the risks of buying after a sharp rise?' },
+];
+
+export function startingPromptsFor(country: Country): ReadonlyArray<{ label: string; prompt: string }> {
+  return country.hasFunds ? STARTING_PROMPTS : STARTING_PROMPTS_US;
+}
 
 export function contextText(context: ChatContext): string {
   switch (context.kind) {

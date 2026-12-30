@@ -1,5 +1,6 @@
 import { memo } from 'react';
-import { EMPTY_LEAD, STARTING_PROMPTS } from './copy';
+import { useCountry } from '../../app/country/CountryContext';
+import { EMPTY_LEAD, startingPromptsFor } from './copy';
 import styles from './StartingPrompts.module.css';
 
 interface StartingPromptsProps {
@@ -10,10 +11,12 @@ interface StartingPromptsProps {
 
 /** The empty state: four groups of questions to start from. Each is a button that asks it. */
 export const StartingPrompts = memo(function StartingPrompts({ disabled, onPick }: StartingPromptsProps) {
+  const country = useCountry();
+  const prompts = startingPromptsFor(country);
   return (
     <div className={styles.root}>
       <p className={styles.lead}>{EMPTY_LEAD}</p>
-      {STARTING_PROMPTS.map(({ label, prompt }) => (
+      {prompts.map(({ label, prompt }) => (
         <section key={label}>
           <h2 className={styles.label}>{label}</h2>
           <button

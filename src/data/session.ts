@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { isCountryId } from '../app/country/country';
-import type { Me, Role } from './contract';
+import type { ChatSessionDetail, Me, Role } from './contract';
 import { AuthError } from './errors';
 
 /** Raw `GET /api/me` body from older Data versions where `account_id`, `predictions`, `us_access` or `workspace_url` may be absent. */
@@ -182,12 +182,30 @@ export function reportAccountChanged(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: ['me'] });
 }
 
-/** Cancel in-flight requests and drop all cached US data and mutations so none remain after losing US access. */
+function isUsChatDetailQuery(query: { queryKey: readonly unknown[]; state: { data: unknown } }): boolean {
+  if (query.queryKey[0] !== 'chat' || query.queryKey[1] !== 'session') return false;
+  const detail = query.state.data as ChatSessionDetail | undefined;
+  return detail?.session.market === 'us';
+}
+
+function isIndiaChatQuery(query: { queryKey: readonly unknown[]; state: { data: unknown } }): boolean {
+  if (query.queryKey[0] === 'in' && query.queryKey[1] === 'chat' && query.queryKey[2] === 'sessions') return true;
+  if (query.queryKey[0] === 'chat' && query.queryKey[1] === 'session') {
+    const detail = query.state.data as ChatSessionDetail | undefined;
+    return detail?.session.market !== 'us';
+  }
+  return false;
+}
+
+/** Cancel in-flight requests and drop all cached US data and mutations so none remain after losing US access. Also refetches Indian chats because the server hides answers in them that used US data. */
 export function clearUsCaches(client: QueryClient): void {
-  const predicate = (query: { queryKey: readonly unknown[] }) => query.queryKey[0] === 'us';
-  void client.cancelQueries({ predicate });
-  client.removeQueries({ predicate });
+  const usPredicate = (query: { queryKey: readonly unknown[]; state: { data: unknown } }) =>
+    query.queryKey[0] === 'us' || isUsChatDetailQuery(query);
+  void client.cancelQueries({ predicate: usPredicate });
+  client.removeQueries({ predicate: usPredicate });
   usAccessLostListeners.forEach((listener) => listener());
+  // Refetch Indian chats so answers that included US data are hidden by the server immediately.
+  void client.invalidateQueries({ predicate: isIndiaChatQuery });
 }
 
 /**

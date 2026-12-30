@@ -1,10 +1,11 @@
+import { isCountryId, type CountryId } from '../../app/country/country';
 import type { ChatContext } from '../../data/contract';
 
 /**
  * Typed question and context saved across a 401 session-expiry sign-in redirect.
  * Written by `ChatRunProvider` before `reportSessionExpired`, and consumed once when
- * `Assistant` mounts signed in for the matching chat (or a new chat when `sessionId` is null).
- * Stored as JSON `{ sessionId: string | null, text: string, context: ChatContext | null }`.
+ * `Assistant` mounts signed in for the matching chat (or a new chat when `sessionId` is null)
+ * and matching country (a draft saved without a country belongs to India).
  */
 export const PENDING_DRAFT_KEY = 'finaimine:pending-chat-draft';
 export const PENDING_DRAFT_OWNER_KEY = 'finaimine:pending-chat-draft-owner';
@@ -13,6 +14,7 @@ export interface PendingChatDraft {
   sessionId: string | null;
   text: string;
   context: ChatContext | null;
+  market?: CountryId;
 }
 
 function isValidContext(value: unknown): value is ChatContext {
@@ -43,7 +45,11 @@ export function savePendingDraft(draft: PendingChatDraft, owner?: string | null)
   }
 }
 
-export function takePendingDraft(sessionId: string | undefined, currentUsername?: string | null): PendingChatDraft | null {
+export function takePendingDraft(
+  sessionId: string | undefined,
+  currentUsername?: string | null,
+  currentMarket: CountryId = 'in',
+): PendingChatDraft | null {
   try {
     const raw = window.sessionStorage.getItem(PENDING_DRAFT_KEY);
     if (!raw) return null;
@@ -65,21 +71,26 @@ export function takePendingDraft(sessionId: string | undefined, currentUsername?
     const storedSession = record.sessionId;
     const text = record.text;
     const context = record.context;
+    const rawMarket = record.market;
     if (
       (storedSession !== null && typeof storedSession !== 'string') ||
       typeof text !== 'string' ||
       text.length === 0 ||
-      (context !== null && !isValidContext(context))
+      (context !== null && !isValidContext(context)) ||
+      (rawMarket !== undefined && !isCountryId(rawMarket))
     ) {
       clearPendingDraft();
       return null;
     }
+    const draftMarket: CountryId = rawMarket ?? 'in';
     if ((storedSession ?? undefined) !== sessionId) return null;
+    if (draftMarket !== currentMarket) return null;
     clearPendingDraft();
     return {
       sessionId: storedSession,
       text,
       context,
+      ...(rawMarket !== undefined ? { market: rawMarket } : {}),
     };
   } catch {
     clearPendingDraft();

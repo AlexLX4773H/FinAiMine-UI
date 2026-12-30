@@ -25,6 +25,7 @@ export interface TurnView {
   text: string;
   reasoning: string;
   sources: SourceRef[];
+  crossCountry: boolean;
   elapsedMs: number | null;
   error: string | null;
 }
@@ -58,6 +59,7 @@ export function turnFromRun(run: RunState): TurnView {
     text: run.text,
     reasoning: run.reasoning,
     sources: run.final?.sources ?? sourcesFromSteps(run.steps),
+    crossCountry: run.final?.cross_country === true,
     elapsedMs: run.final?.elapsed_ms ?? run.elapsedMs,
     error: run.error?.message ?? null,
   };
@@ -77,6 +79,7 @@ export function turnFromMessage(message: ChatMessage): TurnView {
     text: message.text,
     reasoning: '',
     sources: message.sources,
+    crossCountry: message.cross_country === true,
     elapsedMs: message.elapsed_ms,
     error: phase === 'failed' ? ANSWER_FAILED : null,
   };
@@ -172,7 +175,9 @@ export function AssistantTurn({ view, onRetry }: AssistantTurnProps) {
           )}
         </div>
       )}
-      {(view.phase === 'done' || view.phase === 'stopped') && <SourcesFooter sources={view.sources} />}
+      {(view.phase === 'done' || view.phase === 'stopped') && (
+        <SourcesFooter sources={view.sources} crossCountry={view.phase === 'done' && view.crossCountry} />
+      )}
     </article>
   );
 }

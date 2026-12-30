@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatEvent, ChatMessage, ChatSession } from '../contract';
-import { AuthError, BusyError, NotFoundError, UnavailableError } from '../errors';
+import { AuthError, BusyError, NotFoundError, UnavailableError, UsAccessDeniedError } from '../errors';
 import { urlOf } from '../../test/urlOf';
 import { ChatSourceProvider, useChatSource } from './ChatSourceContext';
 import { createHttpChatSource } from './http';
@@ -313,5 +313,16 @@ describe('createHttpChatSource', () => {
     await expect(notFound.getSession('missing')).rejects.toBeInstanceOf(NotFoundError);
     await expect(notFound.renameSession('missing', 'Title')).rejects.toBeInstanceOf(NotFoundError);
     await expect(notFound.deleteSession('missing')).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('maps 403 on US chat list and create to UsAccessDeniedError', async () => {
+    const denied = createHttpChatSource(
+      BASE,
+      stub(json({ detail: 'US stocks are not available to this account.' }, 403)),
+    );
+    await expect(denied.listSessions(undefined, 'us')).rejects.toBeInstanceOf(UsAccessDeniedError);
+    await expect(denied.createSession(null, 'us')).rejects.toBeInstanceOf(UsAccessDeniedError);
+    await expect(denied.listSessions(undefined, 'in')).rejects.toBeInstanceOf(UnavailableError);
+    await expect(denied.createSession(null)).rejects.toBeInstanceOf(UnavailableError);
   });
 });

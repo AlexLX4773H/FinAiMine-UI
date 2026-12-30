@@ -1,4 +1,6 @@
+import type { CountryId } from '../../app/country/country';
 import { fullDate, inr, level, navFmt, num, pct, pts } from '../../lib/format';
+import { usd } from '../../lib/money';
 import type {
   ChatContext,
   ChatMessage,
@@ -12,6 +14,8 @@ import { overview } from '../sample/overview';
 import { diff, valueOnOrBefore, windowReturn } from '../sample/returns';
 import { r2 } from '../sample/rng';
 import type { World } from '../sample/types';
+import { SAMPLE_US_COUNT_STORAGE_KEY } from '../sample/usUniverse';
+import { buildUsWorld, newYorkOffset, usOverview, type UsWorld } from '../sample/usWorld';
 import { buildWorld } from '../sample/world';
 import type { ChatSource } from './types';
 
@@ -22,6 +26,7 @@ const STEP_MS = 500;
 const NORMAL_TOKEN_MS = 25;
 const SLOW_TOKEN_MS = 250;
 const IST_OFFSET_MS = 330 * 60_000;
+const SAMPLE_USD_INR = 84.5;
 
 interface PlannedStep {
   tool: string;
@@ -33,6 +38,7 @@ interface PlannedStep {
 interface ScriptedReply {
   steps: PlannedStep[];
   text: string;
+  crossCountry?: boolean;
 }
 
 interface StoredSession {
@@ -41,9 +47,43 @@ interface StoredSession {
   seq: number;
 }
 
+const nyPartsFmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
 function isoIst(ms: number): string {
   const ist = new Date(ms + IST_OFFSET_MS);
   return `${ist.toISOString().slice(0, 19)}+05:30`;
+}
+
+function isoNy(ms: number): string {
+  const parts = nyPartsFmt.formatToParts(new Date(ms));
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '00';
+  const datePart = `${get('year')}-${get('month')}-${get('day')}`;
+  const timePart = `${get('hour')}:${get('minute')}:${get('second')}`;
+  return `${datePart}T${timePart}${newYorkOffset(datePart)}`;
+}
+
+function isoForMarket(ms: number, market: CountryId): string {
+  return market === 'us' ? isoNy(ms) : isoIst(ms);
+}
+
+function sampleUsTargetCount(): number | undefined {
+  try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(SAMPLE_US_COUNT_STORAGE_KEY) === '503') {
+      return 503;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 function isSlowMode(): boolean {
@@ -323,6 +363,299 @@ function genericReply(world: World, context: ChatContext | null): ScriptedReply 
   };
 }
 
+function usAaplReply(usWorld: UsWorld): ScriptedReply {
+  const aapl = usWorld.stockBySymbol.get('AAPL');
+  const spDates = usWorld.indexBars.map((b) => b.date);
+  const spCloses = usWorld.indexBars.map((b) => b.close);
+  const spClose = spCloses[spCloses.length - 1] ?? null;
+
+  if (!aapl) {
+    return {
+      steps: [{ tool: 'get_stock', label: 'Reading AAPL', source: 'us_gold_stock_features', as_of: SAMPLE_AS_OF }],
+      text: `Over the sample year to ${fullDate(SAMPLE_AS_OF)}, AAPL data was unavailable in the sample data.`,
+    };
+  }
+
+  const dates = aapl.history.bars.map((b) => b.date);
+  const closes = aapl.history.bars.map((b) => b.close);
+
+  const aapl1m = aapl.row.ret_1m_pct;
+  const sp1m = windowReturn(spDates, spCloses, { months: 1 });
+  const ex1m = diff(aapl1m, sp1m);
+
+  const aaplYtd = ytdReturn(dates, closes);
+  const spYtd = ytdReturn(spDates, spCloses);
+  const exYtd = diff(aaplYtd, spYtd);
+
+  const aapl1y = aapl.row.ret_1y_pct;
+  const sp1y = windowReturn(spDates, spCloses, { months: 12 });
+  const ex1y = diff(aapl1y, sp1y);
+
+  const ytdVerdict =
+    exYtd === null
+      ? 'Year-to-date excess return could not be computed.'
+      : exYtd >= 0
+        ? `AAPL led the S&P 500 by ${pts(exYtd, 2, 'en-US')} year to date.`
+        : `AAPL trailed the S&P 500 by ${pts(exYtd, 2, 'en-US')} year to date.`;
+
+  const lines = [
+    `Over the sample year to ${fullDate(SAMPLE_AS_OF)}, Apple Inc. (AAPL) finished at ${usd(aapl.row.close)} while the S&P 500 ended at ${level(spClose, 'en-US')}.`,
+    '',
+    ytdVerdict,
+    '',
+    '| Window | AAPL | S&P 500 | vs S&P 500 |',
+    '| --- | ---: | ---: | ---: |',
+    `| 1 month | ${pct(aapl1m, 2, 'en-US')} | ${pct(sp1m, 2, 'en-US')} | ${pts(ex1m, 2, 'en-US')} |`,
+    `| Year to date | ${pct(aaplYtd, 2, 'en-US')} | ${pct(spYtd, 2, 'en-US')} | ${pts(exYtd, 2, 'en-US')} |`,
+    `| 1 year | ${pct(aapl1y, 2, 'en-US')} | ${pct(sp1y, 2, 'en-US')} | ${pts(ex1y, 2, 'en-US')} |`,
+    '',
+    `In the latest session (${fullDate(SAMPLE_AS_OF)}), AAPL moved ${pct(aapl.row.ret_1d_pct, 2, 'en-US')} (${pts(aapl.row.excess_1d_pts, 2, 'en-US')} vs S&P 500).`,
+  ];
+
+  return {
+    steps: [
+      { tool: 'get_stock', label: 'Reading AAPL', source: 'us_gold_stock_features', as_of: SAMPLE_AS_OF },
+      {
+        tool: 'get_price_history',
+        label: 'Reading AAPL and S&P 500 prices, 1 year',
+        source: 'us_gold_stock_features',
+        as_of: SAMPLE_AS_OF,
+      },
+    ],
+    text: lines.join('\n'),
+  };
+}
+
+function usTopGainersReply(usWorld: UsWorld): ScriptedReply {
+  const leaders = [...usWorld.stocks]
+    .filter((s) => s.row.ret_1m_pct !== null)
+    .sort((a, b) => (b.row.ret_1m_pct as number) - (a.row.ret_1m_pct as number))
+    .slice(0, 5);
+
+  const rows = leaders.map(
+    ({ row }) =>
+      `| ${row.symbol} | ${row.name} | ${usd(row.close)} | ${pct(row.ret_1m_pct, 2, 'en-US')} | ${pts(row.excess_1m_pts, 2, 'en-US')} |`,
+  );
+
+  const text = [
+    `Across ${num(usWorld.stocks.length, 0, 'en-US')} tracked US stocks as of ${fullDate(SAMPLE_AS_OF)}, these five posted the largest 1-month gains:`,
+    '',
+    '| Symbol | Company | Close | 1M return | vs S&P 500 |',
+    '| --- | --- | ---: | ---: | ---: |',
+    ...rows,
+  ].join('\n');
+
+  return {
+    steps: [
+      {
+        tool: 'screen_stocks',
+        label: 'Screening US stocks by 1-month return',
+        source: 'us_gold_stock_features',
+        as_of: SAMPLE_AS_OF,
+      },
+    ],
+    text,
+  };
+}
+
+function usRsiReply(usWorld: UsWorld): ScriptedReply {
+  const sample = usWorld.stockBySymbol.get('AAPL') ?? usWorld.stocks[0];
+  const example = sample
+    ? `On ${fullDate(SAMPLE_AS_OF)}, ${sample.row.symbol} closed at ${usd(sample.row.close)} (${pct(sample.row.ret_1d_pct, 2, 'en-US')}) with a 14-day RSI of ${num(sample.row.rsi_14, 1, 'en-US')}.`
+    : `As of ${fullDate(SAMPLE_AS_OF)}, RSI readings are computed from the last 14 US trading sessions.`;
+
+  return {
+    steps: [
+      {
+        tool: 'get_stock',
+        label: 'Reading sample RSI readings',
+        source: 'us_gold_stock_features',
+        as_of: SAMPLE_AS_OF,
+      },
+    ],
+    text: [
+      'RSI (Relative Strength Index) measures the speed and size of recent price moves on a scale from 0 to 100 over 14 trading sessions.',
+      '',
+      'Readings above 70 often reflect strong recent buying momentum, while readings below 30 reflect heavy recent selling. Neither guarantees a reversal: trending stocks can stay high or low for weeks.',
+      '',
+      example,
+    ].join('\n'),
+  };
+}
+
+function usSharpRiseRisksReply(usWorld: UsWorld): ScriptedReply {
+  const gainers = [...usWorld.stocks]
+    .filter((s) => s.row.ret_1m_pct !== null)
+    .sort((a, b) => (b.row.ret_1m_pct as number) - (a.row.ret_1m_pct as number))
+    .slice(0, 3);
+
+  const examples =
+    gainers.length > 0
+      ? `\n\nIn the sample close of ${fullDate(SAMPLE_AS_OF)}, the steepest 1-month climbers included ${gainers
+          .map(
+            (s) =>
+              `${s.row.symbol} (${usd(s.row.close)}, ${pct(s.row.ret_1m_pct, 2, 'en-US')} 1M, RSI ${num(s.row.rsi_14, 1, 'en-US')})`,
+          )
+          .join('; ')}.`
+      : '';
+
+  return {
+    steps: [
+      {
+        tool: 'screen_stocks',
+        label: 'Screening top US gainers',
+        source: 'us_gold_stock_features',
+        as_of: SAMPLE_AS_OF,
+      },
+      {
+        tool: 'get_news',
+        label: 'Checking recent US headlines',
+        source: 'us_silver_news',
+        as_of: SAMPLE_AS_OF,
+      },
+    ],
+    text: [
+      'Buying immediately after a sharp rally carries three common risks:',
+      '',
+      '1. **Short-term pullbacks:** early buyers often lock in gains after a fast run-up, leaving late entries exposed to sudden dips.',
+      '2. **Expectations already priced in:** headlines and upgrades may already sit in the price, so merely good news can disappoint.',
+      '3. **Wider swings:** stocks moving fast on the way up tend to swing further on the way down, making position sizing harder.',
+    ].join('\n') + examples,
+  };
+}
+
+function crossCountryRelianceOnUs(world: World): ScriptedReply {
+  const rel = world.stockBySymbol.get('RELIANCE');
+  const closeInr = rel?.row.close ?? 0;
+  const closeUsd = r2(closeInr / SAMPLE_USD_INR);
+  const ret1d = rel?.row.ret_1d_pct ?? null;
+  const ret1m = rel?.row.ret_1m_pct ?? null;
+
+  return {
+    crossCountry: true,
+    steps: [
+      {
+        tool: 'get_stock',
+        label: 'Reading RELIANCE from India data',
+        source: 'gold_stock_features',
+        as_of: SAMPLE_AS_OF,
+      },
+      {
+        tool: 'get_fx_rate',
+        label: 'Reading USD/INR rate',
+        source: 'us_silver_fx_rates',
+        as_of: SAMPLE_AS_OF,
+      },
+    ],
+    text: [
+      `RELIANCE is on the India screen, not the US screen. Using the sample USD/INR rate of ${num(SAMPLE_USD_INR, 2, 'en-US')} on ${fullDate(SAMPLE_AS_OF)}, here is its latest snapshot in US dollars:`,
+      '',
+      `- **Close (${fullDate(SAMPLE_AS_OF)}):** ${usd(closeUsd)} (${inr(closeInr)})`,
+      `- **1-day return:** ${pct(ret1d, 2, 'en-US')} (returns stay in the stock's own currency)`,
+      `- **1-month return:** ${pct(ret1m, 2, 'en-US')}`,
+    ].join('\n'),
+  };
+}
+
+function crossCountryAppleOnIndia(usWorld: UsWorld): ScriptedReply {
+  const aapl = usWorld.stockBySymbol.get('AAPL');
+  const closeUsd = aapl?.row.close ?? 0;
+  const closeInr = r2(closeUsd * SAMPLE_USD_INR);
+  const ret1d = aapl?.row.ret_1d_pct ?? null;
+  const ret1m = aapl?.row.ret_1m_pct ?? null;
+
+  return {
+    crossCountry: true,
+    steps: [
+      {
+        tool: 'get_stock',
+        label: 'Reading AAPL from US data',
+        source: 'us_gold_stock_features',
+        as_of: SAMPLE_AS_OF,
+      },
+      {
+        tool: 'get_fx_rate',
+        label: 'Reading USD/INR rate',
+        source: 'silver_fx_rates',
+        as_of: SAMPLE_AS_OF,
+      },
+    ],
+    text: [
+      `AAPL (Apple Inc.) is on the US screen, not the India screen. Using the sample USD/INR rate of ${num(SAMPLE_USD_INR, 2)} on ${fullDate(SAMPLE_AS_OF)}, here is its latest snapshot in rupees:`,
+      '',
+      `- **Close (${fullDate(SAMPLE_AS_OF)}):** ${inr(closeInr)} (${usd(closeUsd)})`,
+      `- **1-day return:** ${pct(ret1d)} (returns stay in the stock's own currency)`,
+      `- **1-month return:** ${pct(ret1m)}`,
+    ].join('\n'),
+  };
+}
+
+function usGenericReply(usWorld: UsWorld, context: ChatContext | null): ScriptedReply {
+  if (context?.kind === 'stock') {
+    const stock = usWorld.stockBySymbol.get(context.symbol.toUpperCase());
+    if (stock) {
+      return {
+        steps: [
+          {
+            tool: 'get_stock',
+            label: `Reading ${stock.row.symbol}`,
+            source: 'us_gold_stock_features',
+            as_of: SAMPLE_AS_OF,
+          },
+        ],
+        text: `${stock.row.name} (${stock.row.symbol}) closed at ${usd(stock.row.close)} on ${fullDate(SAMPLE_AS_OF)} (${pct(stock.row.ret_1d_pct, 2, 'en-US')}, ${pts(stock.row.excess_1d_pts, 2, 'en-US')} vs S&P 500). 1-month return is ${pct(stock.row.ret_1m_pct, 2, 'en-US')} and RSI 14 is ${num(stock.row.rsi_14, 1, 'en-US')}.`,
+      };
+    }
+  }
+
+  const mkt = usOverview(usWorld);
+  return {
+    steps: [
+      {
+        tool: 'get_market_overview',
+        label: 'Reading the US market overview',
+        source: 'us_gold_stock_features',
+        as_of: SAMPLE_AS_OF,
+      },
+    ],
+    text: `In the sample data for ${fullDate(SAMPLE_AS_OF)}, the S&P 500 closed at ${level(mkt.nifty.close, 'en-US')} (${pct(mkt.nifty.change_pct, 2, 'en-US')}), with ${num(mkt.breadth.up, 0, 'en-US')} of ${num(usWorld.stocks.length, 0, 'en-US')} tracked US stocks up, ${num(mkt.breadth.down, 0, 'en-US')} down, and ${num(mkt.breadth.unchanged, 0, 'en-US')} unchanged${mkt.breadth.missing ? `, ${num(mkt.breadth.missing, 0, 'en-US')} without a one-day return` : ''}.`,
+  };
+}
+
+function selectUsReply(
+  usWorld: UsWorld,
+  world: World,
+  text: string,
+  context: ChatContext | null,
+): ScriptedReply {
+  const norm = text.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (norm.includes('reliance')) {
+    return crossCountryRelianceOnUs(world);
+  }
+  if (
+    norm === 'how did aapl do against the s&p 500 this year?' ||
+    (norm.includes('aapl') && norm.includes('s&p'))
+  ) {
+    return usAaplReply(usWorld);
+  }
+  if (
+    norm === 'which stocks gained most this month?' ||
+    (norm.includes('gained') && norm.includes('month'))
+  ) {
+    return usTopGainersReply(usWorld);
+  }
+  if (norm === 'what does rsi tell me?' || norm.includes('rsi')) {
+    return usRsiReply(usWorld);
+  }
+  if (
+    norm === 'what are the risks of buying after a sharp rise?' ||
+    (norm.includes('risks') && norm.includes('sharp rise'))
+  ) {
+    return usSharpRiseRisksReply(usWorld);
+  }
+  return usGenericReply(usWorld, context);
+}
+
 function selectReply(world: World, text: string, context: ChatContext | null): ScriptedReply {
   const norm = text.trim().replace(/\s+/g, ' ').toLowerCase();
   if (
@@ -357,7 +690,17 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
   // which drops `?sampleChat=slow` before the stream has started.
   const slowAtOpen = isSlowMode();
   let world: World | undefined;
+  let usWorld: UsWorld | undefined;
+  let usWorldCount: number | undefined;
   const getWorld = (): World => (world ??= buildWorld(seed));
+  const getUsWorld = (): UsWorld => {
+    const wanted = sampleUsTargetCount();
+    if (!usWorld || usWorldCount !== wanted) {
+      usWorld = buildUsWorld(seed, wanted);
+      usWorldCount = wanted;
+    }
+    return usWorld;
+  };
 
   const sessions = new Map<string, StoredSession>();
   const activeRuns = new Set<string>();
@@ -392,12 +735,13 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
     },
 
     createSession: async (context, market) => {
-      const now = isoIst(Date.now());
+      const targetMarket: CountryId = market === 'us' ? 'us' : 'in';
+      const now = isoForMarket(Date.now(), targetMarket);
       const id = `sample-chat-${nextSessionId++}`;
       const session: ChatSession = {
         id,
         title: 'New chat',
-        ...(market === 'us' ? { market: 'us' } : {}),
+        ...(targetMarket === 'us' ? { market: 'us' } : {}),
         context: context ? { ...context } : null,
         created_at: now,
         updated_at: now,
@@ -420,7 +764,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
       const clean = title.trim().slice(0, 80);
       if (!clean) throw new UnavailableError('Chat title cannot be empty.', 422);
       entry.session.title = clean;
-      entry.session.updated_at = isoIst(Date.now());
+      entry.session.updated_at = isoForMarket(Date.now(), entry.session.market ?? 'in');
       entry.seq = seqCounter++;
       return cloneSession(entry.session);
     },
@@ -432,6 +776,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
     async *send(id, text, context, signal) {
       const entry = requireSession(id);
+      const market: CountryId = entry.session.market ?? 'in';
       const trimmed = text.trim();
       if (!trimmed) throw new UnavailableError('Question cannot be empty.', 422);
       if (activeRuns.has(id)) throw new BusyError('This chat is already answering.', 409);
@@ -451,7 +796,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
         steps: [],
         sources: [],
         context: context ? { ...context } : null,
-        created_at: isoIst(startedAt),
+        created_at: isoForMarket(startedAt, market),
         elapsed_ms: null,
       };
       const assistantMessageId = `sample-msg-${nextMessageId++}`;
@@ -465,7 +810,13 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
         yield { event: 'accepted', data: { user_message: cloneMessage(userMessage), assistant_message_id: assistantMessageId } };
         if (signal.aborted) stopped = true;
 
-        const reply = selectReply(getWorld(), trimmed, context);
+        const norm = trimmed.replace(/\s+/g, ' ').toLowerCase();
+        const reply =
+          market === 'us'
+            ? selectUsReply(getUsWorld(), getWorld(), trimmed, context)
+            : norm.includes('apple') || /\baapl\b/.test(norm)
+              ? crossCountryAppleOnIndia(getUsWorld())
+              : selectReply(getWorld(), trimmed, context);
 
         if (!stopped) {
           yield { event: 'status', data: { phase: 'thinking' } };
@@ -538,7 +889,8 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
           steps: completedSteps.map((s) => ({ ...s })),
           sources: collectSources(completedSteps),
           context: null,
-          created_at: isoIst(finishedAt),
+          ...(reply.crossCountry && !stopped ? { cross_country: true } : {}),
+          created_at: isoForMarket(finishedAt, market),
           elapsed_ms: Math.max(0, finishedAt - startedAt),
         };
 

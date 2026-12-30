@@ -1,4 +1,5 @@
 import { memo, useCallback } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { ToggleChip } from '../../components/ToggleChip';
 import type { ChatContext } from '../../data/contract';
 import styles from './ContextChips.module.css';
@@ -20,6 +21,7 @@ export const ContextChips = memo(function ContextChips({
   stockSymbol,
   disabled = false,
 }: ContextChipsProps) {
+  const country = useCountry();
   const toggle = useCallback(
     (next: ChatContext, pressed: boolean) => {
       if (!disabled) onChange(pressed ? next : null);
@@ -45,13 +47,15 @@ export const ContextChips = memo(function ContextChips({
       >
         {CONTEXT_WATCHLIST}
       </ToggleChip>
-      <ToggleChip
-        pressed={value?.kind === 'funds'}
-        disabled={disabled}
-        onPressedChange={(pressed) => toggle({ kind: 'funds' }, pressed)}
-      >
-        {CONTEXT_FUNDS}
-      </ToggleChip>
+      {country.hasFunds && (
+        <ToggleChip
+          pressed={value?.kind === 'funds'}
+          disabled={disabled}
+          onPressedChange={(pressed) => toggle({ kind: 'funds' }, pressed)}
+        >
+          {CONTEXT_FUNDS}
+        </ToggleChip>
+      )}
     </div>
   );
 });

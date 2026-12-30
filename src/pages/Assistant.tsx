@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useCountryPath } from '../app/country/CountryContext';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { pathFor, type CountryId } from '../app/country/country';
+import { useCountry, useCountryPath } from '../app/country/CountryContext';
 import { useBand } from '../app/layout/bands';
 import { useDockSlot } from '../app/layout/DockContext';
 import { useServiceStatus } from '../app/services/serviceStatus';
 import { useMe } from '../data/queries';
+import { canSeeUs } from '../data/session';
 import { PanelError } from '../components/PanelError';
 import { Skeleton } from '../components/Skeleton';
 import { VisuallyHidden } from '../components/VisuallyHidden';
@@ -25,7 +27,7 @@ import { useAnnouncement } from '../features/assistant/useAnnouncement';
 import { useChatRun } from '../features/assistant/useChatRun';
 import styles from './Assistant.module.css';
 
-/** NSE symbols run to letters, digits and a few marks (M&M, BAJAJ-AUTO). Anything else in `?about=` is ignored. */
+/** Ticker symbols run to letters, digits and a few marks (M&M, BAJAJ-AUTO, BRK-B). Anything else in `?about=` is ignored. */
 const SYMBOL = /^[A-Z0-9&_-]{1,20}$/;
 
 /** The Chats tab, opened first on this page. One element for the page's life, so the dock is not re-registered on every streamed token. */
@@ -45,9 +47,12 @@ interface Asked extends AskedQuestion {
 
 export default function Assistant() {
   const { sessionId } = useParams();
-  const username = useMe().data?.username;
+  const navigate = useNavigate();
+  const me = useMe().data;
+  const username = me?.username;
   useDockSlot(DOCK_CHATS);
   // A phone has no dock: its chats are a drawer the page opens.
+  const country = useCountry();
   const countryPath = useCountryPath();
   const phone = useBand() === 'mobile';
   const [params] = useSearchParams();
@@ -61,6 +66,14 @@ export default function Assistant() {
 
   const session = sessionQuery.data?.session;
   const messages = sessionQuery.data?.messages;
+  const sessionMarket: CountryId | null = session ? (session.market ?? 'in') : null;
+  const deniedUsSession = Boolean(sessionId && sessionMarket === 'us' && !canSeeUs(me));
+  const wrongCountry = Boolean(sessionId && sessionMarket && sessionMarket !== country.id && !deniedUsSession);
+
+  useEffect(() => {
+    if (!sessionId || !sessionMarket || !wrongCountry) return;
+    void navigate(pathFor(sessionMarket, `/assistant/${encodeURIComponent(sessionId)}`), { replace: true });
+  }, [navigate, sessionId, sessionMarket, wrongCountry]);
 
   // The chip the reader chose. Untouched, the chat's own context stands: the `?about=` stock, or the one it started with.
   const [picked, setPicked] = useState<ChatContext | null | undefined>(undefined);
@@ -86,15 +99,16 @@ export default function Assistant() {
   const [restored, setRestored] = useState<RestoredDraft | null>(null);
   const restoreCount = useRef(0);
 
-  // Restore a question and context saved right before a 401 session-expiry redirect, once for the matching chat and user.
+  // Restore a question and context saved right before a 401 session-expiry redirect, once for the matching chat, country and user.
   useEffect(() => {
-    const draft = takePendingDraft(sessionId, username);
+    if (wrongCountry) return;
+    const draft = takePendingDraft(sessionId, username, country.id);
     if (!draft) return;
     setPicked(draft.context);
     setRestoredStock(draft.context?.kind === 'stock' ? draft.context.symbol : null);
     restoreCount.current += 1;
     setRestored({ text: draft.text, nonce: restoreCount.current });
-  }, [sessionId, username]);
+  }, [sessionId, username, country.id, wrongCountry]);
 
   // Handlers keep one identity across the many renders a stream causes, so what sits beside the conversation is not redrawn.
   const latest = useRef({ chat, context, sessionId });
@@ -146,7 +160,7 @@ export default function Assistant() {
 
   const announcement = useAnnouncement(sessionId, run);
 
-  const notFound = sessionQuery.error instanceof NotFoundError;
+  const notFound = sessionQuery.error instanceof NotFoundError || deniedUsSession;
   // The question is shown until the run has started, in the chat it was asked in.
   const pending =
     asked && !asked.settled && (asked.sessionId === sessionId || (asked.sessionId === undefined && run.phase !== 'idle'))
@@ -160,7 +174,8 @@ export default function Assistant() {
   );
   const savedMessages = messages ?? NO_MESSAGES;
   const loading = Boolean(sessionId) && !serviceUnavailable && sessionQuery.isPending && run.phase === 'idle';
-  const empty = !loading && savedMessages.length === 0 && run.phase === 'idle' && !pending;
+  const empty = !loading && !wrongCountry && savedMessages.length === 0 && run.phase === 'idle' && !pending;
+  const hideDock = notFound || wrongCountry || loading;
 
   let body;
   if (notFound) {
@@ -170,6 +185,13 @@ export default function Assistant() {
         <Link to={countryPath('/assistant')} className={styles.link}>
           {NEW_CHAT}
         </Link>
+      </div>
+    );
+  } else if (wrongCountry) {
+    body = (
+      <div className={styles.loading} aria-hidden="true">
+        <Skeleton width="60%" />
+        <Skeleton height={64} />
       </div>
     );
   } else if (serviceUnavailable && savedMessages.length === 0 && run.phase === 'idle') {
@@ -198,7 +220,7 @@ export default function Assistant() {
         </div>
         {body}
       </div>
-      {!notFound && (
+      {!hideDock && (
         <div className={styles.dock}>
           <div className={`${styles.column} ${styles.dockInner}`}>
             <ModelNotice state={model} />

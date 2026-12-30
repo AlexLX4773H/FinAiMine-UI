@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { countryOf, pathFor, stripCountryPrefix } from '../../app/country/country';
+import { countryOf, pathFor, stripCountryPrefix, type CountryId } from '../../app/country/country';
 import { useChatSource } from '../../data/chat/ChatSourceContext';
 import type { ChatSource } from '../../data/chat/types';
 import type {
@@ -21,16 +21,23 @@ import type {
   ChatSessionDetail,
   ChatSessionsResponse,
 } from '../../data/contract';
-import { AccountChangedError, AuthError, BusyError } from '../../data/errors';
-import { getActiveUiUser, reportAccountChanged, reportSessionExpired } from '../../data/session';
+import { AccountChangedError, AuthError, BusyError, UsAccessDeniedError } from '../../data/errors';
+import {
+  getActiveUiUser,
+  onUsAccessLost,
+  reportAccountChanged,
+  reportSessionExpired,
+  reportUsAccessDenied,
+} from '../../data/session';
 import { ANSWER_READY_OPEN, BUSY_FALLBACK, SEND_FAILED, answerReadyToast } from './copy';
 import { savePendingDraft, type PendingChatDraft } from './pendingDraft';
 import { initialRun, runReducer, type RunState } from './runReducer';
 
-type AbortReason = 'stop' | 'delete' | 'pagehide';
+type AbortReason = 'stop' | 'delete' | 'pagehide' | 'us_access_lost';
 
 interface StoredRun {
   state: RunState;
+  market: CountryId;
   controller: AbortController;
   abortReason: AbortReason | null;
   abortedAt: number | null;
@@ -40,7 +47,8 @@ interface StoredRun {
 
 interface ChatRunApi {
   runs: Record<string, RunState>;
-  /** Resolves when the whole turn ends. The value says whether a run started: false after a 401, a busy answer or a failed create. */
+  runMarkets: Record<string, CountryId>;
+  /** Resolves when the whole turn ends. The value says whether a run started: false after a 401, a 403, a busy answer or a failed create. */
   send: (sessionId: string | undefined, text: string, context: ChatContext | null) => Promise<boolean>;
   stop: (sessionId: string) => void;
 }
@@ -68,10 +76,14 @@ function notify(): void {
   for (const listener of listeners) listener();
 }
 
-function snapshotRuns(): Record<string, RunState> {
+function snapshotRuns(): { runs: Record<string, RunState>; runMarkets: Record<string, CountryId> } {
   const runs: Record<string, RunState> = {};
-  for (const [id, run] of runStore) runs[id] = run.state;
-  return runs;
+  const runMarkets: Record<string, CountryId> = {};
+  for (const [id, run] of runStore) {
+    runs[id] = run.state;
+    runMarkets[id] = run.market;
+  }
+  return { runs, runMarkets };
 }
 
 function isActivePhase(phase: RunState['phase']): boolean {
@@ -181,28 +193,50 @@ function cachedSessionTitle(client: QueryClient | null, sessionId: string): stri
   return null;
 }
 
-function showAnswerReady(sessionId: string): void {
+function cachedSessionMarket(client: QueryClient, sessionId: string): CountryId {
+  const detail = client.getQueryData<ChatSessionDetail>(['chat', 'session', sessionId]);
+  if (detail) return detail.session.market ?? 'in';
+  const lists = client.getQueriesData<InfiniteSessions>({ predicate: (q) => isSessionsListKey(q.queryKey) });
+  for (const [, list] of lists) {
+    if (!list) continue;
+    for (const page of list.pages) {
+      const match = page.sessions.find((session) => session.id === sessionId);
+      if (match) return match.market ?? 'in';
+    }
+  }
+  return 'in';
+}
+
+function showAnswerReady(sessionId: string, market: CountryId): void {
   if (stripCountryPrefix(pathnameRef) === `/assistant/${sessionId}`) return;
   toast(answerReadyToast(cachedSessionTitle(queryClientRef, sessionId)), {
     action: {
       label: ANSWER_READY_OPEN,
-      onClick: () => navigateRef?.(pathFor(countryOf(pathnameRef), `/assistant/${sessionId}`)),
+      onClick: () => navigateRef?.(pathFor(market, `/assistant/${sessionId}`)),
     },
   });
 }
 
-/** Abort a chat's in-flight turn. Used by Stop, delete, and pagehide. */
+/** Abort a chat's in-flight turn. Used by Stop, delete, US access loss, and pagehide. */
 export function abortChatRun(sessionId: string, reason: AbortReason = 'delete'): void {
   const run = runStore.get(sessionId);
   if (!run) return;
   run.abortReason = reason;
   if (run.abortedAt === null) run.abortedAt = Date.now();
   if (!run.controller.signal.aborted) run.controller.abort();
-  // A deleted chat has nothing left to show, so its entry goes too (the Sidebar's WORKING would otherwise linger).
-  if (reason === 'delete') {
+  // A deleted or access-revoked chat has nothing left to show, so its entry goes too (the Sidebar's WORKING would otherwise linger).
+  if (reason === 'delete' || reason === 'us_access_lost') {
     runStore.delete(sessionId);
     notify();
   }
+}
+
+function abortUsRuns(): void {
+  const usIds: string[] = [];
+  for (const [id, run] of runStore) {
+    if (run.market === 'us') usIds.push(id);
+  }
+  for (const id of usIds) abortChatRun(id, 'us_access_lost');
 }
 
 function abortAllRuns(reason: AbortReason): void {
@@ -234,6 +268,10 @@ function handleAuthOrBusy(
     if (client) reportAccountChanged(client);
     return true;
   }
+  if (error instanceof UsAccessDeniedError) {
+    if (client) reportUsAccessDenied(client);
+    return true;
+  }
   if (error instanceof AuthError) {
     savePendingDraft(draft, owner ?? getActiveUiUser());
     if (client) reportSessionExpired(client);
@@ -247,7 +285,7 @@ function handleAuthOrBusy(
 }
 
 function invalidateSessionQueries(sessionId: string, run: StoredRun): void {
-  if (run.abortReason === 'pagehide' || run.abortReason === 'delete') return;
+  if (run.abortReason === 'pagehide' || run.abortReason === 'delete' || run.abortReason === 'us_access_lost') return;
   writeIfOwned(() => {
     if (!queryClientRef) return;
     void queryClientRef.invalidateQueries({ queryKey: ['chat', 'session', sessionId] });
@@ -289,7 +327,10 @@ async function consumeTurn(
       if (event.event === 'done' || event.event === 'error') {
         const assistant = event.event === 'done' ? event.data.message : event.data.partial;
         const user = current.userMessage;
-        const skipWrite = current.abortReason === 'pagehide' || current.abortReason === 'delete';
+        const skipWrite =
+          current.abortReason === 'pagehide' ||
+          current.abortReason === 'delete' ||
+          current.abortReason === 'us_access_lost';
         if (!skipWrite) {
           writeIfOwned(() => {
             if (!queryClientRef) return;
@@ -298,7 +339,7 @@ async function consumeTurn(
           });
         }
         if (event.event === 'done' && !skipWrite && current.abortReason !== 'stop') {
-          showAnswerReady(sessionId);
+          showAnswerReady(sessionId, current.market);
         }
       }
     }
@@ -325,11 +366,22 @@ async function consumeTurn(
     if (!current || current.controller !== run.controller) return true;
 
     // Refused before the first event: nothing was asked, so the turn never started.
-    if (error instanceof AuthError || error instanceof AccountChangedError || error instanceof BusyError) {
+    if (
+      error instanceof AuthError ||
+      error instanceof AccountChangedError ||
+      error instanceof UsAccessDeniedError ||
+      error instanceof BusyError
+    ) {
+      const market = current.market;
       runStore.delete(sessionId);
       notify();
       if (epoch !== runEpoch) return true;
-      handleAuthOrBusy(error, client, { sessionId, text, context }, owner);
+      handleAuthOrBusy(
+        error,
+        client,
+        { sessionId, text, context, ...(market === 'us' ? { market: 'us' } : {}) },
+        owner,
+      );
       return false;
     }
 
@@ -359,7 +411,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const [runs, setRuns] = useState<Record<string, RunState>>(snapshotRuns);
+  const [snapshot, setSnapshot] = useState(snapshotRuns);
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const currentPathRef = useRef(location.pathname);
@@ -372,10 +424,11 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
     navigateRef = (to) => {
       void navigate(to);
     };
-    const sync = () => setRuns(snapshotRuns());
+    const sync = () => setSnapshot(snapshotRuns());
     listeners.add(sync);
     sync();
     flushPendingWrites();
+    const stopUsLost = onUsAccessLost(() => abortUsRuns());
 
     const onPageHide = () => {
       pageUnloading = true;
@@ -391,6 +444,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
     window.addEventListener('pageshow', onPageShow);
 
     return () => {
+      stopUsLost();
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
       listeners.delete(sync);
@@ -408,6 +462,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       const epoch = runEpoch;
       const owner = getActiveUiUser() ?? queryClient.getQueryData<{ username?: string }>(['me'])?.username ?? null;
       let id = sessionId;
+      let market: CountryId;
       const activeCountry = countryOf(currentPathRef.current);
       if (!id) {
         let session: ChatSession;
@@ -419,23 +474,32 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
         } catch (error) {
           if (epoch !== runEpoch) return false;
           // No run exists yet, so there is nothing to mark failed: say it, and let send() resolve.
-          if (!handleAuthOrBusy(error, queryClient, { sessionId: null, text, context }, owner)) toast.error(SEND_FAILED);
+          const draft: PendingChatDraft = {
+            sessionId: null,
+            text,
+            context,
+            ...(activeCountry === 'us' ? { market: 'us' } : {}),
+          };
+          if (!handleAuthOrBusy(error, queryClient, draft, owner)) toast.error(SEND_FAILED);
           return false;
         }
         if (epoch !== runEpoch) return false;
+        market = session.market ?? 'in';
         queryClient.setQueryData<ChatSessionDetail>(['chat', 'session', session.id], {
           session,
           messages: [],
         });
-        void queryClient.invalidateQueries({ queryKey: [activeCountry, 'chat', 'sessions'] });
+        void queryClient.invalidateQueries({ queryKey: [market, 'chat', 'sessions'] });
         const fromAssistantIndex = stripCountryPrefix(currentPathRef.current).replace(/\/+$/, '') === '/assistant';
-        const chatPath = pathFor(activeCountry, `/assistant/${session.id}`);
+        const chatPath = pathFor(market, `/assistant/${session.id}`);
         if (fromAssistantIndex) {
           void navigate(chatPath, { replace: true, state: { keepFocus: true } });
         } else {
           void navigate(chatPath);
         }
         id = session.id;
+      } else {
+        market = cachedSessionMarket(queryClient, id);
       }
 
       const existing = runStore.get(id);
@@ -444,6 +508,7 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
       const controller = new AbortController();
       const stored: StoredRun = {
         state: runReducer(initialRun, { type: 'send', at: Date.now() }),
+        market,
         controller,
         abortReason: null,
         abortedAt: null,
@@ -462,7 +527,10 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
     abortChatRun(sessionId, 'stop');
   }, []);
 
-  const api = useMemo<ChatRunApi>(() => ({ runs, send, stop }), [runs, send, stop]);
+  const api = useMemo<ChatRunApi>(
+    () => ({ runs: snapshot.runs, runMarkets: snapshot.runMarkets, send, stop }),
+    [snapshot, send, stop],
+  );
 
   return <ChatRunContext.Provider value={api}>{children}</ChatRunContext.Provider>;
 }
@@ -473,13 +541,23 @@ export function useChatRunApi(): ChatRunApi {
   return api;
 }
 
-export function useActiveRuns(): { sessionId: string; phase: RunState['phase']; startedAt: number | null }[] {
-  const { runs } = useChatRunApi();
+export function useActiveRuns(): {
+  sessionId: string;
+  market: CountryId;
+  phase: RunState['phase'];
+  startedAt: number | null;
+}[] {
+  const { runs, runMarkets } = useChatRunApi();
   return useMemo(
     () =>
       Object.entries(runs)
         .filter(([, state]) => isActivePhase(state.phase))
-        .map(([sessionId, state]) => ({ sessionId, phase: state.phase, startedAt: state.startedAt })),
-    [runs],
+        .map(([sessionId, state]) => ({
+          sessionId,
+          market: runMarkets[sessionId] ?? 'in',
+          phase: state.phase,
+          startedAt: state.startedAt,
+        })),
+    [runs, runMarkets],
   );
 }

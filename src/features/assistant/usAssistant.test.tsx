@@ -1,0 +1,777 @@
+import * as Tooltip from '@radix-ui/react-tooltip';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthGate } from '../../app/auth/AuthGate';
+import { CountryProvider } from '../../app/country/CountryContext';
+import { CountryMenu } from '../../app/country/CountryMenu';
+import { AppToaster } from '../../app/layout/AppToaster';
+import { BottomBar } from '../../app/layout/BottomBar';
+import { Sidebar } from '../../app/layout/Sidebar';
+import { ServiceStatusContext, type ServiceStatusValue } from '../../app/services/serviceStatus';
+import { ChatSourceProvider } from '../../data/chat/ChatSourceContext';
+import type { ChatSource } from '../../data/chat/types';
+import type { ChatEvent, ChatSession, ChatSessionDetail, Me } from '../../data/contract';
+import { AuthError, UsAccessDeniedError } from '../../data/errors';
+import { createQueryClient } from '../../data/queries';
+import { clearUsCaches, US_ACCESS_DENIED_MESSAGE } from '../../data/session';
+import { dataSourceFor } from '../../data/source';
+import { PrefsContext } from '../../lib/prefs/usePref';
+import Assistant from '../../pages/Assistant';
+import { createTestClient, renderApp } from '../../test/harness';
+import { SavedAssistantTurn } from './AssistantTurn';
+import { dayGroup, dayKeyInZone } from './chatDays';
+import { ChatRunProvider, resetChatRuns, useChatRunApi } from './ChatRunProvider';
+import { ChatsPanel } from './ChatsPanel';
+import {
+  COMPOSER_LABEL,
+  COMPOSER_PLACEHOLDER,
+  COMPOSER_PLACEHOLDER_US,
+  CROSS_COUNTRY_DISCLAIMER,
+  DAY_EARLIER,
+  DAY_TODAY,
+  DAY_YESTERDAY,
+  SEND_FAILED,
+  STARTING_PROMPTS_US,
+} from './copy';
+import { PENDING_DRAFT_KEY, savePendingDraft, takePendingDraft } from './pendingDraft';
+import { message, spySource } from './assistantTestKit';
+
+const WRITER: Me = { username: 'alice', account_id: 'acc-1', role: 'writer', predictions: true, us_access: true };
+const READER: Me = { username: 'sam', account_id: 'acc-2', role: 'reader', predictions: true, us_access: false };
+
+const SERVICES: ServiceStatusValue = {
+  data: 'reachable',
+  ai: 'reachable',
+  dataUnavailable: false,
+  aiUnavailable: false,
+  checking: false,
+  retry: () => undefined,
+  recheckData: () => undefined,
+  recheckAi: () => undefined,
+};
+
+function makeSession(over: Partial<ChatSession> = {}): ChatSession {
+  return {
+    id: 'chat-1',
+    title: 'Sample chat',
+    context: null,
+    created_at: '2026-12-21T10:00:00Z',
+    updated_at: '2026-12-21T10:00:00Z',
+    message_count: 2,
+    ...over,
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="path">{`${loc.pathname}${loc.search}`}</div>;
+}
+
+function mountWithRoutes(
+  path: string,
+  chatSource: ChatSource,
+  options: { me?: Me; client?: ReturnType<typeof createQueryClient> } = {},
+) {
+  const client = options.client ?? createQueryClient();
+  client.setQueryData(['me'], options.me ?? WRITER);
+
+  function NavHelper() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <button type="button" onClick={() => void navigate('/')}>
+          Go India Home
+        </button>
+        <button type="button" onClick={() => void navigate('/us')}>
+          Go US Home
+        </button>
+        <button type="button" onClick={() => void navigate('/assistant')}>
+          Go India Assistant
+        </button>
+        <button type="button" onClick={() => void navigate('/us/assistant')}>
+          Go US Assistant
+        </button>
+      </>
+    );
+  }
+
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <ServiceStatusContext.Provider value={SERVICES}>
+          <PrefsContext.Provider value={null}>
+            <Tooltip.Provider delayDuration={0}>
+              <MemoryRouter initialEntries={[path]}>
+                <CountryProvider>
+                  <ChatSourceProvider source={chatSource}>
+                    <ChatRunProvider>
+                      <AppToaster />
+                      <LocationProbe />
+                      <NavHelper />
+                      <CountryMenu />
+                      <Sidebar state="expanded" onToggle={() => undefined} />
+                      <BottomBar />
+                      <Routes>
+                        <Route path="/" element={<p>India Home</p>} />
+                        <Route path="/assistant" element={<Assistant />} />
+                        <Route path="/assistant/:sessionId" element={<Assistant />} />
+                        <Route path="/us" element={<p>US Home</p>} />
+                        <Route path="/us/assistant" element={<Assistant />} />
+                        <Route path="/us/assistant/:sessionId" element={<Assistant />} />
+                      </Routes>
+                    </ChatRunProvider>
+                  </ChatSourceProvider>
+                </CountryProvider>
+              </MemoryRouter>
+            </Tooltip.Provider>
+          </PrefsContext.Provider>
+        </ServiceStatusContext.Provider>
+      </QueryClientProvider>,
+    ),
+  };
+}
+
+function makeControlledSend() {
+  const gate = deferred<void>();
+  const aborted: AbortSignal[] = [];
+  const send: ChatSource['send'] = (sessionId, text, _context, signal) => {
+    aborted.push(signal);
+    return (async function* (): AsyncGenerator<ChatEvent> {
+      yield {
+        event: 'accepted',
+        data: {
+          user_message: message({ id: `u-${sessionId}`, text }),
+          assistant_message_id: `a-${sessionId}`,
+        },
+      };
+      yield { event: 'status', data: { phase: 'thinking' } };
+      await new Promise<void>((resolve) => {
+        const onAbort = () => resolve();
+        signal.addEventListener('abort', onAbort, { once: true });
+        void gate.promise.then(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        });
+      });
+      if (signal.aborted) return;
+      yield { event: 'token', data: { text: 'Finished answer.' } };
+      yield {
+        event: 'done',
+        data: {
+          message: message({
+            id: `a-${sessionId}`,
+            role: 'assistant',
+            text: 'Finished answer.',
+            elapsed_ms: 1000,
+          }),
+        },
+      };
+    })();
+  };
+  return { gate, aborted, send };
+}
+
+beforeEach(() => {
+  resetChatRuns();
+  window.sessionStorage.clear();
+  toast.dismiss();
+});
+
+afterEach(() => {
+  act(() => {
+    resetChatRuns();
+    toast.dismiss();
+  });
+  vi.restoreAllMocks();
+  window.sessionStorage.clear();
+});
+
+describe('Trap 1: a chat’s own country decides run routing and working marks', () => {
+  it('Answer ready opens a US chat at /us/assistant/:id even when viewed from India', async () => {
+    const usSession = makeSession({ id: 'us-1', title: 'AAPL check', market: 'us', message_count: 0 });
+    const controlled = makeControlledSend();
+    const source = spySource({
+      createSession: async () => usSession,
+      getSession: async () => ({ session: usSession, messages: [] }),
+      send: controlled.send,
+    });
+
+    const user = userEvent.setup();
+    mountWithRoutes('/us/assistant', source);
+
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'How is AAPL?{Enter}');
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/us/assistant/us-1'));
+
+    // Move to India while the US chat is still answering.
+    await user.click(screen.getByRole('button', { name: 'Go India Home' }));
+    expect(screen.getByTestId('path')).toHaveTextContent('/');
+
+    // Sidebar and BottomBar on India must NOT show WORKING or link to the US chat.
+    const navs = screen.getAllByRole('navigation', { name: 'Main' });
+    for (const nav of navs) {
+      expect(within(nav).queryByText('WORKING')).toBeNull();
+      expect(within(nav).queryByTestId('assistant-working-mark')).toBeNull();
+      const link = within(nav).getByRole('link', { name: /^Assistant/ });
+      expect(link).toHaveAttribute('href', '/assistant');
+    }
+
+    // Moving to /us shows WORKING and links to /us/assistant/us-1.
+    await user.click(screen.getByRole('button', { name: 'Go US Home' }));
+    const usNavs = screen.getAllByRole('navigation', { name: 'Main' });
+    expect(within(usNavs[0]).getByText('WORKING')).toBeInTheDocument();
+    expect(within(usNavs[0]).getByRole('link', { name: /^Assistant/ })).toHaveAttribute('href', '/us/assistant/us-1');
+    expect(within(usNavs[1]).getByTestId('assistant-working-mark')).toBeInTheDocument();
+    expect(within(usNavs[1]).getByRole('link', { name: 'Assistant · working' })).toHaveAttribute('href', '/us/assistant/us-1');
+
+    // Return to India and let the US chat finish.
+    await user.click(screen.getByRole('button', { name: 'Go India Home' }));
+    await act(async () => {
+      controlled.gate.resolve();
+      await Promise.resolve();
+    });
+
+    const openBtn = await screen.findByRole('button', { name: 'Open' });
+    fireEvent.click(openBtn);
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/us\/assistant\/us-1$/));
+  });
+
+  it('Answer ready opens an Indian chat at /assistant/:id even when viewed from US, and US nav ignores Indian runs', async () => {
+    const inSession = makeSession({ id: 'in-1', title: 'RELIANCE check', market: 'in', message_count: 0 });
+    const controlled = makeControlledSend();
+    const source = spySource({
+      createSession: async () => inSession,
+      getSession: async () => ({ session: inSession, messages: [] }),
+      send: controlled.send,
+    });
+
+    const user = userEvent.setup();
+    mountWithRoutes('/assistant', source);
+
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'How is RELIANCE?{Enter}');
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/assistant/in-1'));
+
+    // Move to US while the Indian chat is still answering.
+    await user.click(screen.getByRole('button', { name: 'Go US Home' }));
+    const navs = screen.getAllByRole('navigation', { name: 'Main' });
+    for (const nav of navs) {
+      expect(within(nav).queryByText('WORKING')).toBeNull();
+      expect(within(nav).queryByTestId('assistant-working-mark')).toBeNull();
+      expect(within(nav).getByRole('link', { name: /^Assistant/ })).toHaveAttribute('href', '/us/assistant');
+    }
+
+    await act(async () => {
+      controlled.gate.resolve();
+      await Promise.resolve();
+    });
+
+    const openBtn = await screen.findByRole('button', { name: 'Open' });
+    fireEvent.click(openBtn);
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/assistant\/in-1$/));
+  });
+});
+
+describe('Trap 2: opening a chat at the other country’s address', () => {
+  it('replaces /us/assistant/:id with /assistant/:id for an Indian chat without double-fetching or flashing US text', async () => {
+    const inSession = makeSession({ id: 'in-42', title: 'India chat', market: 'in', message_count: 2 });
+    const getSession = vi.fn<ChatSource['getSession']>(async () => ({
+      session: inSession,
+      messages: [message({ id: 'u1', text: 'India Q' }), message({ id: 'a1', role: 'assistant', text: 'India A' })],
+    }));
+    const source = spySource({ getSession });
+
+    mountWithRoutes('/us/assistant/in-42', source);
+
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/assistant\/in-42$/));
+    expect(await screen.findByText('India A')).toBeInTheDocument();
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText(COMPOSER_LABEL)).toHaveAttribute('placeholder', COMPOSER_PLACEHOLDER);
+    expect(screen.queryByText(STARTING_PROMPTS_US[0].prompt)).toBeNull();
+  });
+
+  it('replaces /assistant/:id with /us/assistant/:id for a US chat without double-fetching or flashing funds chip', async () => {
+    const usSession = makeSession({ id: 'us-42', title: 'US chat', market: 'us', message_count: 2 });
+    const getSession = vi.fn<ChatSource['getSession']>(async () => ({
+      session: usSession,
+      messages: [message({ id: 'u1', text: 'US Q' }), message({ id: 'a1', role: 'assistant', text: 'US A' })],
+    }));
+    const source = spySource({ getSession });
+
+    mountWithRoutes('/assistant/us-42', source);
+
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/us\/assistant\/us-42$/));
+    expect(await screen.findByText('US A')).toBeInTheDocument();
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText(COMPOSER_LABEL)).toHaveAttribute('placeholder', COMPOSER_PLACEHOLDER_US);
+    expect(screen.queryByRole('button', { name: 'About: funds' })).toBeNull();
+  });
+
+  it('keeps a running US answer alive when opened at the Indian URL and replaced to /us/assistant/:id', async () => {
+    const usSession = makeSession({ id: 'us-run', title: 'Running US', market: 'us', message_count: 0 });
+    const controlled = makeControlledSend();
+    const source = spySource({
+      createSession: async () => usSession,
+      getSession: async () => ({ session: usSession, messages: [] }),
+      send: controlled.send,
+    });
+
+    function TriggerWrongCountry() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => void navigate('/assistant/us-run')}>
+          Open wrong URL
+        </button>
+      );
+    }
+
+    const client = createQueryClient();
+    client.setQueryData(['me'], WRITER);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <ServiceStatusContext.Provider value={SERVICES}>
+          <PrefsContext.Provider value={null}>
+            <MemoryRouter initialEntries={['/us/assistant/us-run']}>
+              <CountryProvider>
+                <ChatSourceProvider source={source}>
+                  <ChatRunProvider>
+                    <LocationProbe />
+                    <TriggerWrongCountry />
+                    <Routes>
+                      <Route path="/assistant/:sessionId" element={<Assistant />} />
+                      <Route path="/us/assistant/:sessionId" element={<Assistant />} />
+                    </Routes>
+                  </ChatRunProvider>
+                </ChatSourceProvider>
+              </CountryProvider>
+            </MemoryRouter>
+          </PrefsContext.Provider>
+        </ServiceStatusContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    await user.type(await screen.findByLabelText(COMPOSER_LABEL), 'How is AAPL?{Enter}');
+    await waitFor(() => expect(controlled.aborted).toHaveLength(1));
+
+    await user.click(screen.getByRole('button', { name: 'Open wrong URL' }));
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/us/assistant/us-run'));
+    expect(controlled.aborted[0].aborted).toBe(false);
+
+    await act(async () => {
+      controlled.gate.resolve();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Finished answer.')).toBeInTheDocument();
+  });
+
+  it('does not loop when a user without us_access hits a US chat session', async () => {
+    const usSession = makeSession({ id: 'us-denied', title: 'Hidden', market: 'us', message_count: 0 });
+    const source = spySource({
+      getSession: async () => ({ session: usSession, messages: [] }),
+    });
+
+    mountWithRoutes('/assistant/us-denied', source, { me: READER });
+    await waitFor(() => expect(screen.getByText("There's no chat at this address.")).toBeInTheDocument());
+    expect(screen.getByTestId('path')).toHaveTextContent('/assistant/us-denied');
+  });
+});
+
+describe('Trap 3: switching country in the dropdown while a chat is open', () => {
+  it('navigates to the other country’s /assistant, not the same chat id', async () => {
+    const inSession = makeSession({ id: 'c-in-1', title: 'India chat', market: 'in', message_count: 0 });
+    const usSession = makeSession({ id: 'c-us-1', title: 'US chat', market: 'us', message_count: 0 });
+    const source = spySource({
+      getSession: async (id) => ({
+        session: id === 'c-us-1' ? usSession : inSession,
+        messages: [],
+      }),
+    });
+
+    const user = userEvent.setup();
+    mountWithRoutes('/assistant/c-in-1', source);
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/assistant/c-in-1'));
+
+    await user.click(screen.getByRole('button', { name: 'Country, India' }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'United States' }));
+    expect(screen.getByTestId('path')).toHaveTextContent(/^\/us\/assistant$/);
+
+    // Switch back from an open US chat.
+    await user.click(screen.getByRole('button', { name: 'Country, United States' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'India' }));
+    expect(screen.getByTestId('path')).toHaveTextContent(/^\/assistant$/);
+  });
+});
+
+describe('Trap 4: US access lost', () => {
+  it('403 when creating a US chat follows the lost-access path, not "couldn’t start"', async () => {
+    const inSource = dataSourceFor('in');
+    vi.spyOn(inSource, 'me').mockResolvedValue({ ...WRITER, role: 'reader', us_access: false });
+    const toastError = vi.spyOn(toast, 'error');
+    const source = spySource({
+      createSession: async () => {
+        throw new UsAccessDeniedError();
+      },
+    });
+
+    const user = userEvent.setup();
+    const { client } = mountWithRoutes('/us/assistant', source);
+    client.setQueryData(['us', 'stocks'], { stocks: [] });
+
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'How is AAPL?{Enter}');
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(US_ACCESS_DENIED_MESSAGE, expect.anything()));
+    expect(toastError).not.toHaveBeenCalledWith(SEND_FAILED);
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
+    expect(client.getQueryData(['us', 'stocks'])).toBeUndefined();
+  });
+
+  it('clearUsCaches stops US runs, removes US chat details, keeps Indian runs, and refetches Indian chats', async () => {
+    const usSession = makeSession({ id: 'us-live', title: 'US run', market: 'us', message_count: 0 });
+    const inSession = makeSession({ id: 'in-live', title: 'India run', market: 'in', message_count: 0 });
+    const usCtrl = makeControlledSend();
+    const inCtrl = makeControlledSend();
+    const source = spySource({
+      getSession: async (id) => ({
+        session: id === 'us-live' ? usSession : inSession,
+        messages: [],
+      }),
+      send: (id, text, ctx, signal) =>
+        id === 'us-live' ? usCtrl.send(id, text, ctx, signal) : inCtrl.send(id, text, ctx, signal),
+    });
+
+    function Starter() {
+      const api = useChatRunApi();
+      return (
+        <>
+          <button type="button" onClick={() => void api.send('us-live', 'AAPL?', null)}>
+            Start US
+          </button>
+          <button type="button" onClick={() => void api.send('in-live', 'RELIANCE?', null)}>
+            Start IN
+          </button>
+        </>
+      );
+    }
+
+    const client = createQueryClient();
+    client.setQueryData(['me'], WRITER);
+    client.setQueryData<ChatSessionDetail>(['chat', 'session', 'us-live'], { session: usSession, messages: [] });
+    client.setQueryData<ChatSessionDetail>(['chat', 'session', 'in-live'], { session: inSession, messages: [] });
+    client.setQueryData(['us', 'chat', 'sessions'], { pages: [{ sessions: [usSession], next_cursor: null }], pageParams: [undefined] });
+    client.setQueryData(['in', 'chat', 'sessions'], { pages: [{ sessions: [inSession], next_cursor: null }], pageParams: [undefined] });
+
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <ServiceStatusContext.Provider value={SERVICES}>
+          <MemoryRouter initialEntries={['/us/assistant']}>
+            <CountryProvider>
+              <ChatSourceProvider source={source}>
+                <ChatRunProvider>
+                  <Starter />
+                </ChatRunProvider>
+              </ChatSourceProvider>
+            </CountryProvider>
+          </MemoryRouter>
+        </ServiceStatusContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Start US' }));
+    await user.click(screen.getByRole('button', { name: 'Start IN' }));
+    expect(usCtrl.aborted[0].aborted).toBe(false);
+    expect(inCtrl.aborted[0].aborted).toBe(false);
+
+    act(() => {
+      clearUsCaches(client);
+    });
+
+    expect(usCtrl.aborted[0].aborted).toBe(true);
+    expect(inCtrl.aborted[0].aborted).toBe(false);
+    expect(client.getQueryData(['us', 'chat', 'sessions'])).toBeUndefined();
+    expect(client.getQueryData(['chat', 'session', 'us-live'])).toBeUndefined();
+    expect(invalidateSpy).toHaveBeenCalled();
+
+    // Cleanup the Indian run.
+    await act(async () => {
+      inCtrl.gate.resolve();
+      await Promise.resolve();
+    });
+  });
+
+  it('AuthGate drops US chat details and refetches active Indian chats when us_access flips from true to false', async () => {
+    const inSource = dataSourceFor('in');
+    vi.spyOn(inSource, 'me').mockResolvedValueOnce(WRITER).mockResolvedValue({ ...WRITER, role: 'reader', us_access: false });
+    const usSession = makeSession({ id: 'us-cached', title: 'US cached', market: 'us', message_count: 2 });
+    const inSession = makeSession({ id: 'in-cached', title: 'IN cached', market: 'in', message_count: 2 });
+    const getSession = vi.fn<ChatSource['getSession']>(async (id) => ({
+      session: id === 'us-cached' ? usSession : inSession,
+      messages: [message({ id: 'm-new', role: 'assistant', text: 'Refetched without US data' })],
+    }));
+
+    const client = createQueryClient();
+    client.setQueryData<ChatSessionDetail>(['chat', 'session', 'us-cached'], { session: usSession, messages: [] });
+    client.setQueryData<ChatSessionDetail>(['chat', 'session', 'in-cached'], {
+      session: inSession,
+      messages: [message({ id: 'm-old', role: 'assistant', text: 'Old answer with US data' })],
+    });
+
+    render(
+      <QueryClientProvider client={client}>
+        <ServiceStatusContext.Provider value={SERVICES}>
+          <PrefsContext.Provider value={null}>
+            <MemoryRouter initialEntries={['/assistant/in-cached']}>
+              <CountryProvider>
+                <ChatSourceProvider source={spySource({ getSession })}>
+                  <ChatRunProvider>
+                    <AuthGate>
+                      <Routes>
+                        <Route path="/assistant/:sessionId" element={<Assistant />} />
+                      </Routes>
+                    </AuthGate>
+                  </ChatRunProvider>
+                </ChatSourceProvider>
+              </CountryProvider>
+            </MemoryRouter>
+          </PrefsContext.Provider>
+        </ServiceStatusContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Old answer with US data')).toBeInTheDocument();
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['me'] });
+    });
+
+    await waitFor(() => expect(client.getQueryData(['chat', 'session', 'us-cached'])).toBeUndefined());
+    expect(await screen.findByText('Refetched without US data')).toBeInTheDocument();
+    expect(getSession).toHaveBeenCalledWith('in-cached');
+  });
+});
+
+describe('Trap 5: pendingDraft remembers its country', () => {
+  it('restores a new US draft only on /us/assistant and treats a draft without market as India', async () => {
+    savePendingDraft({ sessionId: null, text: 'US draft', context: { kind: 'stock', symbol: 'AAPL' }, market: 'us' });
+    expect(takePendingDraft(undefined, undefined, 'in')).toBeNull();
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).not.toBeNull();
+    expect(takePendingDraft(undefined, undefined, 'us')).toEqual({
+      sessionId: null,
+      text: 'US draft',
+      context: { kind: 'stock', symbol: 'AAPL' },
+      market: 'us',
+    });
+
+    // Draft without market belongs to India.
+    window.sessionStorage.setItem(
+      PENDING_DRAFT_KEY,
+      JSON.stringify({ sessionId: null, text: 'Legacy IN draft', context: null }),
+    );
+    expect(takePendingDraft(undefined, undefined, 'us')).toBeNull();
+    expect(takePendingDraft(undefined, undefined, 'in')).toEqual({
+      sessionId: null,
+      text: 'Legacy IN draft',
+      context: null,
+    });
+  });
+
+  it('401 on creating a US chat saves market: "us" in pendingDraft', async () => {
+    const source = spySource({
+      createSession: async () => {
+        throw new AuthError();
+      },
+    });
+    const user = userEvent.setup();
+    mountWithRoutes('/us/assistant', source);
+
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'Retry me on US{Enter}');
+    await waitFor(() =>
+      expect(JSON.parse(window.sessionStorage.getItem(PENDING_DRAFT_KEY) ?? 'null')).toEqual({
+        sessionId: null,
+        text: 'Retry me on US',
+        context: null,
+        market: 'us',
+      }),
+    );
+  });
+});
+
+describe('Trap 6: chat list days follow the screen timezone with DST via Intl', () => {
+  it('uses New York winter (EST) and summer (EDT) days including DST transitions', () => {
+    // Winter (EST, UTC-5): 2026-12-21T03:00:00Z is 2026-12-20 22:00 EST.
+    expect(dayKeyInZone(Date.parse('2026-12-21T03:00:00Z'), 'America/New_York')).toBe('2026-12-20');
+    expect(dayKeyInZone(Date.parse('2026-12-21T05:00:00Z'), 'America/New_York')).toBe('2026-12-21');
+    expect(dayGroup('2026-12-21T03:00:00Z', Date.parse('2026-12-21T06:00:00Z'), 'America/New_York')).toBe(DAY_YESTERDAY);
+    expect(dayGroup('2026-12-21T05:30:00Z', Date.parse('2026-12-21T06:00:00Z'), 'America/New_York')).toBe(DAY_TODAY);
+
+    // Summer (EDT, UTC-4): 2026-07-15T03:30:00Z is 2026-07-14 23:30 EDT; 04:30Z is 2026-07-15 00:30 EDT.
+    expect(dayKeyInZone(Date.parse('2026-07-15T03:30:00Z'), 'America/New_York')).toBe('2026-07-14');
+    expect(dayKeyInZone(Date.parse('2026-07-15T04:30:00Z'), 'America/New_York')).toBe('2026-07-15');
+    expect(dayGroup('2026-07-15T03:30:00Z', Date.parse('2026-07-15T04:30:00Z'), 'America/New_York')).toBe(DAY_YESTERDAY);
+
+    // Spring forward (2026-03-08, 23-hour day in NY): 07:00Z jumps 01:59 EST -> 03:00 EDT.
+    // 2026-03-09T03:30Z is 2026-03-08 23:30 EDT; 2026-03-09T04:00Z is 2026-03-09 00:00 EDT.
+    expect(dayKeyInZone(Date.parse('2026-03-09T03:30:00Z'), 'America/New_York')).toBe('2026-03-08');
+    expect(dayKeyInZone(Date.parse('2026-03-09T04:00:00Z'), 'America/New_York')).toBe('2026-03-09');
+    expect(dayGroup('2026-03-08T08:00:00Z', Date.parse('2026-03-09T04:30:00Z'), 'America/New_York')).toBe(DAY_YESTERDAY);
+    expect(dayGroup('2026-03-07T08:00:00Z', Date.parse('2026-03-09T04:30:00Z'), 'America/New_York')).toBe(DAY_EARLIER);
+
+    // Fall back (2026-11-01, 25-hour day in NY): 2026-11-02T04:30Z is 2026-11-01 23:30 EST; 2026-11-02T05:00Z is 2026-11-02 00:00 EST.
+    expect(dayKeyInZone(Date.parse('2026-11-02T04:30:00Z'), 'America/New_York')).toBe('2026-11-01');
+    expect(dayKeyInZone(Date.parse('2026-11-02T05:00:00Z'), 'America/New_York')).toBe('2026-11-02');
+    expect(dayGroup('2026-11-01T04:30:00Z', Date.parse('2026-11-02T05:30:00Z'), 'America/New_York')).toBe(DAY_YESTERDAY);
+  });
+
+  it('ChatsPanel groups US chats by New York days', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-21T06:00:00Z')); // 01:00 EST on Dec 21
+    const lastNightNy = makeSession({ id: 'ny-1', title: 'Late NY chat', market: 'us', updated_at: '2026-12-21T03:00:00Z' });
+    const afterMidnightNy = makeSession({ id: 'ny-2', title: 'Early NY chat', market: 'us', updated_at: '2026-12-21T05:30:00Z' });
+    const source = spySource({
+      listSessions: async () => ({ sessions: [afterMidnightNy, lastNightNy], next_cursor: null }),
+    });
+
+    const client = createTestClient();
+    client.setQueryData(['me'], WRITER);
+    await renderApp(<ChatsPanel />, { path: '/us/assistant', chatSource: source, client });
+
+    const today = screen.getByRole('heading', { name: DAY_TODAY }).closest('section') as HTMLElement;
+    const yesterday = screen.getByRole('heading', { name: DAY_YESTERDAY }).closest('section') as HTMLElement;
+    expect(within(today).getByRole('link', { name: 'Early NY chat' })).toBeInTheDocument();
+    expect(within(yesterday).getByRole('link', { name: 'Late NY chat' })).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+});
+
+describe('Trap 7: US wording, placeholder, chips and starting prompts', () => {
+  it('shows US placeholder, hides About: funds chip, and shows the four exact US starting prompts', async () => {
+    const source = spySource();
+    mountWithRoutes('/us/assistant', source);
+
+    expect(screen.getByLabelText(COMPOSER_LABEL)).toHaveAttribute('placeholder', 'Ask about a stock or the market…');
+    expect(screen.queryByRole('button', { name: 'About: funds' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'About: my watchlist' })).toBeInTheDocument();
+
+    const expected: ReadonlyArray<[string, string]> = [
+      ['Stocks', 'How did AAPL do against the S&P 500 this year?'],
+      ['Market', 'Which stocks gained most this month?'],
+      ['Learning to invest', 'What does RSI tell me?'],
+      ['What to watch out for', 'What are the risks of buying after a sharp rise?'],
+    ];
+    for (const [label, prompt] of expected) {
+      expect(screen.getByRole('heading', { level: 2, name: label })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: prompt })).toBeEnabled();
+    }
+    expect(document.body.textContent).not.toMatch(/\bfunds?\b/i);
+  });
+});
+
+describe('Trap 8 & Trap 9: cross-country disclaimer and verbatim amounts', () => {
+  it('uses the exact disclaimer constant and renders it only under finished cross_country answers', async () => {
+    expect(CROSS_COUNTRY_DISCLAIMER).toBe(
+      'Comparing stocks between countries is experimental and can give mixed results.',
+    );
+
+    const amountText = 'Reliance Industries closed at ₹31,836.58 ($340.00).';
+    const withFlag = message({
+      id: 'm-cc',
+      role: 'assistant',
+      text: amountText,
+      status: 'complete',
+      cross_country: true,
+      elapsed_ms: 1000,
+    });
+    const withoutFlag = message({
+      id: 'm-normal',
+      role: 'assistant',
+      text: 'AAPL closed at $235.00.',
+      status: 'complete',
+      cross_country: false,
+      elapsed_ms: 1000,
+    });
+    const alreadyEnded = message({
+      id: 'm-dup',
+      role: 'assistant',
+      text: `Done. ${CROSS_COUNTRY_DISCLAIMER}`,
+      status: 'complete',
+      cross_country: true,
+      elapsed_ms: 1000,
+    });
+
+    const first = await renderApp(<SavedAssistantTurn message={withFlag} />, { path: '/us/assistant' });
+    expect(screen.getByText(amountText)).toBeInTheDocument();
+    expect(screen.getByText(CROSS_COUNTRY_DISCLAIMER)).toBeInTheDocument();
+    first.unmount();
+
+    const second = await renderApp(<SavedAssistantTurn message={withoutFlag} />, { path: '/us/assistant' });
+    expect(screen.queryByText(CROSS_COUNTRY_DISCLAIMER)).toBeNull();
+    second.unmount();
+
+    // Does not mutate the model's own text if it already ends with that sentence.
+    await renderApp(<SavedAssistantTurn message={alreadyEnded} />, { path: '/' });
+    expect(screen.getByText(`Done. ${CROSS_COUNTRY_DISCLAIMER}`)).toBeInTheDocument();
+  });
+
+  it('does not show the disclaimer while streaming/writing, and shows it once done', async () => {
+    const gate = deferred<void>();
+    const send: ChatSource['send'] = () =>
+      (async function* () {
+        yield {
+          event: 'accepted',
+          data: { user_message: message({ id: 'u1', text: 'Reliance?' }), assistant_message_id: 'a1' },
+        };
+        yield { event: 'status', data: { phase: 'writing' } };
+        yield { event: 'token', data: { text: '₹31,836.58 ($340.00)' } };
+        await gate.promise;
+        yield {
+          event: 'done',
+          data: {
+            message: message({
+              id: 'a1',
+              role: 'assistant',
+              text: '₹31,836.58 ($340.00)',
+              status: 'complete',
+              cross_country: true,
+              elapsed_ms: 1500,
+            }),
+          },
+        };
+      })();
+
+    const usSession = makeSession({ id: 'us-cc', title: 'Cross', market: 'us', message_count: 0 });
+    const source = spySource({
+      createSession: async () => usSession,
+      getSession: async () => ({ session: usSession, messages: [] }),
+      send,
+    });
+
+    const user = userEvent.setup();
+    mountWithRoutes('/us/assistant', source);
+
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'Reliance?{Enter}');
+    expect(await screen.findByText('₹31,836.58 ($340.00)')).toBeInTheDocument();
+    expect(screen.queryByText(CROSS_COUNTRY_DISCLAIMER)).toBeNull();
+
+    await act(async () => {
+      gate.resolve();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText(CROSS_COUNTRY_DISCLAIMER)).toBeInTheDocument();
+    // Verbatim amount untouched.
+    expect(screen.getByText('₹31,836.58 ($340.00)')).toBeInTheDocument();
+  });
+});

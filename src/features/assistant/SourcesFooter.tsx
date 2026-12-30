@@ -1,14 +1,15 @@
 import { useId } from 'react';
 import type { SourceRef } from '../../data/contract';
 import { shortDate } from '../../lib/format';
-import { ADVICE, NO_DATA_USED, SOURCES_LABEL, sourceTableLabel } from './copy';
+import { ADVICE, CROSS_COUNTRY_DISCLAIMER, NO_DATA_USED, SOURCES_LABEL, sourceTableLabel } from './copy';
 import styles from './SourcesFooter.module.css';
 
-/** Under every answer: the tables it read, each with its as-of date, or that it read none; and the advice line. */
-export function SourcesFooter({ sources }: { sources: SourceRef[] }) {
+/** Under every answer: the optional cross-country disclaimer, the tables it read (each with its as-of date), and the advice line. */
+export function SourcesFooter({ sources, crossCountry = false }: { sources: SourceRef[]; crossCountry?: boolean }) {
   const labelId = useId();
   return (
     <footer className={styles.footer}>
+      {crossCountry && <p className={styles.disclaimer}>{CROSS_COUNTRY_DISCLAIMER}</p>}
       <div className={styles.sources}>
         {sources.length === 0 ? (
           <span>{NO_DATA_USED}</span>

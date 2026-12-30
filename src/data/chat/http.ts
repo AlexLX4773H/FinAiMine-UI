@@ -5,8 +5,9 @@ import type {
   ChatSessionsResponse,
   ChatStatus,
 } from '../contract';
-import { NotFoundError, UnavailableError } from '../errors';
+import { NotFoundError, UnavailableError, UsAccessDeniedError } from '../errors';
 import { assertOk, expectedUserHeaders, query, readJson, sendRequest } from '../http';
+import { US_ACCESS_DENIED_MESSAGE } from '../session';
 import { parseSse } from './sse';
 import type { ChatSource } from './types';
 
@@ -56,14 +57,28 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
     return { event: rawEvent, data: parsed } as ChatEvent;
   }
 
+  const usForbidden = (detail: string | null) =>
+    new UsAccessDeniedError(detail ?? US_ACCESS_DENIED_MESSAGE);
+
   const sessionMapping = {
     onNotFound: (detail: string | null) => new NotFoundError(detail ?? 'No such chat.'),
+    onForbidden: (detail: string | null) =>
+      detail === US_ACCESS_DENIED_MESSAGE ? new UsAccessDeniedError(detail) : null,
     busy: true,
   };
 
-  async function requestJson<T>(path: string, init: RequestInit, hasSessionId = false): Promise<T> {
+  async function requestJson<T>(
+    path: string,
+    init: RequestInit,
+    options: { hasSessionId?: boolean; isUs?: boolean } = {},
+  ): Promise<T> {
     const res = await sendRequest(fetchFn, `${root}${path}`, init);
-    await assertOk(res, hasSessionId ? sessionMapping : { busy: true });
+    const mapping = options.hasSessionId
+      ? sessionMapping
+      : options.isUs
+        ? { onForbidden: usForbidden, busy: true }
+        : { busy: true };
+    await assertOk(res, mapping);
     return readJson<T>(res);
   }
 
@@ -80,20 +95,25 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
           ['market', market === 'us' ? 'us' : undefined],
         ])}`,
         { headers: { Accept: 'application/json' } },
+        { isUs: market === 'us' },
       ),
 
     createSession: (context, market) =>
-      requestJson<ChatSession>('/api/chat/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...expectedUserHeaders() },
-        body: JSON.stringify(market === 'us' ? { context, market: 'us' } : { context }),
-      }),
+      requestJson<ChatSession>(
+        '/api/chat/sessions',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...expectedUserHeaders() },
+          body: JSON.stringify(market === 'us' ? { context, market: 'us' } : { context }),
+        },
+        { isUs: market === 'us' },
+      ),
 
     getSession: (sessionId) =>
       requestJson<ChatSessionDetail>(
         `/api/chat/sessions/${id(sessionId)}`,
         { headers: { Accept: 'application/json' } },
-        true,
+        { hasSessionId: true },
       ),
 
     renameSession: (sessionId, title) =>
@@ -104,7 +124,7 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
           headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...expectedUserHeaders() },
           body: JSON.stringify({ title }),
         },
-        true,
+        { hasSessionId: true },
       ),
 
     async deleteSession(sessionId) {

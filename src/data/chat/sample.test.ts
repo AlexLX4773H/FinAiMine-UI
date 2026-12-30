@@ -316,4 +316,74 @@ describe('createSampleChatSource', () => {
       expect(content, `${filePath} should not contain sample RELIANCE answer`).not.toContain(firstSentence);
     }
   });
+
+  it('answers the four US prompts, an about stock, and cross-country prompts on both screens', async () => {
+    const source = createSampleChatSource();
+    const usPrompts = [
+      'How did AAPL do against the S&P 500 this year?',
+      'Which stocks gained most this month?',
+      'What does RSI tell me?',
+      'What are the risks of buying after a sharp rise?',
+    ];
+    const usAnswers: string[] = [];
+    for (const prompt of usPrompts) {
+      const session = await source.createSession(null, 'us');
+      expect(session.market).toBe('us');
+      const { done } = await runTurn(source.send(session.id, prompt, null, new AbortController().signal));
+      expect(done).not.toBeNull();
+      expect(done?.cross_country).toBeFalsy();
+      expect(done?.text).toContain('$');
+      expect(done?.text).not.toMatch(/₹|\bNifty\b|\bNSE\b|\bcrore\b|\blakh\b|\bIST\b|\bdelivery\b/i);
+      usAnswers.push(done!.text);
+    }
+    expect(new Set(usAnswers).size).toBe(4);
+    expect(usAnswers[0]).toContain('S&P 500');
+    expect(usAnswers[0]).toContain('AAPL');
+
+    // About stock on US.
+    const aboutSession = await source.createSession({ kind: 'stock', symbol: 'MSFT' }, 'us');
+    const aboutRes = await runTurn(
+      source.send(aboutSession.id, 'How is it doing?', { kind: 'stock', symbol: 'MSFT' }, new AbortController().signal),
+    );
+    expect(aboutRes.done?.text).toContain('MSFT');
+    expect(aboutRes.done?.text).toContain('$');
+    expect(aboutRes.done?.text).not.toMatch(/₹|\bNifty\b|\bdelivery\b/i);
+
+    // Cross-country on US: Reliance.
+    const usCross = await source.createSession(null, 'us');
+    const usCrossRes = await runTurn(
+      source.send(usCross.id, 'How is Reliance doing?', null, new AbortController().signal),
+    );
+    expect(usCrossRes.done?.cross_country).toBe(true);
+    expect(usCrossRes.done?.text).toContain('$');
+    expect(usCrossRes.done?.text).toContain('₹');
+    expect(usCrossRes.done?.text).toMatch(/India screen/i);
+
+    // Cross-country on India: Apple.
+    const inCross = await source.createSession(null);
+    const inCrossRes = await runTurn(
+      source.send(inCross.id, 'How is Apple doing?', null, new AbortController().signal),
+    );
+    expect(inCrossRes.done?.cross_country).toBe(true);
+    expect(inCrossRes.done?.text).toContain('₹');
+    expect(inCrossRes.done?.text).toContain('$');
+    expect(inCrossRes.done?.text).toMatch(/US screen/i);
+
+    // US chat timestamps use New York offset.
+    expect(usCross.created_at).toMatch(/-0[45]:00$/);
+  });
+
+  it('keeps the 503 US sample switch working in the US sample chat', async () => {
+    window.sessionStorage.setItem('finaimine:sample-us-stocks', '503');
+    try {
+      const source = createSampleChatSource();
+      const session = await source.createSession(null, 'us');
+      const { done } = await runTurn(
+        source.send(session.id, 'How is the US market today?', null, new AbortController().signal),
+      );
+      expect(done?.text).toContain('503');
+    } finally {
+      window.sessionStorage.removeItem('finaimine:sample-us-stocks');
+    }
+  });
 });
