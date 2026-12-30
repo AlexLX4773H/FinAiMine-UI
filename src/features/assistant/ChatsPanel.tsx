@@ -82,6 +82,15 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
     if (confirming) cancelRef.current?.focus();
   }, [confirming]);
 
+  // Whether this chat is still the open one when a slow delete has finished.
+  const openNow = useRef(selected);
+  useEffect(() => {
+    openNow.current = selected;
+    return () => {
+      openNow.current = false;
+    };
+  }, [selected]);
+
   const problem = titleProblem(draft);
 
   const startRename = () => {
@@ -140,7 +149,7 @@ function ChatRow({ session, selected, requestFocus }: ChatRowProps) {
   const confirmDelete = () => {
     remove.mutateAsync(session.id).then(
       () => {
-        if (selected) void navigate(countryPath('/assistant'));
+        if (openNow.current) void navigate(countryPath('/assistant'));
       },
       () => toast.error(CHAT_DELETE_FAILED),
     );

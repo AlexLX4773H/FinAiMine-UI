@@ -1524,7 +1524,7 @@ describe('DataTable windowing', () => {
     expect(document.body).not.toHaveFocus();
   });
 
-  it('keeps focus when a filter takes the list under the threshold, on the same stock or else the first row', () => {
+  it('keeps focus when a filter takes the list under the threshold, on the same stock or else the table, never another stock', () => {
     const rows = makeRows(503);
     const table = (shown: Row[]) => (
       <DataTable label="Stocks" columns={makeCols()} rows={shown} getKey={(r) => r.symbol} windowFrom={100} onRowActivate={() => undefined} />
@@ -1537,7 +1537,30 @@ describe('DataTable windowing', () => {
     rerender(table(rows));
     act(() => screen.getByRole('button', { name: 'Star S003' }).focus());
     rerender(table(rows.slice(10, 40)));
-    expect(screen.getAllByRole('row')[1]).toHaveFocus();
+    expect(screen.getByRole('table', { name: 'Stocks' })).toHaveFocus();
+  });
+
+  it('keeps focus on the same stock when clearing a filter takes the list over the threshold', () => {
+    const rows = makeRows(503);
+    const table = (shown: Row[]) => (
+      <DataTable label="Stocks" columns={makeCols()} rows={shown} getKey={(r) => r.symbol} windowFrom={100} onRowActivate={() => undefined} />
+    );
+    const { container, rerender } = render(table(rows.slice(300, 340)));
+    act(() => (container.querySelector('tbody tr[data-row-key="S310"]') as HTMLElement).focus());
+    rerender(table(rows));
+    expect(container.querySelector('tbody tr[data-row-key="S310"]')).toHaveFocus();
+  });
+
+  it('starts at the top when a filter takes a scrolled list under the threshold', () => {
+    const rows = makeRows(503);
+    const table = (shown: Row[], key: string) => (
+      <DataTable label="Stocks" columns={makeCols()} rows={shown} getKey={(r) => r.symbol} windowFrom={100} resetScrollKey={key} onRowActivate={() => undefined} />
+    );
+    const { rerender } = render(table(rows, ''));
+    const scroller = screen.getByRole('table', { name: 'Stocks' }).parentElement as HTMLElement;
+    scroller.scrollTop = 4000;
+    rerender(table(rows.slice(0, 40), 'tech'));
+    expect(scroller.scrollTop).toBe(0);
   });
 
   it('does not take focus back after the person has left the row', () => {

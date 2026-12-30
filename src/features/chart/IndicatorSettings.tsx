@@ -1,10 +1,12 @@
 import { Check } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import { Segmented } from '../../components/Segmented';
 import { ToggleChip } from '../../components/ToggleChip';
 import type { IndicatorConfig } from '../../lib/prefs/schema';
 import styles from './IndicatorSettings.module.css';
 import { SERIES_NAMES, indicatorTitle, paramErrors, type CatalogEntry } from './indicators/catalog';
+import { indicatorDisplayLabel } from './indicators/readout';
 import type { LayoutAction } from './layoutReducer';
 import { seriesPalette } from './theme';
 
@@ -29,12 +31,13 @@ function parse(text: string): number {
  * field are one step in the undo history.
  */
 export function IndicatorSettings({ config, spec, dispatch }: IndicatorSettingsProps) {
+  const country = useCountry();
   const titleId = useId();
   const session = useId();
   const palette = useMemo(() => seriesPalette(), []);
   const [drafts, setDrafts] = useState(() => config.params.map(String));
   const errors = paramErrors(spec, drafts.map(parse));
-  const title = indicatorTitle(spec.label, config.params);
+  const title = indicatorTitle(indicatorDisplayLabel(spec, country), config.params);
 
   // An undo made while this is open changes the parameters under the fields.
   useEffect(() => {

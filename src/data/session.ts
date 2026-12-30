@@ -206,6 +206,8 @@ export function clearUsCaches(client: QueryClient): void {
     query.queryKey[0] === 'us' || isUsChatDetailQuery(query);
   void client.cancelQueries({ predicate: usPredicate });
   client.removeQueries({ predicate: usPredicate });
+  const mutations = client.getMutationCache();
+  for (const mutation of mutations.getAll()) if (mutation.options.mutationKey?.[0] === 'us') mutations.remove(mutation);
   usAccessLostListeners.forEach((listener) => listener());
   client.removeQueries({
     predicate: (query) => query.queryKey[0] === 'chat' && query.queryKey[1] === 'session',

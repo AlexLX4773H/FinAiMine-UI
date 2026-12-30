@@ -21,8 +21,9 @@ import type {
   ChatSessionDetail,
   ChatSessionsResponse,
 } from '../../data/contract';
-import { AccountChangedError, AuthError, BusyError, UsAccessDeniedError } from '../../data/errors';
+import { AccountChangedError, AuthError, BusyError, NotFoundError, UsAccessDeniedError } from '../../data/errors';
 import {
+  getActiveUiAccountId,
   getActiveUiUser,
   onUsAccessLost,
   reportAccountChanged,
@@ -193,7 +194,7 @@ function cachedSessionTitle(client: QueryClient | null, sessionId: string): stri
   return null;
 }
 
-function cachedSessionMarket(client: QueryClient, sessionId: string): CountryId {
+function cachedSessionMarket(client: QueryClient, sessionId: string, fallback: CountryId): CountryId {
   const detail = client.getQueryData<ChatSessionDetail>(['chat', 'session', sessionId]);
   if (detail) return detail.session.market ?? 'in';
   const lists = client.getQueriesData<InfiniteSessions>({ predicate: (q) => isSessionsListKey(q.queryKey) });
@@ -204,17 +205,21 @@ function cachedSessionMarket(client: QueryClient, sessionId: string): CountryId 
       if (match) return match.market ?? 'in';
     }
   }
-  return 'in';
+  return fallback;
 }
+
+/** Notices on screen that name a US chat. */
+const usAnswerToasts = new Set<string | number>();
 
 function showAnswerReady(sessionId: string, market: CountryId): void {
   if (stripCountryPrefix(pathnameRef) === `/assistant/${sessionId}`) return;
-  toast(answerReadyToast(cachedSessionTitle(queryClientRef, sessionId)), {
+  const id = toast(answerReadyToast(cachedSessionTitle(queryClientRef, sessionId)), {
     action: {
       label: ANSWER_READY_OPEN,
       onClick: () => navigateRef?.(pathFor(market, `/assistant/${sessionId}`)),
     },
   });
+  if (market === 'us') usAnswerToasts.add(id);
 }
 
 /** Abort a chat's in-flight turn. Used by Stop, delete, US access loss, and pagehide. */
@@ -238,6 +243,8 @@ function dropRunsWithUsData(): void {
     if (run.market === 'us' || run.state.final?.cross_country === true) ids.push(id);
   }
   for (const id of ids) abortChatRun(id, 'us_access_lost');
+  for (const id of usAnswerToasts) toast.dismiss(id);
+  usAnswerToasts.clear();
 }
 
 function abortAllRuns(reason: AbortReason): void {
@@ -274,7 +281,7 @@ function handleAuthOrBusy(
     return true;
   }
   if (error instanceof AuthError) {
-    savePendingDraft(draft, owner ?? getActiveUiUser());
+    savePendingDraft(draft, owner ?? getActiveUiUser(), getActiveUiAccountId());
     if (client) reportSessionExpired(client);
     return true;
   }
@@ -394,6 +401,9 @@ async function consumeTurn(
       return true;
     }
 
+    // Without access the server says a US chat doesn't exist: find out which it is.
+    if (error instanceof NotFoundError && current.market === 'us' && client) reportUsAccessDenied(client);
+
     const message = error instanceof Error && error.message ? error.message : SEND_FAILED;
     current.state = {
       ...current.state,
@@ -493,14 +503,16 @@ export function ChatRunProvider({ children }: { children: ReactNode }): JSX.Elem
         void queryClient.invalidateQueries({ queryKey: [market, 'chat', 'sessions'] });
         const fromAssistantIndex = stripCountryPrefix(currentPathRef.current).replace(/\/+$/, '') === '/assistant';
         const chatPath = pathFor(market, `/assistant/${session.id}`);
-        if (fromAssistantIndex) {
+        if (countryOf(currentPathRef.current) !== activeCountry) {
+          // The reader has gone to the other country meanwhile: the answer is written there, and says so when it is ready.
+        } else if (fromAssistantIndex) {
           void navigate(chatPath, { replace: true, state: { keepFocus: true } });
         } else {
           void navigate(chatPath);
         }
         id = session.id;
       } else {
-        market = cachedSessionMarket(queryClient, id);
+        market = cachedSessionMarket(queryClient, id, activeCountry);
       }
 
       const existing = runStore.get(id);

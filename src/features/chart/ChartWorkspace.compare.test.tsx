@@ -15,6 +15,7 @@ import type { ChartLayout } from '../../lib/prefs/schema';
 import { DEFAULTS } from '../../lib/prefs/schema';
 
 const source = vi.hoisted(() => ({
+  me: vi.fn(),
   stockHistory: vi.fn(),
   indexHistory: vi.fn(),
   fundNav: vi.fn(),
@@ -61,6 +62,7 @@ const factory = vi.fn((_element: HTMLElement): ChartEngine => {
 beforeEach(() => {
   fakes = [];
   factory.mockClear();
+  source.me.mockReset().mockReturnValue(new Promise(() => undefined));
   source.stockHistory.mockReset().mockImplementation(async (symbol: string) => stockHistory(symbol));
   source.indexHistory.mockReset().mockResolvedValue(niftyHistory);
   source.fundNav.mockReset().mockImplementation(async (code: string) => fundNav(code));
@@ -78,19 +80,19 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-type Props = Partial<ComponentProps<typeof ChartWorkspace>> & { initial?: Partial<ChartLayout> };
+type Props = Partial<ComponentProps<typeof ChartWorkspace>> & { initial?: Partial<ChartLayout>; path?: string };
 const layoutWith = (compare: string[]): Partial<ChartLayout> => ({ ...DEFAULTS.layouts.default, compare });
 
 /** What the stock has saved: read through `prefs.own()`. */
 let prefs: SeededPrefs;
 
-async function mount({ initial, ...props }: Props = {}) {
+async function mount({ initial, path, ...props }: Props = {}) {
   prefs = seededPrefs(initial);
   const client = createTestClient();
   let view!: ReturnType<typeof render>;
   await act(async () => {
     view = render(
-      <Harness client={client} controller={prefs.controller}>
+      <Harness path={path} client={client} controller={prefs.controller}>
         <ChartWorkspace symbol="RELIANCE" bars={HISTORY} createEngine={factory} {...props} />
       </Harness>,
     );
@@ -352,6 +354,27 @@ describe('the fifth compare series', () => {
   it('ignores a fifth id in a saved layout', async () => {
     await mount({ initial: layoutWith([...FOUR, 'WIPRO']) });
     await waitFor(() => expect(lastSeries().map((s) => s.id)).toEqual(FOUR));
+  });
+});
+
+describe('a US chart', () => {
+  it('leaves a saved fund out, and never asks for it', async () => {
+    source.me.mockResolvedValue({ username: 'alice', role: 'writer', predictions: true, us_access: true });
+    prefs = seededPrefs();
+    prefs.controller.update('us:layouts', (saved) => ({
+      ...saved,
+      default: { ...DEFAULTS.layouts.default, compare: ['fund:120503', 'nifty50'] },
+    }));
+    await act(async () => {
+      render(
+        <Harness path="/us/stocks/AAPL" controller={prefs.controller}>
+          <ChartWorkspace symbol="AAPL" bars={HISTORY} createEngine={factory} />
+        </Harness>,
+      );
+    });
+    await waitFor(() => expect(lastSeries().map((s) => s.id)).toEqual(['nifty50']));
+    expect(source.fundNav).not.toHaveBeenCalled();
+    expect(source.funds).not.toHaveBeenCalled();
   });
 });
 

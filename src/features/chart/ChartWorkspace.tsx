@@ -43,7 +43,7 @@ import { createKlineEngine, type KlineEngineOptions } from './kline';
 import {
   formatIntradayStatus,
   formatIstDateTimeFromMs,
-  formatIstTimeFromMs,
+  formatClock,
   INTRADAY_COMPARE_REASON,
   INTRADAY_DRAWINGS_REASON,
   INTRADAY_NO_DATA_REASON,
@@ -309,7 +309,7 @@ export function ChartWorkspace({
         ? "Loading the last 2 days' prices\u2026"
         : "Loading this week's prices\u2026";
   const intradayErrorText = intradayQuery.retryAtMs
-    ? `Couldn't load intraday prices. Trying again at ${formatIstTimeFromMs(intradayQuery.retryAtMs, country.timeZone)}.`
+    ? `Couldn't load intraday prices. Trying again at ${formatClock(intradayQuery.retryAtMs, country.timeZone)}.`
     : "Couldn't load intraday prices.";
   // What the layout's compare list names as this very security, which it never compares with itself.
   const ownId = isFund ? fundCompareId(symbol) : symbol;
@@ -598,7 +598,10 @@ export function ChartWorkspace({
   // arrives, a name and a colour. A series that arrives late is drawn when it does, with no bars sent and the view left alone.
   const palette = useMemo(() => seriesPalette(), []);
   const silver = useMemo(() => chartColors().silver, []);
-  const compareIds = useMemo(() => sanitizeCompare(layout.compare, ownId), [layout.compare, ownId]);
+  const compareIds = useMemo(
+    () => sanitizeCompare(layout.compare, ownId).filter((id) => country.hasFunds || compareTarget(id).kind !== 'fund'),
+    [layout.compare, ownId, country.hasFunds],
+  );
   const loads = useCompareData(compareIds);
   const fundNames = useFundNames(compareIds.some((id) => compareTarget(id).kind === 'fund'));
   // A series keeps its colour while it stays on the chart, so taking one off never repaints the rest.
@@ -643,7 +646,7 @@ export function ChartWorkspace({
   );
 
   // What the keyboard's move says is made when its bar's indicator values are in: the same render has both.
-  const compared = compareView.map(rowText).join(', ');
+  const compared = compareView.map((row) => rowText(row, country.locale)).join(', ');
   const spoken = useRef({ indicators, readouts, bars: all.length, compared });
   spoken.current = { indicators, readouts, bars: all.length, compared };
   // Throttled: the first move now, then no more than one in `ANNOUNCE_EVERY_MS`, always the latest (see the constant).

@@ -271,10 +271,12 @@ export function useRequestTracking() {
   const client = useQueryClient();
   const { country, source, me } = useMarketQueryScope();
   return useMutation({
+    mutationKey: [country.id, 'tracking', 'request'],
     mutationFn: (symbol: string) => source.requestTracking(symbol, me?.username, me?.account_id),
     onSuccess: (saved) => {
       const current = client.getQueryData<Me>(['me']);
       const scope = me?.account_id ?? me?.username ?? '';
+      if (country.id === 'us' && !canSeeUs(current)) return;
       if (current && me && (current.username !== me.username || (current.account_id ?? '') !== (me.account_id ?? ''))) return;
       client.setQueryData<TrackingRequest[]>([country.id, 'tracking', 'requests', scope], (prev) => {
         if (!prev) return [saved];

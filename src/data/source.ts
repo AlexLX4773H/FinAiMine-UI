@@ -5,27 +5,17 @@ import type { Me } from './contract';
 import { ActionError } from './errors';
 import { createHttpSource } from './http';
 import { createSampleSource } from './sample/generate';
+import { sampleRole } from './sample/role';
 import type { DataSource } from './types';
 
 export type { DataSource } from './types';
 
 export const DEV_USER: Me = { username: 'dev', account_id: 'dev-account', role: 'admin', predictions: true, workspace_url: null };
 
-const SAMPLE_ROLE_KEY = 'finaimine:sample-role';
-
 function sampleMe(): Me {
-  try {
-    const role = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SAMPLE_ROLE_KEY) : null;
-    if (role === 'reader') {
-      return { ...DEV_USER, role: 'reader', predictions: true, us_access: false, workspace_url: null };
-    }
-    if (role === 'viewer') {
-      return { ...DEV_USER, role: 'viewer', predictions: false, us_access: false, workspace_url: null };
-    }
-  } catch {
-    // Ignore storage errors (private mode).
-  }
-  return { ...DEV_USER, us_access: true };
+  const role = sampleRole();
+  if (role === 'admin') return { ...DEV_USER, us_access: true };
+  return { ...DEV_USER, role, predictions: role === 'reader', us_access: false };
 }
 
 const DEV_ACCOUNT_DISABLED = 'Account changes are disabled in dev mode.';

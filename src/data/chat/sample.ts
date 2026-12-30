@@ -9,10 +9,12 @@ import type {
   SourceRef,
 } from '../contract';
 import { BusyError, NotFoundError, UnavailableError } from '../errors';
+import { US_ACCESS_DENIED_MESSAGE } from '../session';
 import { SAMPLE_AS_OF } from '../sample/dates';
 import { overview } from '../sample/overview';
 import { diff, valueOnOrBefore, windowReturn } from '../sample/returns';
 import { r2 } from '../sample/rng';
+import { sampleRole } from '../sample/role';
 import type { World } from '../sample/types';
 import { SAMPLE_US_COUNT_STORAGE_KEY } from '../sample/usUniverse';
 import { buildUsWorld, newYorkOffset, usOverview, type UsWorld } from '../sample/usWorld';
@@ -815,7 +817,9 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
           market === 'us'
             ? selectUsReply(getUsWorld(), getWorld(), trimmed, context)
             : norm.includes('apple') || /\baapl\b/.test(norm)
-              ? crossCountryAppleOnIndia(getUsWorld())
+              ? sampleRole() === 'admin'
+                ? crossCountryAppleOnIndia(getUsWorld())
+                : { steps: [], text: US_ACCESS_DENIED_MESSAGE }
               : selectReply(getWorld(), trimmed, context);
 
         if (!stopped) {

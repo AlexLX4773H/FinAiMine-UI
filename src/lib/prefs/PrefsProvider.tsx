@@ -52,8 +52,10 @@ export function PrefsProvider({
 }: PrefsProviderProps) {
   const meQuery = useMe();
   const username = meQuery.data?.username;
+  // A new account can carry an old name: everything here belongs to the account, not to the name.
+  const owner = username === undefined ? null : `${username}|${meQuery.data?.account_id ?? ''}`;
   const usAccess = canSeeUs(meQuery.data);
-  // Usernames whose local state has been through the migration. A late answer for a previous user can't mark this one.
+  // Accounts whose local state has been through the migration. A late answer for a previous user can't mark this one.
   const [migrated, setMigrated] = useState<Record<string, true>>({});
   const [usMigrated, setUsMigrated] = useState<Record<string, true>>({});
   const migrationStarted = useRef<string | null>(null);
@@ -67,12 +69,12 @@ export function PrefsProvider({
   usAccessDenied.current = onUsAccessDenied;
 
   useEffect(() => {
-    if (mode !== 'server' || !username) {
+    if (mode !== 'server' || !username || !owner) {
       migrationStarted.current = null; // the next sign-in migrates again
       return;
     }
-    if (migrationStarted.current === username) return;
-    migrationStarted.current = username;
+    if (migrationStarted.current === owner) return;
+    migrationStarted.current = owner;
     let cancelled = false;
     const local = createLocalStore(username, storage);
     void migrateLocalToServer(
@@ -84,25 +86,25 @@ export function PrefsProvider({
       // It reports nothing on failure: local data stays for the next sign-in, and the hooks show their own errors.
       .catch(() => undefined)
       .then(() => {
-        if (!cancelled) setMigrated((done) => ({ ...done, [username]: true }));
+        if (!cancelled) setMigrated((done) => ({ ...done, [owner]: true }));
       });
     return () => {
       cancelled = true;
       // Allow re-running migration if this effect re-executes (e.g., StrictMode remount) before completion.
-      if (migrationStarted.current === username) migrationStarted.current = null;
+      if (migrationStarted.current === owner) migrationStarted.current = null;
     };
-  }, [mode, username, apiUrl, fetchFn, storage]);
+  }, [mode, username, owner, apiUrl, fetchFn, storage]);
 
-  const isMigrated = username !== undefined && migrated[username] === true;
-  const isUsMigrated = username !== undefined && usMigrated[username] === true;
+  const isMigrated = owner !== null && migrated[owner] === true;
+  const isUsMigrated = owner !== null && usMigrated[owner] === true;
 
   useEffect(() => {
-    if (mode !== 'server' || !username || !isMigrated || !usAccess || isUsMigrated) {
+    if (mode !== 'server' || !username || !owner || !isMigrated || !usAccess || isUsMigrated) {
       if (!username) usMigrationStarted.current = null;
       return;
     }
-    if (usMigrationStarted.current === username) return;
-    usMigrationStarted.current = username;
+    if (usMigrationStarted.current === owner) return;
+    usMigrationStarted.current = owner;
     let cancelled = false;
     const local = createLocalStore(username, storage);
     void migrateLocalToServer(
@@ -114,23 +116,23 @@ export function PrefsProvider({
     )
       .catch(() => undefined)
       .then(() => {
-        if (!cancelled) setUsMigrated((done) => ({ ...done, [username]: true }));
+        if (!cancelled) setUsMigrated((done) => ({ ...done, [owner]: true }));
       });
     return () => {
       cancelled = true;
-      if (usMigrationStarted.current === username) usMigrationStarted.current = null;
+      if (usMigrationStarted.current === owner) usMigrationStarted.current = null;
     };
-  }, [mode, username, isMigrated, usAccess, isUsMigrated, apiUrl, fetchFn, storage]);
+  }, [mode, username, owner, isMigrated, usAccess, isUsMigrated, apiUrl, fetchFn, storage]);
 
   const usSaving: UsSaving = !usAccess ? 'off' : mode === 'server' && !isUsMigrated ? 'starting' : 'on';
   const usSavingRef = useRef(usSaving);
   usSavingRef.current = usSaving;
 
   const store = useMemo<PrefsStore | null>(() => {
-    if (!username) return null;
+    if (!username || !owner) return null;
     if (mode === 'local') return createLocalStore(username, storage);
     return isMigrated ? createServerStore(apiUrl, fetchFn, username) : null;
-  }, [mode, username, isMigrated, apiUrl, fetchFn, storage]);
+  }, [mode, username, owner, isMigrated, apiUrl, fetchFn, storage]);
 
   // The controller is made in the effect, not memoised: a StrictMode cleanup disposes it for good, and the re-run
   // makes a fresh one. It is only handed out while it belongs to the current store.

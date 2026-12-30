@@ -1,9 +1,13 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '../styles/tokens.css';
 import { COUNTRIES } from '../app/country/country';
 import { PanelError } from '../components/PanelError';
+import { CompareLegend } from '../features/chart/CompareLegend';
 import { measureReadout } from '../features/chart/drawings';
+import { IndicatorSettings } from '../features/chart/IndicatorSettings';
+import { specFor } from '../features/chart/indicators/catalog';
 import { lastPriceLabel } from '../features/chart/theme';
 import { formatIntradayStatus, formatIstDateTimeFromMs, formatIstTimeFromMs, intradayToBars } from '../features/chart/intraday';
 import { compile } from '../features/formula/compile';
@@ -15,6 +19,7 @@ import { StackedBar } from '../features/markets/StackedBar';
 import { firstResultNote, formatRatio } from '../features/predictions/helpers';
 import { moneyFor } from './money';
 import { termsFor } from '../features/glossary/terms';
+import type { IndicatorConfig } from './prefs/schema';
 import { istClock, istDay, istToday, newsClock, newsTime } from './format';
 import { isStale, istDate, weekdaysBetween } from './freshness';
 import { renderApp } from '../test/harness';
@@ -64,6 +69,33 @@ describe('figures the page scan cannot see', () => {
     expect(formatRatio(123_456, 234_567, num)).toBe('123,456 of 234,567');
     expect(formatRatio(123_456, 234_567)).toBe('1,23,456 of 2,34,567');
     expect(firstResultNote({ pending: 100_000 } as Parameters<typeof firstResultNote>[0], num)).toContain('100,000 waiting');
+  });
+});
+
+describe('the chart on a US page', () => {
+  it('groups compared percentages the way of the page', async () => {
+    const legend = (
+      <CompareLegend
+        rows={[{ id: 'NVDA', label: 'NVDA', color: '#fff', dashed: false, state: { kind: 'pct', value: 123_456.7 } }]}
+        base="2016-01-04"
+        date={null}
+        container={null}
+      />
+    );
+    const us = await renderApp(legend, { path: '/us/stocks/AAPL' });
+    expect(screen.getByRole('group', { name: 'NVDA +123,456.70%' })).toHaveTextContent('+123,456.70%');
+    us.unmount();
+    await renderApp(legend, { path: '/stocks/TCS' });
+    expect(screen.getByRole('group', { name: 'NVDA +1,23,456.70%' })).toHaveTextContent('+1,23,456.70%');
+  });
+
+  it('titles the settings of the index comparison with the index of the page', async () => {
+    const config: IndicatorConfig = { id: 'vs', kind: 'vs_nifty', params: [], color: null, width: 1, visible: true, pane: 'own' };
+    const spec = specFor(config);
+    if (!spec) throw new Error('no such indicator');
+    await renderApp(<IndicatorSettings config={config} spec={spec} dispatch={() => undefined} />, { path: '/us/stocks/AAPL' });
+    expect(screen.getByText(/^vs S&P 500/)).toBeInTheDocument();
+    expect(screen.queryByText(/nifty/i)).toBeNull();
   });
 });
 
@@ -128,7 +160,13 @@ describe('New York time and DST', () => {
       },
       { timeZone: COUNTRIES.us.timeZone },
     );
-    expect(status).toBe('Updated 09:30, refreshes every 5 min');
+    expect(status).toBe('Updated 09:30 ET, refreshes every 5 min');
+    expect(formatIntradayStatus(undefined, { isError: true, retryAtMs: Date.UTC(2026, 11, 29, 14, 35), timeZone: COUNTRIES.us.timeZone })).toBe(
+      "Couldn't refresh prices, trying again at 09:35 ET",
+    );
+    expect(formatIntradayStatus(undefined, { isError: true, retryAtMs: Date.UTC(2026, 11, 29, 5, 0) })).toBe(
+      "Couldn't refresh prices, trying again at 10:30",
+    );
   });
 });
 

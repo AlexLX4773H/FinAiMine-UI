@@ -1,3 +1,4 @@
+import { COUNTRIES } from '../../app/country/country';
 import type { IntradayBar, IntradaySessions, StockIntraday } from '../../data/contract';
 import { weekdayDate } from '../../lib/format';
 import type { RangeKey } from '../../lib/prefs/schema';
@@ -78,20 +79,30 @@ export function formatIstTimeFromMs(ms: number, timeZone = DEFAULT_TIME_ZONE): s
   return zoneFormatters(timeZone).time.format(new Date(ms));
 }
 
+/** Zones whose clock is named after the time. India's is not: it is the reader's own. */
+const CLOCK_NAMES: Readonly<Record<string, string>> = { [COUNTRIES.us.timeZone]: COUNTRIES.us.timeLabel };
+
+/** A time to read in a sentence or a label: `10:30`, or `10:30 ET` in New York. The axis uses the bare time. */
+export function formatClock(ms: number, timeZone = DEFAULT_TIME_ZONE): string {
+  const name = CLOCK_NAMES[timeZone];
+  const time = formatIstTimeFromMs(ms, timeZone);
+  return name === undefined ? time : `${time} ${name}`;
+}
+
 export function formatIstShortDateFromMs(ms: number, timeZone = DEFAULT_TIME_ZONE): string {
   return zoneFormatters(timeZone).shortDate.format(new Date(ms));
 }
 
 export function formatIstDateTimeFromMs(ms: number, timeZone = DEFAULT_TIME_ZONE): string {
   const f = zoneFormatters(timeZone);
-  return `${f.weekday.format(new Date(ms))}, ${f.time.format(new Date(ms))}`;
+  return `${f.weekday.format(new Date(ms))}, ${formatClock(ms, timeZone)}`;
 }
 
 export function formatIstClockIso(iso: string | null | undefined, timeZone = DEFAULT_TIME_ZONE): string | null {
   if (!iso) return null;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
-  return formatIstTimeFromMs(ms, timeZone);
+  return formatClock(ms, timeZone);
 }
 
 function present(values: Array<number | null>): number[] {
@@ -182,7 +193,7 @@ export function formatIntradayStatus(
 ): string | null {
   const timeZone = options.timeZone ?? DEFAULT_TIME_ZONE;
   if (options.isError) {
-    const retry = options.retryAtMs ? formatIstTimeFromMs(options.retryAtMs, timeZone) : null;
+    const retry = options.retryAtMs ? formatClock(options.retryAtMs, timeZone) : null;
     return retry ? `Couldn't refresh prices, trying again at ${retry}` : "Couldn't refresh prices";
   }
   if (!data) return null;

@@ -39,7 +39,7 @@ import {
 } from './queries';
 import { createSampleSource } from './sample/generate';
 import { dataSourceFor } from './source';
-import { setActiveUiAccountId, setActiveUiUser } from './session';
+import { clearUsCaches, setActiveUiAccountId, setActiveUiUser } from './session';
 
 const BASE = 'http://api.test';
 
@@ -468,6 +468,36 @@ describe('Country isolation in queries, caching and access loss', () => {
     ]) {
       expect(spy).not.toHaveBeenCalled();
     }
+  });
+
+  it('drops a US tracking request that is answered after US access is gone', async () => {
+    const saved: TrackingRequest = {
+      symbol: 'NVDA',
+      name: 'NVIDIA',
+      exchange: 'NASDAQ',
+      type: 'EQUITY',
+      requested_at: '2026-12-09T10:00:00-05:00',
+      configured: false,
+      configured_at: null,
+    };
+    const slow = deferred<TrackingRequest>();
+    vi.spyOn(dataSourceFor('us'), 'requestTracking').mockReturnValue(slow.promise);
+    const client = createQueryClient();
+    client.setQueryData(['me'], WRITER);
+    const hook = renderHook(() => useRequestTracking(), { wrapper: makeWrapper('/us/tracking', client) });
+    act(() => hook.result.current.mutate('NVDA'));
+    await waitFor(() => expect(client.getMutationCache().getAll()).toHaveLength(1));
+
+    act(() => {
+      client.setQueryData(['me'], { ...WRITER, role: 'reader', us_access: false });
+      clearUsCaches(client);
+    });
+    expect(client.getMutationCache().getAll()).toHaveLength(0);
+    await act(async () => {
+      slow.resolve(saved);
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(client.getQueryData(['us', 'tracking', 'requests', 'acc-1'])).toBeUndefined();
   });
 
   it('on 403 from multiple concurrent US queries: reloads /api/me once, clears US caches, redirects to /, and shows one toast', async () => {

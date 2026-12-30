@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatEvent, ChatMessage } from '../contract';
 import { BusyError, NotFoundError } from '../errors';
 import { SAMPLE_AS_OF } from '../sample/dates';
+import { SAMPLE_ROLE_KEY } from '../sample/role';
+import { US_ACCESS_DENIED_MESSAGE } from '../session';
 import { createSampleChatSource } from './sample';
 
 const FOUR_PROMPTS = [
@@ -53,6 +55,19 @@ describe('createSampleChatSource', () => {
   afterEach(() => {
     window.history.replaceState(null, '', '/');
     vi.useRealTimers();
+  });
+
+  it('tells an account without US stocks so when it asks about one on the India page', async () => {
+    for (const role of ['reader', 'viewer']) {
+      window.sessionStorage.setItem(SAMPLE_ROLE_KEY, role);
+      const source = createSampleChatSource();
+      const created = source.createSession(null);
+      await vi.runAllTimersAsync();
+      const { done } = await runTurn(source.send((await created).id, 'How is Apple doing?', null, new AbortController().signal));
+      expect(done?.text).toBe(US_ACCESS_DENIED_MESSAGE);
+      expect(done?.cross_country ?? false).toBe(false);
+    }
+    window.sessionStorage.removeItem(SAMPLE_ROLE_KEY);
   });
 
   it('reports status as available and loaded', async () => {

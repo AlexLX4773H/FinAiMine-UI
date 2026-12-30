@@ -15,7 +15,7 @@ import { ServiceStatusContext, type ServiceStatusValue } from '../../app/service
 import { ChatSourceProvider } from '../../data/chat/ChatSourceContext';
 import type { ChatSource } from '../../data/chat/types';
 import type { ChatEvent, ChatSession, ChatSessionDetail, Me } from '../../data/contract';
-import { AuthError, UsAccessDeniedError } from '../../data/errors';
+import { AuthError, NotFoundError, UsAccessDeniedError } from '../../data/errors';
 import { createQueryClient } from '../../data/queries';
 import { clearUsCaches, US_ACCESS_DENIED_MESSAGE } from '../../data/session';
 import { dataSourceFor } from '../../data/source';
@@ -27,6 +27,8 @@ import { dayGroup, dayKeyInZone } from './chatDays';
 import { ChatRunProvider, resetChatRuns, useChatRunApi } from './ChatRunProvider';
 import { ChatsPanel } from './ChatsPanel';
 import {
+  CHAT_DELETE,
+  CHAT_DELETE_CONFIRM_ACTION,
   COMPOSER_LABEL,
   COMPOSER_PLACEHOLDER,
   COMPOSER_PLACEHOLDER_US,
@@ -852,5 +854,183 @@ describe('Trap 8 & Trap 9: cross-country disclaimer and verbatim amounts', () =>
     expect(await screen.findByText(CROSS_COUNTRY_DISCLAIMER)).toBeInTheDocument();
     // Verbatim amount untouched.
     expect(screen.getByText('₹31,836.58 ($340.00)')).toBeInTheDocument();
+  });
+});
+
+describe('A chat whose country is not known yet', () => {
+  it('holds the question back until the chat has loaded, then asks it in the chat’s own country', async () => {
+    const slow = deferred<ChatSessionDetail>();
+    const usSession = makeSession({ id: 'us-slow', title: 'Slow', market: 'us', message_count: 0 });
+    const source = spySource({ getSession: () => slow.promise, send: makeControlledSend().send });
+    const user = userEvent.setup();
+    mountWithRoutes('/assistant/us-slow', source);
+
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'How is AAPL?{Enter}');
+    expect(source.send).not.toHaveBeenCalled();
+
+    await act(async () => {
+      slow.resolve({ session: usSession, messages: [] });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/us\/assistant\/us-slow$/));
+    const box = screen.getByLabelText(COMPOSER_LABEL);
+    await user.clear(box);
+    await user.type(box, 'How is AAPL?{Enter}');
+    await waitFor(() => expect(source.send).toHaveBeenCalledTimes(1));
+    // Filed as a US answer: the Indian pages don't show it as working.
+    await user.click(screen.getByRole('button', { name: 'Go India Home' }));
+    expect(screen.queryByText('WORKING')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Go US Home' }));
+    expect(screen.getByText('WORKING')).toBeInTheDocument();
+  });
+
+  it('does not hold back an account that has only India', async () => {
+    const source = spySource({ getSession: () => new Promise(() => undefined), send: makeControlledSend().send });
+    const user = userEvent.setup();
+    mountWithRoutes('/assistant/in-slow', source, { me: READER });
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'How is TCS?{Enter}');
+    await waitFor(() => expect(source.send).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('A US chat the server says does not exist', () => {
+  const lost = { ...WRITER, role: 'reader' as const, us_access: false };
+
+  it('says US stocks are gone when a question gets a 404 because access was taken away', async () => {
+    vi.spyOn(dataSourceFor('in'), 'me').mockResolvedValue(lost);
+    const toastError = vi.spyOn(toast, 'error');
+    const usSession = makeSession({ id: 'us-gone', market: 'us', message_count: 0 });
+    const source = spySource({
+      getSession: async () => ({ session: usSession, messages: [] }),
+      send: async function* () {
+        yield* [] as ChatEvent[];
+        throw new NotFoundError('No such chat.');
+      },
+    });
+    const user = userEvent.setup();
+    const { client } = mountWithRoutes('/us/assistant/us-gone', source);
+    client.setQueryData(['us', 'stocks'], { stocks: [] });
+    await waitFor(() => expect(client.getQueryData(['chat', 'session', 'us-gone'])).toBeDefined());
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'How is AAPL?{Enter}');
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(US_ACCESS_DENIED_MESSAGE, expect.anything()));
+    expect(client.getQueryData(['us', 'stocks'])).toBeUndefined();
+  });
+
+  it('checks access when opening one gets a 404, and says nothing about access when it is still there', async () => {
+    const me = vi.spyOn(dataSourceFor('in'), 'me').mockResolvedValue(WRITER);
+    const toastError = vi.spyOn(toast, 'error');
+    const source = spySource({
+      getSession: async () => {
+        throw new NotFoundError('No such chat.');
+      },
+    });
+    mountWithRoutes('/us/assistant/deleted', source);
+    expect(await screen.findByText("There's no chat at this address.")).toBeInTheDocument();
+    await waitFor(() => expect(me).toHaveBeenCalled());
+    expect(toastError).not.toHaveBeenCalled();
+  });
+});
+
+describe('Going to the other country while something is still under way', () => {
+  it('a chat that is slow to start does not pull the reader back, and its notice goes with US access', async () => {
+    const slow = deferred<ChatSession>();
+    const usSession = makeSession({ id: 'us-late', title: 'Late', market: 'us', message_count: 0 });
+    const controlled = makeControlledSend();
+    const source = spySource({
+      createSession: () => slow.promise,
+      getSession: async () => ({ session: usSession, messages: [] }),
+      send: controlled.send,
+    });
+    const user = userEvent.setup();
+    const { client } = mountWithRoutes('/us/assistant', source);
+    await user.type(screen.getByLabelText(COMPOSER_LABEL), 'How is AAPL?{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Go India Home' }));
+
+    await act(async () => {
+      slow.resolve(usSession);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(controlled.aborted).toHaveLength(1));
+    expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/);
+
+    await act(async () => {
+      controlled.gate.resolve();
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole('button', { name: 'Open' })).toBeInTheDocument();
+    act(() => clearUsCaches(client));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Open' })).toBeNull());
+  });
+
+  it('a slow delete does not move a reader who has left the chat', async () => {
+    const slow = deferred<void>();
+    const usSession = makeSession({ id: 'us-del', title: 'Delete me', market: 'us' });
+    const deleteSession = vi.fn(() => slow.promise);
+    const source = spySource({ listSessions: async () => ({ sessions: [usSession], next_cursor: null }), deleteSession });
+    function GoIndia() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => void navigate('/')}>
+          Leave
+        </button>
+      );
+    }
+    const client = createTestClient();
+    client.setQueryData(['me'], WRITER);
+    const user = userEvent.setup();
+    await renderApp(
+      <>
+        <LocationProbe />
+        <GoIndia />
+        <Routes>
+          <Route path="/" element={<p>India Home</p>} />
+          <Route path="/us/assistant/:sessionId" element={<ChatsPanel />} />
+          <Route path="*" element={<p>Elsewhere</p>} />
+        </Routes>
+      </>,
+      { path: '/us/assistant/us-del', chatSource: source, client },
+    );
+    await user.click(screen.getByRole('button', { name: /Delete me/ }));
+    await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE }));
+    await user.click(screen.getByRole('menuitem', { name: CHAT_DELETE_CONFIRM_ACTION }));
+    expect(deleteSession).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    await act(async () => {
+      slow.resolve();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/);
+  });
+});
+
+describe('US access granted', () => {
+  it('leaves a running Indian answer alone', async () => {
+    const inSource = dataSourceFor('in');
+    let granted = false;
+    vi.spyOn(inSource, 'me').mockImplementation(async () => ({ ...WRITER, us_access: granted }));
+    const controlled = makeControlledSend();
+    const inSession = makeSession({ id: 'in-go', market: 'in', message_count: 0 });
+    const source = spySource({ getSession: async () => ({ session: inSession, messages: [] }), send: controlled.send });
+    const client = createTestClient();
+    const user = userEvent.setup();
+    await renderApp(
+      <AuthGate>
+        <Routes>
+          <Route path="/assistant/:sessionId" element={<Assistant />} />
+        </Routes>
+      </AuthGate>,
+      { path: '/assistant/in-go', chatSource: source, client },
+    );
+    await user.type(await screen.findByLabelText(COMPOSER_LABEL), 'How is TCS?{Enter}');
+    await waitFor(() => expect(controlled.aborted).toHaveLength(1));
+    expect(client.getQueryData<Me>(['me'])?.us_access).toBe(false);
+    granted = true;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['me'] });
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(client.getQueryData<Me>(['me'])?.us_access).toBe(true);
+    expect(controlled.aborted[0].aborted).toBe(false);
   });
 });

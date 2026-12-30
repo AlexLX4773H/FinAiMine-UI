@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { createHttpChatSource } from '../../data/chat/http';
-import { AccountChangedError } from '../../data/errors';
+import { AccountChangedError, AuthError } from '../../data/errors';
 import { createHttpSource, EXPECTED_USER_HEADER, UI_SESSION_SCOPE_HEADER } from '../../data/http';
 import { useOverview } from '../../data/queries';
 import { getActiveUiAccountId, getActiveUiUser, setActiveUiAccountId, setActiveUiUser, UI_AUTH_EVENT_KEY } from '../../data/session';
@@ -15,6 +15,7 @@ import { createServerStore } from '../../lib/prefs/store';
 import { createTestClient, renderApp } from '../../test/harness';
 import { urlOf } from '../../test/urlOf';
 import { TopBar } from '../layout/TopBar';
+import { usePalette } from '../palette/PaletteContext';
 import { AuthGate } from './AuthGate';
 
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn() }));
@@ -101,6 +102,49 @@ describe('scoped UI auth and multi-tab switching', () => {
 
     savePendingDraft({ sessionId: null, text: 'Alice own question', context: null }, 'alice');
     expect(takePendingDraft(undefined, 'alice')?.text).toBe('Alice own question');
+  });
+
+  it('gives a draft only to the account that wrote it, not to a new account of the same name', () => {
+    savePendingDraft({ sessionId: null, text: 'Old alice question', context: null }, 'alice', 'acc-1');
+    expect(takePendingDraft(undefined, 'alice', 'in', 'acc-2')).toBeNull();
+    expect(window.sessionStorage.getItem(PENDING_DRAFT_KEY)).toBeNull();
+
+    savePendingDraft({ sessionId: null, text: 'My question', context: null }, 'alice', 'acc-1');
+    expect(takePendingDraft(undefined, 'alice', 'in', 'acc-1')?.text).toBe('My question');
+    // Written before drafts had an account id.
+    savePendingDraft({ sessionId: null, text: 'Older draft', context: null }, 'alice');
+    expect(takePendingDraft(undefined, 'alice', 'in', 'acc-1')?.text).toBe('Older draft');
+  });
+
+  it('forgets everything and closes the search when the session ends, though the last user is still cached', async () => {
+    source.me.mockResolvedValue({ username: 'alice', account_id: 'acc-1', role: 'writer', predictions: true, us_access: true });
+    const client = createTestClient();
+    function OpenSearch() {
+      const { open } = usePalette();
+      return (
+        <button type="button" onClick={() => open()}>
+          Open search
+        </button>
+      );
+    }
+    await renderApp(
+      <AuthGate>
+        <OpenSearch />
+      </AuthGate>,
+      { client },
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Open search' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    client.setQueryData(['us', 'watchlist-marker'], { symbol: 'AAPL' });
+
+    source.me.mockRejectedValue(new AuthError());
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['me'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(client.getQueryData(['us', 'watchlist-marker'])).toBeUndefined();
+    expect(getActiveUiUser()).toBeNull();
   });
 
   it('re-checks /api/me on cross-tab storage event, clears stale caches, and remounts shell for new user', async () => {

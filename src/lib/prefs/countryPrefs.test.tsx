@@ -798,6 +798,23 @@ describe('trap 8: no us: requests or migration without us_access', () => {
     expect(storage.getItem('finaimine:alex:us:watchlist')).toBeNull();
   });
 
+  it('reads the saved settings again for a new account that carries the same name', async () => {
+    const server = createFakeStateServer();
+    server.seed('watchlist', { items: [{ kind: 'stock', id: 'TCS' }] });
+    const client = createTestClient();
+    client.setQueryData(['me'], { username: 'alice', account_id: 'acc-1', role: 'reader', predictions: true });
+    const { result } = renderHook(() => useWatchlist(), {
+      wrapper: makeProviderWrapper({ client, server, storage: createMemoryStorage() }),
+    });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+
+    server.seed('watchlist', { items: [] });
+    act(() => {
+      client.setQueryData(['me'], { username: 'alice', account_id: 'acc-2', role: 'reader', predictions: true });
+    });
+    await waitFor(() => expect(result.current.items).toHaveLength(0));
+  });
+
   it('keeps a US change made while US saving is still starting, and saves it once it has', async () => {
     const storage = createMemoryStorage();
     // A local value makes the start slower: it has to reach the server before anything is read.

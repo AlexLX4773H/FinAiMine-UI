@@ -24,6 +24,7 @@ import { useChatSession, useChatStatus } from '../features/assistant/queries';
 import { isActive } from '../features/assistant/runPhase';
 import { StartingPrompts } from '../features/assistant/StartingPrompts';
 import { useAnnouncement } from '../features/assistant/useAnnouncement';
+import { useChatRunApi } from '../features/assistant/ChatRunProvider';
 import { useChatRun } from '../features/assistant/useChatRun';
 import styles from './Assistant.module.css';
 
@@ -50,6 +51,7 @@ export default function Assistant() {
   const navigate = useNavigate();
   const me = useMe().data;
   const username = me?.username;
+  const accountId = me?.account_id;
   useDockSlot(DOCK_CHATS);
   // A phone has no dock: its chats are a drawer the page opens.
   const country = useCountry();
@@ -63,10 +65,14 @@ export default function Assistant() {
   const serviceUnavailable = aiUnavailable || dataUnavailable;
   const chat = useChatRun(sessionId);
   const run = chat.state;
+  const { runMarkets } = useChatRunApi();
 
   const session = sessionQuery.data?.session;
   const messages = sessionQuery.data?.messages;
-  const sessionMarket: CountryId | null = session ? (session.market ?? 'in') : null;
+  const runMarket = sessionId ? runMarkets[sessionId] : undefined;
+  const sessionMarket: CountryId | null = session ? (session.market ?? 'in') : (runMarket ?? null);
+  // An account with both countries can open either's chat at this address: nothing is asked before it is known which.
+  const countryUnknown = Boolean(sessionId) && sessionMarket === null && sessionQuery.isPending && canSeeUs(me);
   const deniedUsSession = Boolean(sessionId && sessionMarket === 'us' && !canSeeUs(me));
   const wrongCountry = Boolean(sessionId && sessionMarket && sessionMarket !== country.id && !deniedUsSession);
 
@@ -102,13 +108,13 @@ export default function Assistant() {
   // Restore a question and context saved right before a 401 session-expiry redirect, once for the matching chat, country and user.
   useEffect(() => {
     if (wrongCountry) return;
-    const draft = takePendingDraft(sessionId, username, country.id);
+    const draft = takePendingDraft(sessionId, username, country.id, accountId);
     if (!draft) return;
     setPicked(draft.context);
     setRestoredStock(draft.context?.kind === 'stock' ? draft.context.symbol : null);
     restoreCount.current += 1;
     setRestored({ text: draft.text, nonce: restoreCount.current });
-  }, [sessionId, username, country.id, wrongCountry]);
+  }, [sessionId, username, accountId, country.id, wrongCountry]);
 
   // Handlers keep one identity across the many renders a stream causes, so what sits beside the conversation is not redrawn.
   const latest = useRef({ chat, context, sessionId });
@@ -144,7 +150,7 @@ export default function Assistant() {
         : status.data && !status.data.loaded
           ? 'asleep'
           : 'ready';
-  const blocked = model === 'offline' || serviceUnavailable;
+  const blocked = model === 'offline' || serviceUnavailable || countryUnknown;
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
 

@@ -274,7 +274,7 @@ export function createKlineEngine(container: HTMLElement, options: KlineEngineOp
   registerCloseLine();
   registerFinAiMineIndicators();
   registerFormulaIndicators();
-  registerCompare();
+  registerCompare(country.locale);
   registerDrawingOverlays();
   const colors: ChartColors = chartColors();
 

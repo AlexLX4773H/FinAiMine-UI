@@ -117,7 +117,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const prev = lastAuthRef.current;
-    if (username !== null && role !== null && predictions !== null) {
+    // A refused check keeps the last user in the cache, so signed out is asked first.
+    if (!signedOut && username !== null && role !== null && predictions !== null) {
       const switched =
         prev !== null && (prev.username !== username || (prev.accountId ?? '') !== (accountId ?? ''));
       if (switched) {
@@ -139,10 +140,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
       } else if (prev !== null && (prev.role !== role || prev.predictions !== predictions || prev.usAccess !== usAccess)) {
         const roleChanged = prev.role !== role;
         const usChanged = prev.usAccess !== usAccess;
-        if (roleChanged || usChanged || (prev.predictions && !predictions)) {
+        const usLost = prev.usAccess && !usAccess;
+        if (roleChanged || usLost || (prev.predictions && !predictions)) {
           resetChatRuns();
         }
-        if (prev.usAccess && !usAccess) {
+        if (usLost) {
           clearUsCaches(queryClient);
         }
         refreshUiPermissionCaches(queryClient, roleChanged || usChanged);

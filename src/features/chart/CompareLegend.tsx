@@ -1,3 +1,4 @@
+import { useCountry } from '../../app/country/CountryContext';
 import { Missing } from '../../components/Missing';
 import { Skeleton } from '../../components/Skeleton';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
@@ -73,10 +74,10 @@ export function compareRows(
 }
 
 /** What a row says in words: `RELIANCE +3.20%`, never by colour alone. */
-export function rowText(row: CompareRowView): string {
+export function rowText(row: CompareRowView, locale?: string): string {
   switch (row.state.kind) {
     case 'pct':
-      return `${row.label} ${pct(row.state.value, 2)}`;
+      return `${row.label} ${pct(row.state.value, 2, locale)}`;
     case 'missing':
       return `${row.label}, no close for this session`;
     case 'none':
@@ -101,9 +102,10 @@ function Swatch({ color, dashed }: { color: string; dashed: boolean }) {
 }
 
 function Value({ row, container }: { row: CompareRowView; container: HTMLElement | null }) {
+  const { locale } = useCountry();
   switch (row.state.kind) {
     case 'pct':
-      return <span className={styles.value}>{pct(row.state.value, 2)}</span>;
+      return <span className={styles.value}>{pct(row.state.value, 2, locale)}</span>;
     case 'missing':
       return <Missing reason={NOT_THERE} focusable={false} container={container} />;
     case 'none':
@@ -136,6 +138,7 @@ interface CompareLegendProps {
 
 /** Each compared series' % change at the crosshair, from the one bar the axis starts at. Named, so no line is told apart by colour alone. */
 export function CompareLegend({ rows, base, date, container }: CompareLegendProps) {
+  const { locale } = useCountry();
   return (
     <div className={styles.legend} role="group" aria-label="Percent change of the compared series" data-testid="compare-legend">
       {base !== null && (
@@ -145,7 +148,7 @@ export function CompareLegend({ rows, base, date, container }: CompareLegendProp
         </span>
       )}
       {rows.map((row) => (
-        <span key={row.id} className={styles.item} role="group" aria-label={rowText(row)}>
+        <span key={row.id} className={styles.item} role="group" aria-label={rowText(row, locale)}>
           {row.color !== null && <Swatch color={row.color} dashed={row.dashed} />}
           <span className={styles.name} title={row.label}>
             {row.label}

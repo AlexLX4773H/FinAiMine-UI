@@ -307,6 +307,7 @@ export function DataTable<Row>({
   const focusedInfoRef = useRef<{ key: string; colId: string | null } | null>(null);
   const pendingFocusRef = useRef<{ key: string; scrollAdjust: boolean } | null>(null);
   const prevResetKeyRef = useRef(resetScrollKey);
+  const prevWindowedRef = useRef(windowed);
   const prevBodyStateRef = useRef<{ sorted: ReadonlyArray<Row>; zone: 'none' | 'before' | 'in' | 'after' }>({
     sorted,
     zone: 'none',
@@ -356,7 +357,8 @@ export function DataTable<Row>({
   useLayoutEffect(() => {
     if (prevResetKeyRef.current === resetScrollKey) return;
     prevResetKeyRef.current = resetScrollKey;
-    if (!windowed) return;
+    // Also for the filter that made a long list short: `prevWindowedRef` still says what was drawn before.
+    if (!windowed && !prevWindowedRef.current) return;
     const active = document.activeElement;
     if (active && tbodyRef.current?.contains(active)) return;
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -367,18 +369,32 @@ export function DataTable<Row>({
   useLayoutEffect(() => {
     const prev = prevBodyStateRef.current;
     prevBodyStateRef.current = { sorted, zone: pinnedZone };
+    const wasWindowed = prevWindowedRef.current;
+    prevWindowedRef.current = windowed;
     if (!windowed) {
-      // The list just became short enough to draw whole: its rows are new elements, so the focused one is gone.
-      const held = focusedInfoRef.current;
-      focusedInfoRef.current = null;
       pendingFocusRef.current = null;
-      if (held && document.activeElement === document.body) {
+      const held = focusedInfoRef.current;
+      // The list just became short enough to draw whole: its rows are new elements, so the focused one is gone.
+      if (wasWindowed && held && document.activeElement === document.body) {
         const at = sorted.findIndex((r) => getKey(r) === held.key);
-        const rowEl = tbodyRef.current?.rows[Math.max(0, at)];
-        const inner = at >= 0 && held.colId ? controlIn(rowEl, held.colId) : null;
-        (inner ?? rowEl)?.focus();
+        const rowEl = at >= 0 ? tbodyRef.current?.rows[at] : undefined;
+        const inner = rowEl && held.colId ? controlIn(rowEl, held.colId) : null;
+        const table = tableRef.current;
+        if (rowEl) (inner ?? rowEl).focus();
+        else if (table) {
+          // Its row is gone: the table itself, never another row, which Enter would open.
+          focusedInfoRef.current = null;
+          table.tabIndex = -1;
+          table.focus({ preventScroll: true });
+        }
+      } else if (held && !sorted.some((r) => getKey(r) === held.key)) {
+        focusedInfoRef.current = null;
       }
       return;
+    }
+    if (!wasWindowed && focusedInfoRef.current) {
+      // The list just became long enough to draw in part: the focused row is drawn wherever it is, then focused below.
+      setPinnedKey(focusedInfoRef.current.key);
     }
     const pending = pendingFocusRef.current;
     if (pending) {
@@ -493,18 +509,18 @@ export function DataTable<Row>({
   };
 
   const onBodyFocusCapture = (e: FocusEvent<HTMLTableSectionElement>) => {
-    if (!windowed) return;
+    if (windowFrom === undefined) return;
     const target = e.target as Element;
     const tr = target.closest<HTMLTableRowElement>('tr[data-row-key]');
     if (!tr?.dataset.rowKey) return;
     const key = tr.dataset.rowKey;
     const colId = target === tr ? null : (target.closest<HTMLTableCellElement>('td[data-col]')?.dataset.col ?? null);
     focusedInfoRef.current = { key, colId };
-    setPinnedKey((prev) => (prev === key ? prev : key));
+    if (windowed) setPinnedKey((prev) => (prev === key ? prev : key));
   };
 
   const onBodyBlurCapture = (e: FocusEvent<HTMLTableSectionElement>) => {
-    if (!windowed) return;
+    if (windowFrom === undefined) return;
     const related = e.relatedTarget;
     // Without a next element, either the person clicked on nothing (focus has left) or the whole window lost focus
     // (it has not). React sends no blur for a row it moves or removes itself.
@@ -543,7 +559,7 @@ export function DataTable<Row>({
         key={key}
         ref={refCb}
         data-index={windowed ? index : undefined}
-        data-row-key={windowed ? key : undefined}
+        data-row-key={windowFrom !== undefined ? key : undefined}
         data-last={windowed && isLast ? '' : undefined}
         aria-rowindex={windowed ? index + 2 : undefined}
         className={cx(onRowActivate && styles.activatable, windowed && styles.windowedRow)}

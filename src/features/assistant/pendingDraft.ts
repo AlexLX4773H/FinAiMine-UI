@@ -9,6 +9,8 @@ import type { ChatContext } from '../../data/contract';
  */
 export const PENDING_DRAFT_KEY = 'finaimine:pending-chat-draft';
 export const PENDING_DRAFT_OWNER_KEY = 'finaimine:pending-chat-draft-owner';
+/** The owner's permanent id: a new account may carry an old name. */
+export const PENDING_DRAFT_ACCOUNT_KEY = 'finaimine:pending-chat-draft-account';
 
 export interface PendingChatDraft {
   sessionId: string | null;
@@ -28,18 +30,21 @@ export function clearPendingDraft(): void {
   try {
     window.sessionStorage.removeItem(PENDING_DRAFT_KEY);
     window.sessionStorage.removeItem(PENDING_DRAFT_OWNER_KEY);
+    window.sessionStorage.removeItem(PENDING_DRAFT_ACCOUNT_KEY);
   } catch {
     // Ignore storage errors.
   }
 }
 
-export function savePendingDraft(draft: PendingChatDraft, owner?: string | null): void {
+export function savePendingDraft(draft: PendingChatDraft, owner?: string | null, accountId?: string | null): void {
   try {
     // Never let a late/ownerless write overwrite or strip ownership from an already owned draft.
     if (!owner && window.sessionStorage.getItem(PENDING_DRAFT_OWNER_KEY)) return;
     window.sessionStorage.setItem(PENDING_DRAFT_KEY, JSON.stringify(draft));
     if (owner) window.sessionStorage.setItem(PENDING_DRAFT_OWNER_KEY, owner);
     else window.sessionStorage.removeItem(PENDING_DRAFT_OWNER_KEY);
+    if (owner && accountId) window.sessionStorage.setItem(PENDING_DRAFT_ACCOUNT_KEY, accountId);
+    else window.sessionStorage.removeItem(PENDING_DRAFT_ACCOUNT_KEY);
   } catch {
     // Ignore storage errors so session-expiry handling still proceeds.
   }
@@ -49,6 +54,7 @@ export function takePendingDraft(
   sessionId: string | undefined,
   currentUsername?: string | null,
   currentMarket: CountryId = 'in',
+  currentAccountId?: string | null,
 ): PendingChatDraft | null {
   try {
     const raw = window.sessionStorage.getItem(PENDING_DRAFT_KEY);
@@ -57,7 +63,8 @@ export function takePendingDraft(
     if (owner) {
       // Wait until the signed-in user is known before consuming or clearing an owned draft.
       if (!currentUsername) return null;
-      if (owner !== currentUsername) {
+      const ownerAccount = window.sessionStorage.getItem(PENDING_DRAFT_ACCOUNT_KEY);
+      if (owner !== currentUsername || (ownerAccount && currentAccountId && ownerAccount !== currentAccountId)) {
         clearPendingDraft();
         return null;
       }

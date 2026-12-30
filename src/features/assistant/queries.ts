@@ -9,8 +9,9 @@ import { useCountry } from '../../app/country/CountryContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import { useChatSource } from '../../data/chat/ChatSourceContext';
 import type { ChatContext, ChatSession, ChatSessionDetail } from '../../data/contract';
+import { NotFoundError } from '../../data/errors';
 import { shouldRetry, useMe } from '../../data/queries';
-import { canSeeUs } from '../../data/session';
+import { canSeeUs, reportUsAccessDenied } from '../../data/session';
 import { abortChatRun } from './ChatRunProvider';
 
 const CHAT_STATUS_STALE_MS = 30_000;
@@ -52,6 +53,7 @@ export const useChatSessions = () => {
 };
 
 export const useChatSession = (id: string | undefined) => {
+  const client = useQueryClient();
   const source = useChatSource();
   const country = useCountry();
   const me = useMe().data;
@@ -59,7 +61,15 @@ export const useChatSession = (id: string | undefined) => {
   const { aiUnavailable, dataUnavailable } = useServiceStatus();
   return useQuery({
     queryKey: ['chat', 'session', id],
-    queryFn: () => source.getSession(id as string),
+    queryFn: async () => {
+      try {
+        return await source.getSession(id as string);
+      } catch (error) {
+        // Without access the server says a US chat doesn't exist: find out which it is.
+        if (country.id === 'us' && error instanceof NotFoundError) reportUsAccessDenied(client);
+        throw error;
+      }
+    },
     enabled: Boolean(id) && allowed && !aiUnavailable && !dataUnavailable,
     retry: shouldRetry,
   });

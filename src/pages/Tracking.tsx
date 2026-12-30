@@ -124,13 +124,18 @@ export default function Tracking() {
         <div>
           <h1 className={styles.title}>Tracking</h1>
           <p className={styles.subtitle}>
-            Search symbols and request additions to FinAiMine&apos;s tracked universe, or upload a file to request many at once.
+            {country.hasPortfolio
+              ? "Search symbols and request additions to FinAiMine's tracked universe, or upload a file to request many at once."
+              : "Search symbols and request additions to FinAiMine's tracked universe."}
           </p>
         </div>
-        <button type="button" className={button.tool} disabled={dataUnavailable} onClick={() => setUploading(true)}>
-          <FileUp size={16} strokeWidth={1.5} aria-hidden="true" />
-          Upload a file
-        </button>
+        {/* Files are matched against Indian holdings only. */}
+        {country.hasPortfolio && (
+          <button type="button" className={button.tool} disabled={dataUnavailable} onClick={() => setUploading(true)}>
+            <FileUp size={16} strokeWidth={1.5} aria-hidden="true" />
+            Upload a file
+          </button>
+        )}
         {uploading && <HoldingsUpload mode="tracking" onClose={() => setUploading(false)} />}
       </header>
 

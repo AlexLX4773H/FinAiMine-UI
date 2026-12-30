@@ -185,6 +185,16 @@ describe('Tracking page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Can't reach FinAiMine right now/);
   });
 
+  it('offers no file upload on the US page: files are matched against Indian holdings', async () => {
+    source.me.mockResolvedValue({ username: 'alex', account_id: 'alex-acc', role: 'writer', predictions: true, us_access: true });
+    const us = await renderApp(<Tracking />, { path: '/us/tracking' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Tracking' })).toBeInTheDocument();
+    expect(screen.queryByText(/upload/i)).toBeNull();
+    us.unmount();
+    await renderApp(<Tracking />, { path: '/tracking' });
+    expect(screen.getByRole('button', { name: 'Upload a file' })).toBeInTheDocument();
+  });
+
   it('works for a viewer and has no links into the Data workspace', async () => {
     const user = userEvent.setup();
     source.me.mockResolvedValue({ username: 'guest', role: 'viewer', predictions: false });

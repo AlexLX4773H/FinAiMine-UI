@@ -160,15 +160,18 @@ function drawLines({ ctx, chart, indicator, xAxis, yAxis }: IndicatorDrawParams<
 }
 
 let registered = false;
+/** The library registers an axis once for the whole page; the chart being made says how its numbers are grouped. */
+let axisLocale: string | undefined;
 
 /** Registers the compare indicator and the percent axis with the library. Safe to call again. */
-export function registerCompare(): void {
+export function registerCompare(locale?: string): void {
+  axisLocale = locale;
   if (registered) return;
   registered = true;
   registerYAxis({
     name: COMPARE_AXIS,
     minSpan: () => 0.01,
-    displayValueToText: (value) => pct(value, 2),
+    displayValueToText: (value) => pct(value, 2, axisLocale),
     valueToRealValue: (value, { range }) =>
       range.range === 0 ? range.realFrom : ((value - range.from) / range.range) * range.realRange + range.realFrom,
     realValueToValue: (value, { range }) =>
