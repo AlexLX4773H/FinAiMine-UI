@@ -169,6 +169,39 @@ describe('ServiceStatusProvider and ServiceBanner', () => {
     expect(banner).toHaveTextContent(/AI\s*Unreachable/);
   });
 
+  it("Retry refreshes both countries' market data and chat lists, and leaves the other service's data alone", async () => {
+    source.me.mockResolvedValue(ME);
+    let aiUp = false;
+    const fetchFn = vi.fn<typeof fetch>(async (input) =>
+      urlOf(input) === '/health/data' ? json({ ok: true }) : json({ status: 'healthy' }, aiUp ? 200 : 502),
+    );
+    const client = createTestClient();
+    const dataKeys = [['in', 'overview'], ['in', 'stock', 'TCS', 'history'], ['us', 'stocks'], ['us', 'predictions', 'board'], ['funds']];
+    const chatKeys = [['in', 'chat', 'sessions'], ['us', 'chat', 'sessions'], ['chat', 'session', 'a']];
+    for (const key of [...dataKeys, ...chatKeys]) client.setQueryData(key, {});
+    const stale = (keys: string[][]) => keys.map((key) => client.getQueryState(key)?.isInvalidated);
+    render(
+      <Tooltip.Provider>
+        <QueryClientProvider client={client}>
+          <ServiceStatusProvider enabled dataHealthUrl="/health/data" aiHealthUrl="/health/ai" fetchFn={fetchFn}>
+            <ServiceBanner />
+          </ServiceStatusProvider>
+        </QueryClientProvider>
+      </Tooltip.Provider>,
+    );
+    await flush();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    await act(async () => retry.click());
+    await flush();
+    expect(stale(dataKeys)).toEqual(dataKeys.map(() => true));
+    expect(stale(chatKeys)).toEqual(chatKeys.map(() => false));
+
+    aiUp = true;
+    await act(async () => retry.click());
+    await flush();
+    expect(stale(chatKeys)).toEqual(chatKeys.map(() => true));
+  });
+
   it('still shows SignIn with no shell when Data is reachable and /api/me answers 401', async () => {
     source.me.mockRejectedValue(new AuthError());
     const fetchFn = vi.fn<typeof fetch>(async (input) => {

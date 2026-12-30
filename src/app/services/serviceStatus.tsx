@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AuthError, UnavailableError } from '../../data/errors';
+import { withoutCountry } from '../../data/session';
 import { env } from '../../env';
 
 export type ServiceHealth = 'checking' | 'reachable' | 'unreachable';
@@ -37,6 +38,7 @@ const DATA_QUERY_KEYS = new Set([
   'news',
   'search',
   'tracking',
+  'predictions',
 ]);
 
 interface ProbeOptions {
@@ -142,14 +144,14 @@ export function ServiceStatusProvider({
   const invalidateDataQueries = useCallback(() => {
     void queryClient.invalidateQueries({
       predicate: (query) => {
-        const key = query.queryKey[0];
+        const key = withoutCountry(query.queryKey)[0];
         return typeof key === 'string' && DATA_QUERY_KEYS.has(key);
       },
     });
   }, [queryClient]);
 
   const invalidateAiQueries = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ['chat'] });
+    void queryClient.invalidateQueries({ predicate: (query) => withoutCountry(query.queryKey)[0] === 'chat' });
   }, [queryClient]);
 
   const runDataProbe = useCallback(

@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { isCountryId } from '../app/country/country';
 import type { Me, Role } from './contract';
 import { AuthError } from './errors';
 
@@ -214,15 +215,19 @@ export function clearUiSessionCaches(client: QueryClient): void {
   client.getMutationCache().clear();
 }
 
+/** A query key without the country that market data and chat lists start with: `['us', 'stock', 'AAPL']` gives `['stock', 'AAPL']`. */
+export function withoutCountry(queryKey: readonly unknown[]): readonly unknown[] {
+  return isCountryId(queryKey[0]) ? queryKey.slice(1) : queryKey;
+}
+
 function isPermissionAffectedQuery(queryKey: readonly unknown[]): boolean {
-  const hasCountry = queryKey[0] === 'in' || queryKey[0] === 'us';
-  const root = hasCountry ? queryKey[1] : queryKey[0];
-  const restLength = hasCountry ? queryKey.length - 1 : queryKey.length;
+  const rest = withoutCountry(queryKey);
+  const root = rest[0];
   return (
     root === 'overview' ||
     root === 'portfolio' ||
     root === 'stocks' ||
-    (root === 'stock' && restLength === 2) ||
+    (root === 'stock' && rest.length === 2) ||
     root === 'chat'
   );
 }
