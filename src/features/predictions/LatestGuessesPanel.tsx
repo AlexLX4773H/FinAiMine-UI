@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useCountry } from '../../app/country/CountryContext';
 import button from '../../components/button.module.css';
 import { Change } from '../../components/Change';
 import { CompanyLogo } from '../../components/CompanyLogo';
@@ -7,27 +8,32 @@ import type { PredictionLatest, PredictionLatestGuess } from '../../data/contrac
 import { dateSeenFrom, shortDate } from '../../lib/format';
 import { useMoney, type MoneyFormatters } from '../../lib/money';
 import { PanelFrame } from '../markets/Panel';
-import { concentrationNote, directionConcentration, formatPreviousGuess } from './helpers';
+import { concentrationNote, directionConcentration, flatNote, formatPreviousGuess, guessWord, isFlatGuess } from './helpers';
 import styles from './Predictions.module.css';
 
 const COLLAPSE_AFTER = 100;
 const INITIAL_SHOWN = 50;
 
+const COLUMNS = {
+  up: { title: 'Going up', none: 'No stocks guessed up.', glyph: '\u25B2', style: styles.glyphUp },
+  down: { title: 'Going down', none: 'No stocks guessed down.', glyph: '\u25BC', style: styles.glyphDown },
+  flat: { title: 'No change', none: null, glyph: null, style: undefined },
+} as const;
+
 function GuessColumn({
-  title,
-  direction,
+  way,
   rows,
   selectedStock,
   onSelectStock,
 }: {
-  title: string;
-  direction: 'UP' | 'DOWN';
+  way: keyof typeof COLUMNS;
   rows: readonly PredictionLatestGuess[];
   selectedStock: string | null;
   onSelectStock: (symbol: string) => void;
 }) {
   const money: MoneyFormatters = useMoney();
-  const up = direction === 'UP';
+  const { id: country } = useCountry();
+  const { title, none, glyph, style } = COLUMNS[way];
   const collapsible = rows.length > COLLAPSE_AFTER;
   const selectedIndex =
     collapsible && selectedStock
@@ -44,13 +50,15 @@ function GuessColumn({
   return (
     <div className={styles.listCol}>
       <h3 className={styles.dirHeading}>
-        <span className={up ? styles.glyphUp : styles.glyphDown} aria-hidden="true">
-          {up ? '\u25B2' : '\u25BC'}
-        </span>
+        {glyph && (
+          <span className={style} aria-hidden="true">
+            {glyph}
+          </span>
+        )}
         {title}
       </h3>
       {rows.length === 0 ? (
-        <p className={styles.note}>{up ? 'No stocks guessed up.' : 'No stocks guessed down.'}</p>
+        <p className={styles.note}>{none}</p>
       ) : (
         <>
           <ul className={styles.guessList} aria-label={title}>
@@ -77,13 +85,13 @@ function GuessColumn({
                   </div>
                   <div className={styles.guessRight}>
                     <span className={styles.guessPrimary}>
-                      <span>{up ? 'Up' : 'Down'}</span>
+                      <span>{guessWord(g, country)}</span>
                       <Change value={g.predicted_return_pct} pct glyph />
                     </span>
                     <span className={styles.guessMeta}>
                       {`${money.price(g.implied_close)} · for about ${dateSeenFrom(g.target_date, g.as_of_date)}`}
                     </span>
-                    <span className={styles.guessMeta}>{formatPreviousGuess(g.previous)}</span>
+                    <span className={styles.guessMeta}>{formatPreviousGuess(g.previous, country)}</span>
                   </div>
                 </li>
               );
@@ -124,8 +132,12 @@ export function LatestGuessesPanel({
   const money = useMoney();
   const bySize = (a: PredictionLatestGuess, b: PredictionLatestGuess) =>
     Math.abs(b.predicted_return_pct) - Math.abs(a.predicted_return_pct) || a.symbol.localeCompare(b.symbol);
-  const goingUp = latest.guesses.filter((g) => g.direction === 'UP').sort(bySize);
-  const goingDown = latest.guesses.filter((g) => g.direction === 'DOWN').sort(bySize);
+  const { id: country } = useCountry();
+  const flat = latest.guesses.filter((g) => isFlatGuess(g, country)).sort(bySize);
+  const moving = latest.guesses.filter((g) => !isFlatGuess(g, country));
+  const goingUp = moving.filter((g) => g.direction === 'UP').sort(bySize);
+  const goingDown = moving.filter((g) => g.direction === 'DOWN').sort(bySize);
+  const selectedIsFlat = flat.some((g) => g.symbol.toUpperCase() === selectedStock?.toUpperCase());
   const concentration = directionConcentration(goingUp.length, goingDown.length);
   const runDate = latest.as_of ? shortDate(latest.as_of) : null;
   const headingParts = ['Latest guesses', modelLabel, latest.horizon, runDate].filter(Boolean);
@@ -145,20 +157,24 @@ export function LatestGuessesPanel({
           )}
           <div className={styles.split}>
             <GuessColumn
-              title="Going up"
-              direction="UP"
+              way="up"
               rows={goingUp}
               selectedStock={selectedStock}
               onSelectStock={onSelectStock}
             />
             <GuessColumn
-              title="Going down"
-              direction="DOWN"
+              way="down"
               rows={goingDown}
               selectedStock={selectedStock}
               onSelectStock={onSelectStock}
             />
           </div>
+          {flat.length > 0 && (
+            <details className={styles.flat} open={selectedIsFlat || undefined}>
+              <summary>{flatNote(flat.length, latest.guesses.length, money.num)}</summary>
+              <GuessColumn way="flat" rows={flat} selectedStock={selectedStock} onSelectStock={onSelectStock} />
+            </details>
+          )}
         </>
       )}
     </PanelFrame>

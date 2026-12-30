@@ -14,6 +14,7 @@ import type { VisibleRange } from '../chart/engine';
 import { Explain } from '../glossary/Explain';
 import type { TermId } from '../glossary/terms';
 import { counts, Strip } from '../markets/SentimentPanel';
+import { guessWord } from '../predictions/helpers';
 import styles from './DetailsTab.module.css';
 import { FinancialPerformanceSection } from './FinancialPerformanceSection';
 import { Section } from './Section';
@@ -165,6 +166,7 @@ function ModelBody({
 }) {
   const countryPath = useCountryPath();
   const money = useMoney();
+  const { id: country } = useCountry();
   const forecastList = forecasts && forecasts.length > 0 ? forecasts : null;
   if (model === null && forecastList === null) {
     return (
@@ -195,7 +197,6 @@ function ModelBody({
       {forecastList ? (
         <ul className={styles.forecasts} aria-label="Model forecasts by horizon">
           {forecastList.map((f) => {
-            const up = f.direction === 'UP';
             return (
               <li key={f.horizon} className={styles.forecastRow}>
                 <span className={styles.forecastHorizon}>
@@ -204,7 +205,7 @@ function ModelBody({
                 </span>
                 <span className={styles.forecastMain}>
                   <span className={styles.forecastDir}>
-                    <span>{up ? 'Up' : 'Down'}</span>
+                    <span>{guessWord(f, country)}</span>
                     <Change value={f.predicted_return_pct} pct glyph />
                   </span>
                   <span className={styles.forecastSub}>{`${money.price(f.implied_close)} · for about ${dateSeenFrom(f.target_date, f.as_of_date)}`}</span>
@@ -279,11 +280,14 @@ function fundamentalSecondary(money: MoneyFormatters): FundamentalSpec[] {
   ];
 }
 
+/** "Private Sector Bank" in India, "Banks - Regional" in the US. */
+const BANK = /\bbanks?\b/i;
+
 function isFundamentalInapplicable(f: StockFundamentals | null, key: keyof StockFundamentals): boolean {
   if (f === null) return false;
   if (key === 'pe' && typeof f.eps === 'number' && f.eps <= 0) return true;
   if (key === 'sector_pe') return true;
-  if (key === 'debt_to_equity' && Boolean(f.industry && /\bbank\b/i.test(f.industry))) return true;
+  if (key === 'debt_to_equity' && Boolean(f.industry && BANK.test(f.industry))) return true;
   return false;
 }
 
@@ -292,7 +296,7 @@ function fundamentalMissingReason(f: StockFundamentals | null, key: keyof StockF
   if (key === 'pe' && typeof f.eps === 'number' && f.eps <= 0) {
     return 'Not meaningful when earnings are zero or negative';
   }
-  if (key === 'debt_to_equity' && f.industry && /\bbank\b/i.test(f.industry)) {
+  if (key === 'debt_to_equity' && f.industry && BANK.test(f.industry)) {
     return 'Not used for banks';
   }
   if (key === 'sector_pe') return 'Needs at least three profitable tracked companies in the sector';

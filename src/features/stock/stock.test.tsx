@@ -229,6 +229,11 @@ describe('the Details dock', () => {
     expect(within(section(/fundamentals/i)).getByText('Not available: Not used for banks')).toBeInTheDocument();
   });
 
+  it('explains the missing debt figure of a US bank too', async () => {
+    await renderDetails(detail({ fundamentals: { ...detail().fundamentals!, debt_to_equity: null, industry: 'Banks - Regional' } }));
+    expect(within(section(/fundamentals/i)).getByText('Not available: Not used for banks')).toBeInTheDocument();
+  });
+
   it('lists only the real sources from metric_sources under Fundamentals', async () => {
     const mixed = detail({
       fundamentals: {

@@ -8,11 +8,31 @@ import type {
 } from '../../data/contract';
 import { num } from '../../lib/format';
 import type { NumberText } from '../../lib/money';
+import type { CountryId } from '../../app/country/country';
 
 export const MIN_COUNTED_FOR_RANK = 30;
 export const NOT_ADVICE = 'Not financial advice.';
 export const PREDICTION_DRIFT_NOTE =
   'Every model adjusts for the usual rise in share prices over time. Each can predict either direction, and many stocks can get the same answer. In past tests, longer-term down guesses were wrong more often than right.';
+
+type Guess = Pick<PredictionPrevious, 'direction' | 'predicted_return_pct'>;
+
+/**
+ * A US guess shown as 0.00%: the model sees no difference from the stock's usual move. Data still files it as up or
+ * down, because a guess needs one to be scored. India's screens keep showing that direction.
+ */
+export function isFlatGuess(guess: Guess, country: CountryId): boolean {
+  return country === 'us' && Math.abs(guess.predicted_return_pct) < 0.005;
+}
+
+export function guessWord(guess: Guess, country: CountryId): 'Up' | 'Down' | 'No change' {
+  if (isFlatGuess(guess, country)) return 'No change';
+  return guess.direction === 'UP' ? 'Up' : 'Down';
+}
+
+export function flatNote(count: number, total: number, format: NumberText): string {
+  return `For ${format(count)} of the ${format(total)} stocks the model sees no difference from their usual move. They are in neither list.`;
+}
 
 export interface DirectionConcentration {
   direction: 'up' | 'down';
@@ -100,8 +120,9 @@ export function formatDiffPts(rightPct: number | null, alwaysUpPct: number | nul
   return rightPct - alwaysUpPct;
 }
 
-export function formatPreviousGuess(prev: PredictionPrevious | null): string {
+export function formatPreviousGuess(prev: PredictionPrevious | null, country: CountryId): string {
   if (!prev) return 'First guess';
+  if (isFlatGuess(prev, country)) return 'was no change';
   const dir = prev.direction === 'UP' ? 'up' : 'down';
   return `was ${dir} ${num(Math.abs(prev.predicted_return_pct), 1)}%`;
 }

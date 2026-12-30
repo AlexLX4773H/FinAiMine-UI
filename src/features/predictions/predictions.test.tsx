@@ -6,7 +6,7 @@ import type { PredictionLatest, PredictionLatestGuess } from '../../data/contrac
 import { createSampleSource } from '../../data/sample/generate';
 import Predictions from '../../pages/Predictions';
 import { renderApp, setWidth } from '../../test/harness';
-import { concentrationNote, directionConcentration, PREDICTION_DRIFT_NOTE, rankModels } from './helpers';
+import { concentrationNote, directionConcentration, formatPreviousGuess, guessWord, PREDICTION_DRIFT_NOTE, rankModels } from './helpers';
 
 const source = vi.hoisted(() => ({
   me: vi.fn(),
@@ -324,4 +324,53 @@ describe('directionConcentration and concentration note', () => {
     await renderApp(<Predictions />, { path: '/predictions?model=stock-gb' });
     expect(await screen.findByText('180 of the 200 guesses shown point up for this period.')).toBeInTheDocument();
   }, 20_000);
+
+  describe('a US guess of 0.00%', () => {
+    const guesses = [
+      ...Array.from({ length: 24 }, (_, i) => guess(`Z${i}`, 'UP', 0)),
+      ...Array.from({ length: 12 }, (_, i) => guess(`U${i}`, 'UP', 1.2)),
+      ...Array.from({ length: 12 }, (_, i) => guess(`D${i}`, 'DOWN', -1.2)),
+    ];
+    const NOTE = 'For 24 of the 48 stocks the model sees no difference from their usual move. They are in neither list.';
+
+    beforeEach(() => {
+      source.me.mockResolvedValue({ username: 'writer', role: 'writer', predictions: true, us_access: true });
+      source.predictionsLatest.mockImplementation(async () => makeLatest('pooled-gb', guesses));
+    });
+
+    it('is no rise: such stocks are listed apart, folded, and not counted as one direction', async () => {
+      const user = userEvent.setup();
+      await renderApp(<Predictions />, { path: '/us/predictions' });
+      const up = await screen.findByRole('list', { name: 'Going up' });
+      expect(within(up).getAllByRole('listitem')).toHaveLength(12);
+      expect(screen.queryByText(/guesses shown point/)).toBeNull();
+      const note = screen.getByText(NOTE);
+      expect(note.closest('details')).not.toHaveAttribute('open');
+      await user.click(note);
+      const flat = within(screen.getByRole('list', { name: 'No change' })).getAllByRole('listitem');
+      expect(flat).toHaveLength(24);
+      expect(flat[0]).toHaveTextContent('No change');
+      expect(flat[0]).not.toHaveTextContent(/\bUp\b/);
+    });
+
+    it('starts unfolded when the chosen stock is one of them', async () => {
+      await renderApp(<Predictions />, { path: '/us/predictions?stock=Z3' });
+      expect((await screen.findByText(NOTE)).closest('details')).toHaveAttribute('open');
+    });
+
+    it('leaves India as it was', async () => {
+      await renderApp(<Predictions />, { path: '/predictions' });
+      expect(within(await screen.findByRole('list', { name: 'Going up' })).getAllByRole('listitem')).toHaveLength(36);
+      expect(screen.queryByText(/no difference from their usual move/)).toBeNull();
+      expect(guessWord(guesses[0], 'in')).toBe('Up');
+    });
+
+    it('is named the same way wherever one guess is shown', () => {
+      const zero = { direction: 'UP', predicted_return_pct: 0 } as const;
+      expect(guessWord(zero, 'us')).toBe('No change');
+      expect(guessWord({ direction: 'DOWN', predicted_return_pct: -0.01 }, 'us')).toBe('Down');
+      expect(formatPreviousGuess({ ...zero, as_of_date: '2026-12-08' } as never, 'us')).toBe('was no change');
+      expect(formatPreviousGuess({ ...zero, as_of_date: '2026-12-08' } as never, 'in')).toBe('was up 0.0%');
+    });
+  });
 });

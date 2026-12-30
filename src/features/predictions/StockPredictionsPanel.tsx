@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
 import { Link } from 'react-router-dom';
-import { useCountryPath } from '../../app/country/CountryContext';
+import type { CountryId } from '../../app/country/country';
+import { useCountry, useCountryPath } from '../../app/country/CountryContext';
 import { Change } from '../../components/Change';
 import { EmptyState } from '../../components/EmptyState';
 import { Missing } from '../../components/Missing';
@@ -10,15 +11,16 @@ import type { PredictionHorizonId, PredictionStockGuess, PredictionStockHistory 
 import { dateSeenFrom } from '../../lib/format';
 import { useMoney, type MoneyFormatters } from '../../lib/money';
 import { PanelFrame } from '../markets/Panel';
-import { formatRatio, MIN_COUNTED_FOR_RANK, reasonText, RESULT_COPY } from './helpers';
+import { formatRatio, guessWord, isFlatGuess, MIN_COUNTED_FOR_RANK, reasonText, RESULT_COPY } from './helpers';
 import styles from './Predictions.module.css';
 
-function changeFromBefore(current: PredictionStockGuess, previous: PredictionStockGuess | undefined, money: MoneyFormatters): string {
+function changeFromBefore(current: PredictionStockGuess, previous: PredictionStockGuess | undefined, money: MoneyFormatters, country: CountryId): string {
   if (!previous) return 'First guess';
   const dir = previous.direction === 'UP' ? 'up' : 'down';
   if (previous.direction === current.direction && Math.abs(previous.predicted_return_pct - current.predicted_return_pct) < 0.05) {
     return 'Same as before';
   }
+  if (isFlatGuess(previous, country)) return 'was no change';
   return `was ${dir} ${money.num(Math.abs(previous.predicted_return_pct), 1)}%`;
 }
 
@@ -44,6 +46,7 @@ export function StockPredictionsPanel({
   onClear: () => void;
   onRetry: () => void;
 }) {
+  const { id: country } = useCountry();
   const countryPath = useCountryPath();
   const money = useMoney();
   const titleSymbol = history?.symbol ?? symbol ?? '';
@@ -102,7 +105,7 @@ export function StockPredictionsPanel({
             {oldestFirst.map((g, idx) => {
               const info = RESULT_COPY[g.result];
               const reason = reasonText(g.reason);
-              const label = `${dateSeenFrom(g.as_of_date, newest)} for ${dateSeenFrom(g.target_date, newest)}: ${g.direction === 'UP' ? 'Up' : 'Down'}, ${info.label}${reason ? ` (${reason})` : ''}`;
+              const label = `${dateSeenFrom(g.as_of_date, newest)} for ${dateSeenFrom(g.target_date, newest)}: ${guessWord(g, country)}, ${info.label}${reason ? ` (${reason})` : ''}`;
               return (
                 <li key={`${g.as_of_date}-${g.issued_at}-${idx}`} className={styles.dot} data-result={g.result} title={label} aria-label={label}>
                   {info.glyph}
@@ -137,12 +140,15 @@ export function StockPredictionsPanel({
                       </td>
                       <td>
                         <span className={styles.guessPrimary}>
-                          <span>{g.direction === 'UP' ? 'Up' : 'Down'}</span>
+                          <span>{guessWord(g, country)}</span>
                           <Change value={g.predicted_return_pct} pct glyph />
                         </span>
                         <span className={styles.muted}>{`Implied ${money.price(g.implied_close)}`}</span>
+                        {isFlatGuess(g, country) && (
+                          <span className={styles.muted}>{`Scored as ${g.direction === 'UP' ? 'up' : 'down'}`}</span>
+                        )}
                       </td>
-                      <td>{changeFromBefore(g, prior, money)}</td>
+                      <td>{changeFromBefore(g, prior, money, country)}</td>
                       <td className={styles.resultCell}>
                         <span className={styles.resultBadge} data-result={g.result}>
                           <span aria-hidden="true">{info.glyph}</span>

@@ -341,6 +341,22 @@
   min-width: 0;
 }
 
+.flat {
+  margin-top: var(--space-4);
+}
+
+.flat > summary {
+  max-width: 78ch;
+  color: var(--silver);
+  font-size: var(--t-sm);
+  line-height: 19px;
+  cursor: pointer;
+}
+
+.flat[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
 .dirHeading {
   display: flex;
   align-items: center;
