@@ -25,7 +25,7 @@ import { createSamplePortfolios } from './portfolio';
 import { buildSampleBoard, buildSampleForecasts, buildSampleLatest, buildSampleStockPredictions } from './predictions';
 import { search } from './search';
 import { SAMPLE_SOURCE, SPARK_LEN, type FundData, type StockData, type World } from './types';
-import { EXTRA_SAMPLE_US_CANDIDATES } from './usUniverse';
+import { EXTRA_SAMPLE_US_CANDIDATES, SAMPLE_US_COUNT_STORAGE_KEY } from './usUniverse';
 import {
   buildUsWorld,
   newYorkOffset,
@@ -64,10 +64,29 @@ const DEFAULT_SAMPLE_ME: Me = {
   workspace_url: null,
 };
 
+function sampleUsTargetCount(): number | undefined {
+  try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(SAMPLE_US_COUNT_STORAGE_KEY) === '503') {
+      return 503;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 function createUsSampleSource(seed: number, currentMe: Me): DataSource {
   let usWorld: UsWorld | undefined;
+  let usWorldCount: number | undefined;
   const requests = new Map<string, TrackingRequest>();
-  const getUs = (): UsWorld => (usWorld ??= buildUsWorld(seed));
+  const getUs = (): UsWorld => {
+    const wanted = sampleUsTargetCount();
+    if (!usWorld || usWorldCount !== wanted) {
+      usWorld = buildUsWorld(seed, wanted);
+      usWorldCount = wanted;
+    }
+    return usWorld;
+  };
   const assertUsAccess = () => {
     if (!canSeeUs(currentMe)) throw new UsAccessDeniedError();
   };

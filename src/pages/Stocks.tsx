@@ -82,6 +82,8 @@ function Results({ data, rows, ids, state, onSort, onClear }: ResultsProps) {
           onSortChange={onSort}
           onRowActivate={(r) => void navigate(countryPath(`/stocks/${encodeURIComponent(r.symbol)}`))}
           loading={!data}
+          windowFrom={100}
+          resetScrollKey={`${country.id}|${state.q}|${state.f.join(',')}|${sort.id}:${sort.dir}`}
         />
       </div>
     </>

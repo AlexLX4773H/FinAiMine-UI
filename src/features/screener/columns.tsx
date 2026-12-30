@@ -82,10 +82,19 @@ export function sparkChange(spark: Spark): number | null {
   return usable[usable.length - 1] / usable[0] - 1;
 }
 
+function changeSizeText(value: number | null, unit: '%' | ' pts', money: MoneyFormatters): string {
+  if (value == null) return '';
+  if (Math.abs(value) < 0.005) return `0.00${unit}`;
+  const glyph = value < 0 ? '\u25BC' : '\u25B2';
+  const sign = value < 0 ? '\u2212' : '+';
+  return `${glyph} ${sign}${money.num(Math.abs(value), 2)}${unit}`;
+}
+
 function percent(
   id: ScreenerColumnId,
   header: string,
   read: (r: StockRow) => number | null,
+  money: MoneyFormatters,
   term?: Column<StockRow>['term'],
 ): Column<StockRow> {
   return {
@@ -95,6 +104,8 @@ function percent(
     align: 'right',
     cell: (r) => <Change value={read(r)} pct glyph missingReason={NOT_THERE} />,
     sortValue: read,
+    sizingValue: (r) => changeSizeText(read(r), '%', money),
+    sizingCell: (r) => <Change value={read(r)} pct glyph missingReason={NOT_THERE} />,
   };
 }
 
@@ -116,6 +127,10 @@ function figure(
       return v == null ? <Missing reason={reason} /> : show(v);
     },
     sortValue: read,
+    sizingValue: (r) => {
+      const v = read(r);
+      return v == null ? '' : show(v);
+    },
   };
 }
 
@@ -171,6 +186,13 @@ function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money:
           </span>
         ),
         sortValue: (r) => r.symbol,
+        sizingValue: (r) => r.symbol,
+        sizingCell: (r) => (
+          <span className={styles.symbolCell}>
+            <CompanyLogo url={null} name={r.name} size={18} />
+            <span className={styles.symbol}>{r.symbol}</span>
+          </span>
+        ),
         sticky: true,
         width: '128px',
         truncate: true,
@@ -182,6 +204,7 @@ function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money:
         header: 'Name',
         cell: (r) => r.name,
         sortValue: (r) => r.name,
+        sizingValue: (r) => r.name,
         width: '132px',
         truncate: true,
         title: (r) => r.name,
@@ -189,13 +212,13 @@ function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money:
     case 'close':
       return figure(id, 'Close', 'close', (r) => r.close, (v) => money.price(v), NOT_THERE);
     case 'ret_1d_pct':
-      return percent(id, '1D', (r) => r.ret_1d_pct, 'day_change');
+      return percent(id, '1D', (r) => r.ret_1d_pct, money, 'day_change');
     case 'ret_1w_pct':
-      return percent(id, '1W', (r) => r.ret_1w_pct);
+      return percent(id, '1W', (r) => r.ret_1w_pct, money);
     case 'ret_1m_pct':
-      return percent(id, '1M', (r) => r.ret_1m_pct);
+      return percent(id, '1M', (r) => r.ret_1m_pct, money);
     case 'ret_1y_pct':
-      return percent(id, '1Y', (r) => r.ret_1y_pct);
+      return percent(id, '1Y', (r) => r.ret_1y_pct, money);
     case 'excess_1m_pts':
       return {
         id,
@@ -204,6 +227,8 @@ function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money:
         align: 'right',
         cell: (r) => <Change value={r.excess_1m_pts} pts glyph missingReason={NOT_THERE} />,
         sortValue: (r) => r.excess_1m_pts,
+        sizingValue: (r) => changeSizeText(r.excess_1m_pts, ' pts', money),
+        sizingCell: (r) => <Change value={r.excess_1m_pts} pts glyph missingReason={NOT_THERE} />,
       };
     case 'rsi_14':
       return figure(id, 'RSI', 'rsi_14', (r) => r.rsi_14, (v) => money.num(v, 1), NOT_THERE);
@@ -215,6 +240,8 @@ function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money:
         align: 'right',
         cell: (r) => deliveryCell(r, money),
         sortValue: (r) => r.delivery_pct,
+        sizingValue: (r) => (r.delivery_pct == null ? '' : `${money.num(r.delivery_pct, 1)}%`),
+        sizingCell: (r) => deliveryCell(r, money),
       };
     case 'sentiment_7d':
       return {
@@ -224,6 +251,11 @@ function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money:
         align: 'right',
         cell: sentimentCell,
         sortValue: (r) => r.sentiment_7d.avg,
+        sizingValue: (r) =>
+          r.sentiment_7d.bullish + r.sentiment_7d.bearish + r.sentiment_7d.neutral === 0 && r.sentiment_7d.avg == null
+            ? ''
+            : `\u25B2 ${r.sentiment_7d.bullish} \u00B7 \u25BC ${r.sentiment_7d.bearish}`,
+        sizingCell: sentimentCell,
       };
     case 'model':
       return {
@@ -235,6 +267,8 @@ function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money:
         cell: modelCell,
         // The same rule as the cell: an estimate that is not shown does not take a place in the order.
         sortValue: (r) => (r.model?.beats_baseline ? r.model.predicted_return_pct : null),
+        sizingValue: (r) => (r.model?.beats_baseline ? changeSizeText(r.model.predicted_return_pct, '%', money) : ''),
+        sizingCell: modelCell,
       };
     case 'pe':
       return figure(id, 'P/E', 'pe', (r) => r.pe, (v) => money.num(v, 1), NOT_YET);
@@ -253,6 +287,7 @@ function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money:
             <Sparkline values={r.spark_30} niftyValues={nifty} width={SPARK_WIDTH} height={SPARK_HEIGHT} />
           </span>
         ),
+        sizingCell: () => <span className={styles.sparkSizer} aria-hidden="true" />,
         sortValue: (r) => sparkChange(r.spark_30),
         // Holds the visible "30 sessions", so the name contains the words on the button (WCAG 2.5.3).
         sortLabel: '30 sessions change',
@@ -269,6 +304,7 @@ const STAR: Column<StockRow> = {
   id: 'watchlist',
   header: <VisuallyHidden>Watchlist</VisuallyHidden>,
   cell: (r) => <Star kind="stock" id={r.symbol} />,
+  sizingCell: () => <span className={styles.starSizer} aria-hidden="true" />,
 };
 
 /** The table's columns for these ids (already in table order), after the star. `nifty` is the index line under each sparkline. */

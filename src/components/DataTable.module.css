@@ -112,6 +112,40 @@
   border-bottom: 0;
 }
 
+/* Windowed tables: spacer and collapsed sizing rows carry no borders or vertical padding. */
+.table tbody tr.spacerRow td {
+  padding: 0;
+  border-bottom: 0;
+}
+
+.sizingRow {
+  visibility: collapse;
+}
+
+.table tbody tr.sizingRow td {
+  height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+  line-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* When windowed, only the true last data row drops its bottom border. */
+.table tbody tr.windowedRow td {
+  border-bottom: 1px solid var(--border);
+}
+
+.table tbody tr.windowedRow[data-last] td {
+  border-bottom: 0;
+}
+
+.table:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+}
+
 /* A column with a width is a cap: its cells cut their content instead of wrapping or widening. */
 .capped {
   overflow: hidden;

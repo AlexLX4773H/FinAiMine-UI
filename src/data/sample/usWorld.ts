@@ -44,7 +44,7 @@ import { byText, clamp, gaussian, median, pick, r2, rngFor, round, sum, walk } f
 import { sha1 } from './sha1';
 import { atr14, ema, rsi14, sma, volatility20 } from './technicals';
 import { SAMPLE_SOURCE, SPARK_LEN, type Rand, type Series } from './types';
-import { SAMPLE_US_NEWS_SOURCES, SAMPLE_US_STOCKS, type UsUniverseStock } from './usUniverse';
+import { SAMPLE_US_NEWS_SOURCES, usSampleUniverse, type UsUniverseStock } from './usUniverse';
 import { inRange } from './world';
 
 const SP500_SESSIONS = 1565;
@@ -226,6 +226,22 @@ function buildUsModel(seed: number, symbol: string, close: number, lastDate: str
 function buildUsNews(seed: number, stocks: UsStockSeries[]): NewsItem[] {
   const items: NewsItem[] = [];
   for (const s of stocks) {
+    // Extra synthetic ZZ* stocks (503-stock sample switch) get sparse recent news so world build stays fast.
+    if (s.info.synthetic) {
+      if (Number(s.info.symbol.slice(2)) % 10 !== 0) continue;
+      const rand = rngFor(seed, `us:news:${s.info.symbol}`);
+      const slug = s.info.symbol.toLowerCase();
+      for (let k = 0; k < 2; k++) {
+        const date = addDays(SAMPLE_AS_OF, -k);
+        const dayRet = s.retByDate.get(date) ?? 0;
+        if (rand() < 0.5) continue;
+        const compound = round(clamp(dayRet / 3 + 0.3 * gaussian(rand), -0.95, 0.95), 3);
+        const headline = pick(rand, HEADLINES[labelOf(compound) ?? 'neutral']).replace('{n}', s.info.name);
+        const url = `https://sample.finaimine.test/us/news/${slug}-${date}-1`;
+        items.push(makeUsArticle(rand, date, [s.info.symbol], headline, url, compound));
+      }
+      continue;
+    }
     const rand = rngFor(seed, `us:news:${s.info.symbol}`);
     const slug = s.info.symbol.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     for (let k = 0; k < NEWS_DAYS; k++) {
@@ -244,14 +260,15 @@ function buildUsNews(seed: number, stocks: UsStockSeries[]): NewsItem[] {
   return items.sort(newsOrder);
 }
 
-export function buildUsWorld(seed: number): UsWorld {
+export function buildUsWorld(seed: number, targetCount?: number): UsWorld {
   const allDates = sessionDates(SP500_SESSIONS);
   const ir = rngFor(seed, 'us:sp500');
   const indexLog = allDates.map(() => 0.0003 + 0.0085 * (ir() < 0.03 ? 2.2 : 1) * gaussian(ir));
   const indexClose = walk(indexLog, 5850 + ir() * 350, 2);
 
   const stockDates = allDates.slice(-STOCK_SESSIONS);
-  const series = SAMPLE_US_STOCKS.map((info) => buildUsSeries(seed, info, stockDates, indexLog));
+  const universe = usSampleUniverse(targetCount);
+  const series = universe.map((info) => buildUsSeries(seed, info, stockDates, indexLog));
   const news = buildUsNews(seed, series);
 
   const stocks: UsStockData[] = series
@@ -333,12 +350,14 @@ export function buildUsWorld(seed: number): UsWorld {
 
       const model = buildUsModel(seed, info.symbol, close, lastDate, dates[last - 60]);
       const fr = rngFor(seed, `us:fund:${info.symbol}`);
-      const pe = r2(12 + fr() * 34);
+      const rawPe = r2(12 + fr() * 34);
       const pb = r2(1.5 + fr() * 14);
-      const marketCap = Math.round(close * info.sharesOutstanding);
+      const rawMarketCap = Math.round(close * info.sharesOutstanding);
+      const pe = info.missingPe ? null : rawPe;
+      const marketCap = info.missingMarketCap ? null : rawMarketCap;
       const margin = r2(6 + fr() * 30);
-      const revenue = Math.round(marketCap / (1.5 + fr() * 7));
-      const eps = r2(close / pe);
+      const revenue = Math.round(rawMarketCap / (1.5 + fr() * 7));
+      const eps = r2(close / rawPe);
       const bookValue = r2(close / pb);
       const fundamentals: StockFundamentals = {
         period: '2026-09-30',
@@ -376,10 +395,10 @@ export function buildUsWorld(seed: number): UsWorld {
         ret_1d_pct: ret1d,
         ret_1w_pct: windowReturn(dates, s.close, { days: 7 }),
         ret_1m_pct: ret1m,
-        ret_1y_pct: windowReturn(dates, s.close, { months: 12 }),
+        ret_1y_pct: info.missingTech ? null : windowReturn(dates, s.close, { months: 12 }),
         excess_1d_pts: excess1d,
         excess_1m_pts: excess1m,
-        rsi_14: technicals.rsi_14,
+        rsi_14: info.missingTech ? null : technicals.rsi_14,
         delivery_pct: null,
         delivery_avg_20_pct: null,
         delivery_spike: false,
@@ -393,8 +412,8 @@ export function buildUsWorld(seed: number): UsWorld {
           : null,
         pe,
         market_cap: marketCap,
-        volatility_20d_pct: technicals.volatility_20d_pct,
-        pos_52w: pos52w,
+        volatility_20d_pct: info.missingTech ? null : technicals.volatility_20d_pct,
+        pos_52w: info.missingTech ? null : pos52w,
         above_sma_200: sma200 !== null ? close > sma200 : null,
         spark_30: s.close.slice(-SPARK_LEN),
       };

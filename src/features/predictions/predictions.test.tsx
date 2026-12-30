@@ -281,4 +281,47 @@ describe('directionConcentration and concentration note', () => {
     expect(await screen.findByText('All 20 guesses shown point up for this period.')).toBeInTheDocument();
     expect(screen.queryByText(/separate signals/)).toBeNull();
   });
+
+  it('shows first 50 guesses per column over 100, expands/collapses, leaves <=100 unchanged, opens for hidden selected stock, and counts all for concentration', async () => {
+    const user = userEvent.setup();
+    const guesses: PredictionLatestGuess[] = [
+      ...Array.from({ length: 340 }, (_, i) => guess(`U${String(i + 1).padStart(3, '0')}`, 'UP', 5 - i * 0.01)),
+      ...Array.from({ length: 100 }, (_, i) => guess(`D${String(i + 1).padStart(3, '0')}`, 'DOWN', -(5 - i * 0.01))),
+    ];
+    source.predictionsLatest.mockImplementation(async () => makeLatest('stock-gb', guesses));
+
+    const first = await renderApp(<Predictions />, { path: '/predictions?model=stock-gb' });
+    const up = await screen.findByRole('list', { name: 'Going up' });
+    const down = screen.getByRole('list', { name: 'Going down' });
+    expect(within(up).getAllByRole('listitem')).toHaveLength(50);
+    expect(within(down).getAllByRole('listitem')).toHaveLength(100);
+    expect(screen.queryByRole('button', { name: 'Show all 100' })).toBeNull();
+
+    const expandBtn = screen.getByRole('button', { name: 'Show all 340' });
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(expandBtn);
+    expect(expandBtn).toHaveFocus();
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(expandBtn).toHaveAccessibleName('Show fewer');
+    expect(within(up).getAllByRole('listitem')).toHaveLength(340);
+
+    await user.click(expandBtn);
+    expect(within(up).getAllByRole('listitem')).toHaveLength(50);
+    first.unmount();
+
+    // If the selected stock is in the hidden part (>50), that column starts open.
+    const selectedOpen = await renderApp(<Predictions />, { path: '/predictions?model=stock-gb&stock=U200' });
+    expect(within(await screen.findByRole('list', { name: 'Going up' })).getAllByRole('listitem')).toHaveLength(340);
+    expect(screen.getByRole('button', { name: 'Show fewer' })).toHaveAttribute('aria-expanded', 'true');
+    selectedOpen.unmount();
+
+    // directionConcentration counts all guesses (not just the first 50).
+    const concentrated = [
+      ...Array.from({ length: 180 }, (_, i) => guess(`CU${i}`, 'UP', 2 - i * 0.005)),
+      ...Array.from({ length: 20 }, (_, i) => guess(`CD${i}`, 'DOWN', -1)),
+    ];
+    source.predictionsLatest.mockImplementation(async () => makeLatest('stock-gb', concentrated));
+    await renderApp(<Predictions />, { path: '/predictions?model=stock-gb' });
+    expect(await screen.findByText('180 of the 200 guesses shown point up for this period.')).toBeInTheDocument();
+  }, 20_000);
 });

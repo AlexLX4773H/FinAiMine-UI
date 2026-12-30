@@ -10,6 +10,11 @@ export interface UsUniverseStock {
   sectorPe: number;
   basePrice: number;
   sharesOutstanding: number;
+  /** When true, synthetic large-sample stock omits market cap and/or extra figures to test missing states. */
+  synthetic?: boolean;
+  missingMarketCap?: boolean;
+  missingPe?: boolean;
+  missingTech?: boolean;
 }
 
 export const SAMPLE_US_STOCKS: readonly UsUniverseStock[] = [
@@ -49,3 +54,109 @@ export const SAMPLE_US_NEWS_SOURCES: readonly string[] = [
   'Sample Market Watch',
   'Test Ticker US',
 ];
+
+const SYNTH_PREFIXES = [
+  'Alder',
+  'Ashford',
+  'Bayview',
+  'Birchwood',
+  'Bluewater',
+  'Bridgeport',
+  'Caldwell',
+  'Cedarhurst',
+  'Clearwater',
+  'Copperfield',
+  'Crestline',
+  'Cumberland',
+  'Deerfield',
+  'Eastgate',
+  'Elmhurst',
+  'Fairview',
+  'Fieldstone',
+  'Granite',
+  'Greenbrier',
+  'Harborview',
+  'Hawthorne',
+  'Highland',
+  'Ironwood',
+  'Kensington',
+  'Lakewood',
+  'Linden',
+  'Maplewood',
+  'Meadowbrook',
+  'Meridian',
+  'Millbrook',
+  'Northbridge',
+  'Oakridge',
+  'Overlook',
+  'Peak Valley',
+  'Pinecrest',
+  'Redwood',
+  'Ridgeway',
+  'Riverbend',
+  'Stonehaven',
+  'Westbrook',
+] as const;
+
+const SYNTH_FORMS = [
+  'Co',
+  'Corp.',
+  'Group',
+  'Bancorp',
+  'Holdings Inc.',
+  'Energy Partners',
+  'Logistics Systems',
+  'Precision Components Group',
+  'Regional Financial Corporation',
+  'Industrial Materials & Supply Holdings Inc.',
+] as const;
+
+const SYNTH_SECTORS = [
+  { sector: 'Information Technology', industry: 'Software', sectorPe: 31.2 },
+  { sector: 'Financials', industry: 'Regional Banks', sectorPe: 16.5 },
+  { sector: 'Health Care', industry: 'Medical Devices', sectorPe: 23.1 },
+  { sector: 'Industrials', industry: 'Machinery', sectorPe: 20.4 },
+  { sector: 'Consumer Discretionary', industry: 'Specialty Retail', sectorPe: 27.4 },
+  { sector: 'Consumer Staples', industry: 'Packaged Foods', sectorPe: 22.9 },
+  { sector: 'Energy', industry: 'Oil & Gas Exploration', sectorPe: 13.8 },
+  { sector: 'Utilities', industry: 'Electric Utilities', sectorPe: 18.6 },
+  { sector: 'Communication Services', industry: 'Telecom Services', sectorPe: 21.8 },
+  { sector: 'Materials', industry: 'Chemicals', sectorPe: 19.2 },
+] as const;
+
+/**
+ * Key in sessionStorage that expands the US sample universe from 20 to 503 synthetic stocks.
+ * Only read inside the sample data source, which is tree-shaken out of API builds.
+ */
+export const SAMPLE_US_COUNT_STORAGE_KEY = 'finaimine:sample-us-stocks';
+
+/** Returns the 20 base US sample stocks, or pads to `totalCount` (e.g. 503) with synthetic ZZ001… entries. */
+export function usSampleUniverse(totalCount?: number): readonly UsUniverseStock[] {
+  if (!totalCount || totalCount <= SAMPLE_US_STOCKS.length) return SAMPLE_US_STOCKS;
+  const extraCount = totalCount - SAMPLE_US_STOCKS.length;
+  const extras: UsUniverseStock[] = [];
+  for (let i = 0; i < extraCount; i += 1) {
+    const seq = i + 1;
+    const prefix = SYNTH_PREFIXES[i % SYNTH_PREFIXES.length];
+    const form = SYNTH_FORMS[(Math.floor(i / SYNTH_PREFIXES.length) * 3 + i) % SYNTH_FORMS.length];
+    const sec = SYNTH_SECTORS[i % SYNTH_SECTORS.length];
+    const basePrice = 18 + ((i * 73) % 640) + (i % 7 === 0 ? 0.5 : 0);
+    // Spread market caps across orders of magnitude so the top-100 treemap cutoff is clear.
+    const sharesOutstanding = (0.04 + ((extraCount - i) / extraCount) * 1.4) * 1e9;
+    extras.push({
+      symbol: `ZZ${String(seq).padStart(3, '0')}`,
+      name: `${prefix} ${form}`,
+      exchange: i % 2 === 0 ? 'NASDAQ' : 'NYSE',
+      sector: sec.sector,
+      industry: sec.industry,
+      sectorPe: sec.sectorPe,
+      basePrice,
+      sharesOutstanding,
+      synthetic: true,
+      missingMarketCap: seq % 40 === 0,
+      missingPe: seq % 45 === 0,
+      missingTech: seq % 50 === 0,
+    });
+  }
+  return [...SAMPLE_US_STOCKS, ...extras];
+}

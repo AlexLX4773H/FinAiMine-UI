@@ -728,3 +728,24 @@ describe('Stocks page: viewer and permission states', () => {
     expect(within(screen.getByRole('menu')).queryByRole('menuitemcheckbox', { name: 'Model estimate' })).not.toBeInTheDocument();
   });
 });
+
+describe('Stocks page: 503 rows windowing', () => {
+  it('windows 503 stocks to at most 60 <tr> with aria-rowcount 504, and leaves 4 stocks unwindowed', async () => {
+    const small = await mount();
+    expect(table()).not.toHaveAttribute('aria-rowcount');
+    small.unmount();
+
+    const many = Array.from({ length: 503 }, (_, i) =>
+      stock({
+        symbol: `ZZ${String(i + 1).padStart(3, '0')}`,
+        name: `Sample Company ${i + 1}`,
+        close: 100 + i,
+      }),
+    );
+    serve(many);
+    const { container } = await mount();
+    expect(table()).toHaveAttribute('aria-rowcount', '504');
+    expect(container.querySelectorAll('table tr').length).toBeLessThanOrEqual(60);
+    expect(screen.getByText('503 of 503 stocks')).toBeInTheDocument();
+  });
+});

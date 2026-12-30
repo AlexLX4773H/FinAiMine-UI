@@ -34,6 +34,11 @@
   line-height: 1.2;
 }
 
+/* No text, no padding: a tile may be thinner than its padding, and would then spill over its neighbours. */
+.tile[data-label='none'] {
+  padding: 0;
+}
+
 .tile[data-label='line'] {
   flex-direction: row;
   align-items: center;
@@ -161,6 +166,24 @@
 
 .nowrap {
   white-space: nowrap;
+}
+
+.limitBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.limitText {
+  color: var(--silver-dim);
+  font-size: var(--t-sm);
+  line-height: var(--t-sm-lh);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The room the legend under the map takes once it is drawn (it wraps to more lines on narrow screens). */

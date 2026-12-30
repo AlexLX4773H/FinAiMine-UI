@@ -54,3 +54,17 @@
 .dot {
   color: var(--silver-dim);
 }
+
+/* Matches Star button width (28px) inside the hidden sizing row without adding a focusable button. */
+.starSizer {
+  display: inline-block;
+  width: 28px;
+  height: 1px;
+}
+
+/* Matches 30-session Sparkline width (96px) inside the hidden sizing row. */
+.sparkSizer {
+  display: block;
+  width: 96px;
+  height: 1px;
+}

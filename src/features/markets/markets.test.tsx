@@ -875,3 +875,60 @@ describe('minimising panels on Markets', () => {
     expect(within(screen.getByRole('region', { name: 'Breadth' })).queryByRole('alert')).toBeNull();
   });
 });
+
+describe('NiftyMap with more than 100 stocks', () => {
+  const makeMany = (count: number): MapTile[] =>
+    Array.from({ length: count }, (_, i) => ({
+      symbol: `S${String(i + 1).padStart(3, '0')}`,
+      name: `Stock ${i + 1}`,
+      // Put some missing caps near the front so we verify unknown caps go last.
+      market_cap: i < 5 ? null : (count - i) * 1e9,
+      ret_1d_pct: i % 2 === 0 ? 1.2 : -0.8,
+      returns_pct: { '1D': i % 2 === 0 ? 1.2 : -0.8, '1Y': i % 2 === 0 ? 12 : -8 },
+    }));
+
+  it('draws all 100 tiles with no Show all controls when there are exactly 100 stocks', async () => {
+    serve({ map: makeMany(100) });
+    await renderApp(<NiftyMap />);
+    const region = screen.getByRole('region', { name: /Nifty 50 map/ });
+    expect(within(region).getAllByRole('link')).toHaveLength(100);
+    expect(within(region).queryByRole('button', { name: /Show all/i })).toBeNull();
+    expect(within(region).queryByText(/100 largest of/)).toBeNull();
+  });
+
+  it('shows the 100 largest (unknown caps last) of 503 stocks, expands to all 503, keeps focus and survives range change', async () => {
+    const user = userEvent.setup();
+    serve({ map: makeMany(503) });
+    await renderApp(<NiftyMap />);
+    const region = screen.getByRole('region', { name: /Nifty 50 map/ });
+    expect(within(region).getAllByRole('link')).toHaveLength(100);
+    // S001..S005 have null market cap so they must NOT be in the 100 largest.
+    const drawn = within(region).getAllByRole('link').map((l) => l.getAttribute('aria-label')?.split(/[ ,]/)[0]);
+    expect(drawn).not.toContain('S001');
+    expect(drawn).toContain('S006');
+    expect(drawn).toContain('S105');
+    expect(drawn).not.toContain('S106');
+    expect(within(region).getByText('The 100 largest of 503 stocks')).toBeInTheDocument();
+
+    const toggle = within(region).getByRole('button', { name: 'Show all' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAccessibleName('Show the 100 largest');
+    expect(within(region).getByText('All 503 stocks')).toBeInTheDocument();
+    expect(within(region).getAllByRole('link')).toHaveLength(503);
+
+    // Survives a range change.
+    await user.click(within(region).getByRole('radio', { name: '1Y' }));
+    expect(within(region).getByText('All 503 stocks')).toBeInTheDocument();
+    expect(within(region).getAllByRole('link')).toHaveLength(503);
+
+    // Collapse back.
+    await user.click(toggle);
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(region).getByText('The 100 largest of 503 stocks')).toBeInTheDocument();
+    expect(within(region).getAllByRole('link')).toHaveLength(100);
+  }, 20_000);
+});

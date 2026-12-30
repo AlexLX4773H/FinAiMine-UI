@@ -438,4 +438,26 @@ describe('createSampleSource', () => {
     const nav = await source.calculatorNav({ codes: [found.schemes[0].code], start: '2026-01-01', end: '2026-03-31' });
     expect(nav.schemes[0].nav.length).toBeGreaterThan(0);
   });
+
+  it('expands US sample to 503 stocks only when sessionStorage finaimine:sample-us-stocks is 503', async () => {
+    sessionStorage.removeItem('finaimine:sample-us-stocks');
+    const baseUs = await createSampleSource(20261209, 'us').stocks();
+    expect(baseUs.stocks).toHaveLength(20);
+
+    sessionStorage.setItem('finaimine:sample-us-stocks', '503');
+    try {
+      const largeUsSource = createSampleSource(20261209, 'us');
+      const largeUs = await largeUsSource.stocks();
+      expect(largeUs.stocks).toHaveLength(503);
+      expect(largeUs.stocks.some((s) => s.symbol === 'ZZ001')).toBe(true);
+      expect(largeUs.stocks.some((s) => s.symbol === 'ZZ483')).toBe(true);
+      expect(largeUs.stocks.some((s) => s.market_cap === null)).toBe(true);
+      const lengths = new Set(largeUs.stocks.map((s) => s.name.length));
+      expect(lengths.size).toBeGreaterThan(5);
+      const ov = await largeUsSource.overview();
+      expect(ov.map).toHaveLength(503);
+    } finally {
+      sessionStorage.removeItem('finaimine:sample-us-stocks');
+    }
+  });
 });

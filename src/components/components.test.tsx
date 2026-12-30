@@ -1338,3 +1338,218 @@ describe('PanelError content and fixed copy', () => {
     expect(container.innerHTML).not.toContain('data-error');
   });
 });
+
+describe('DataTable windowing', () => {
+  const makeRows = (count: number): Row[] =>
+    Array.from({ length: count }, (_, i) => ({
+      symbol: `S${String(i + 1).padStart(3, '0')}`,
+      name: `Company ${String(i + 1).padStart(3, '0')}`,
+      price: (count - i) * 10,
+    }));
+
+  const makeCols = (onStar?: (symbol: string) => void): Column<Row>[] => [
+    {
+      id: 'star',
+      header: 'Star',
+      cell: (r) => (
+        <button type="button" onClick={() => onStar?.(r.symbol)}>
+          {`Star ${r.symbol}`}
+        </button>
+      ),
+      sizingCell: () => <span aria-hidden="true" />,
+    },
+    { id: 'symbol', header: 'Symbol', cell: (r) => r.symbol, sortValue: (r) => r.symbol, sizingValue: (r) => r.symbol },
+    { id: 'name', header: 'Name', cell: (r) => r.name, sortValue: (r) => r.name, sizingValue: (r) => r.name },
+    {
+      id: 'price',
+      header: 'Price',
+      align: 'right',
+      cell: (r) => (r.price == null ? DASH : String(r.price)),
+      sortValue: (r) => r.price,
+      sizingValue: (r) => (r.price == null ? DASH : String(r.price)),
+    },
+  ];
+
+  it('keeps tables under windowFrom completely unchanged (no aria-rowcount, no aria-rowindex, no spacers)', () => {
+    const rows = makeRows(99);
+    const { container } = render(
+      <DataTable label="Stocks" columns={makeCols()} rows={rows} getKey={(r) => r.symbol} windowFrom={100} onRowActivate={() => undefined} />,
+    );
+    const table = screen.getByRole('table', { name: 'Stocks' });
+    expect(table).not.toHaveAttribute('aria-rowcount');
+    expect(table).not.toHaveAttribute('aria-describedby');
+    expect(container.querySelectorAll('tr')).toHaveLength(100);
+    expect(container.querySelectorAll('[aria-rowindex]')).toHaveLength(0);
+    expect(container.querySelectorAll('tbody tr[aria-hidden="true"]')).toHaveLength(0);
+  });
+
+  it('windows 503 rows to at most 60 <tr> and exposes aria-rowcount=504 and aria-rowindex', () => {
+    const rows = makeRows(503);
+    const { container } = render(
+      <DataTable label="Stocks" columns={makeCols()} rows={rows} getKey={(r) => r.symbol} windowFrom={100} onRowActivate={() => undefined} />,
+    );
+    const table = screen.getByRole('table', { name: 'Stocks' });
+    expect(table).toHaveAttribute('aria-rowcount', '504');
+    expect(table).toHaveAttribute('aria-describedby');
+    const descId = table.getAttribute('aria-describedby')!;
+    expect(document.getElementById(descId)?.textContent).toMatch(/Arrow|arrow/);
+    const allTr = container.querySelectorAll('tr');
+    expect(allTr.length).toBeLessThanOrEqual(60);
+    expect(allTr.length).toBeGreaterThan(5);
+    const headerTr = container.querySelector('thead tr')!;
+    expect(headerTr).toHaveAttribute('aria-rowindex', '1');
+    const dataRows = Array.from(container.querySelectorAll('tbody tr[data-row-key]'));
+    expect(dataRows[0]).toHaveAttribute('aria-rowindex', '2');
+    expect(dataRows[1]).toHaveAttribute('aria-rowindex', '3');
+    // Only the true last row gets data-last.
+    expect(container.querySelectorAll('tbody tr[data-last]')).toHaveLength(0);
+  });
+
+  it('reaches row 503 with keyboard (End, ArrowUp, ArrowDown, Home, PageDown, PageUp) and ignores keys inside inner controls', async () => {
+    const rows = makeRows(503);
+    const onStar = vi.fn();
+    const { container } = render(
+      <DataTable label="Stocks" columns={makeCols(onStar)} rows={rows} getKey={(r) => r.symbol} windowFrom={100} onRowActivate={() => undefined} />,
+    );
+    const firstRow = container.querySelector('tbody tr[data-row-key="S001"]') as HTMLElement;
+    act(() => {
+      firstRow.focus();
+    });
+    expect(firstRow).toHaveFocus();
+
+    await userEvent.keyboard('{ArrowDown}');
+    expect(container.querySelector('tbody tr[data-row-key="S002"]')).toHaveFocus();
+
+    await userEvent.keyboard('{ArrowUp}');
+    expect(container.querySelector('tbody tr[data-row-key="S001"]')).toHaveFocus();
+
+    await userEvent.keyboard('{PageDown}');
+    const afterPageDown = document.activeElement as HTMLElement;
+    expect(Number(afterPageDown.getAttribute('aria-rowindex'))).toBeGreaterThan(2);
+
+    await userEvent.keyboard('{PageUp}');
+    expect(container.querySelector('tbody tr[data-row-key="S001"]')).toHaveFocus();
+
+    await userEvent.keyboard('{End}');
+    const lastRow = container.querySelector('tbody tr[data-row-key="S503"]') as HTMLElement;
+    expect(lastRow).toBeInTheDocument();
+    expect(lastRow).toHaveAttribute('aria-rowindex', '504');
+    expect(lastRow).toHaveAttribute('data-last');
+    expect(lastRow).toHaveFocus();
+    expect(container.querySelectorAll('tr').length).toBeLessThanOrEqual(60);
+
+    await userEvent.keyboard('{Home}');
+    expect(container.querySelector('tbody tr[data-row-key="S001"]')).toHaveFocus();
+
+    // Pressing ArrowDown inside the star button does not move focus to the next row.
+    const starBtn = within(container.querySelector('tbody tr[data-row-key="S001"]') as HTMLElement).getByRole('button', { name: 'Star S001' });
+    act(() => {
+      starBtn.focus();
+    });
+    await userEvent.keyboard('{ArrowDown}');
+    expect(starBtn).toHaveFocus();
+    await userEvent.keyboard('{End}');
+    expect(starBtn).toHaveFocus();
+  });
+
+  it('keeps the focused stock focused at its new position when sort changes', () => {
+    const rows = makeRows(503);
+    const { container, rerender } = render(
+      <DataTable
+        label="Stocks"
+        columns={makeCols()}
+        rows={rows}
+        getKey={(r) => r.symbol}
+        sort={{ id: 'symbol', dir: 'asc' }}
+        onSortChange={() => undefined}
+        windowFrom={100}
+        onRowActivate={() => undefined}
+      />,
+    );
+    const s001 = container.querySelector('tbody tr[data-row-key="S001"]') as HTMLElement;
+    act(() => {
+      s001.focus();
+    });
+    expect(s001).toHaveFocus();
+
+    rerender(
+      <DataTable
+        label="Stocks"
+        columns={makeCols()}
+        rows={rows}
+        getKey={(r) => r.symbol}
+        sort={{ id: 'symbol', dir: 'desc' }}
+        onSortChange={() => undefined}
+        windowFrom={100}
+        onRowActivate={() => undefined}
+      />,
+    );
+    const moved = container.querySelector('tbody tr[data-row-key="S001"]') as HTMLElement;
+    expect(moved).toBeInTheDocument();
+    expect(moved).toHaveAttribute('aria-rowindex', '504');
+    expect(moved).toHaveFocus();
+  });
+
+  it('moves focus to the table (not body) when a filter removes the focused stock', () => {
+    const rows = makeRows(503);
+    const { container, rerender } = render(
+      <DataTable
+        label="Stocks"
+        columns={makeCols()}
+        rows={rows}
+        getKey={(r) => r.symbol}
+        windowFrom={100}
+        onRowActivate={() => undefined}
+      />,
+    );
+    const s001 = container.querySelector('tbody tr[data-row-key="S001"]') as HTMLElement;
+    act(() => {
+      s001.focus();
+    });
+    expect(s001).toHaveFocus();
+
+    // Filter out S001 while keeping 502 rows.
+    rerender(
+      <DataTable
+        label="Stocks"
+        columns={makeCols()}
+        rows={rows.slice(1)}
+        getKey={(r) => r.symbol}
+        windowFrom={100}
+        onRowActivate={() => undefined}
+      />,
+    );
+    const table = screen.getByRole('table', { name: 'Stocks' });
+    expect(table).toHaveFocus();
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it('keeps focus when a filter takes the list under the threshold, on the same stock or else the first row', () => {
+    const rows = makeRows(503);
+    const table = (shown: Row[]) => (
+      <DataTable label="Stocks" columns={makeCols()} rows={shown} getKey={(r) => r.symbol} windowFrom={100} onRowActivate={() => undefined} />
+    );
+    const { rerender } = render(table(rows));
+    act(() => screen.getByRole('button', { name: 'Star S003' }).focus());
+    rerender(table(rows.slice(0, 40)));
+    expect(screen.getByRole('button', { name: 'Star S003' })).toHaveFocus();
+
+    rerender(table(rows));
+    act(() => screen.getByRole('button', { name: 'Star S003' }).focus());
+    rerender(table(rows.slice(10, 40)));
+    expect(screen.getAllByRole('row')[1]).toHaveFocus();
+  });
+
+  it('does not take focus back after the person has left the row', () => {
+    const rows = makeRows(503);
+    const table = (shown: Row[]) => (
+      <DataTable label="Stocks" columns={makeCols()} rows={shown} getKey={(r) => r.symbol} windowFrom={100} onRowActivate={() => undefined} />
+    );
+    const { rerender } = render(table(rows));
+    const star = screen.getByRole('button', { name: 'Star S003' });
+    act(() => star.focus());
+    act(() => star.blur());
+    rerender(table([...rows].reverse()));
+    expect(document.body).toHaveFocus();
+  });
+});
