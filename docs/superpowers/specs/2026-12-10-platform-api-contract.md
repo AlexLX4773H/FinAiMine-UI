@@ -33,6 +33,40 @@
   - **401** `{"detail": "login required"}`: the user isn't signed in.
   - **503** `{"detail": "Can't check your sign-in right now."}`: the workspace can't be reached.
 - **404s:** `{"detail": "FinAiMine doesn't track <X>."}` for an unknown symbol or code.
+- **Country:** everything here describes India unless [Country](#country) says otherwise.
+
+## Country
+
+These routes take `market=in|us`. Without it, or with `in`, the answer is India's, exactly as described in the rest of this document.
+
+`/api/market/overview`, `/api/search`, `/api/stocks`, `/api/stocks/{symbol}` with its `/history`, `/intraday`, `/shareholding` and `/financial-performance`, `/api/news`, `/api/predictions/board`, `/api/predictions/latest`, `/api/predictions/stocks/{symbol}`, `/api/tracking/search`, and `/api/tracking/requests` (`GET` and `POST`).
+
+**Who may ask:** `writer`, `contributor` and `admin`. `/api/me` and `/ui/whoami` say so in `us_access`.
+
+| Case, in the order it is checked | Answer |
+|---|---|
+| Not signed in | **401** `"login required"` |
+| `market` is anything but one `in` or one `us` (also empty, `US`, or given twice with different values) | **422** `"market must be in or us."` |
+| `us` without US access | **403** `"US stocks are not available to this account."` |
+
+- Access is checked again just before the answer leaves. A request that was waiting when the account lost its access ends with that 403, or with 401 when the account was disabled.
+- Every US answer and refusal has `Cache-Control: private, no-store`.
+- Funds, portfolios and `/api/me/holdings/*` exist for India only. `/api/funds*` with `market=us` is **404** for everyone signed in. Portfolio routes don't read `market`.
+
+**What differs with `market=us`** (the shapes are the same unless listed):
+
+- **Money** is in US dollars, also `market_cap`, `revenue` and `net_income`. Dates are New York sessions.
+- **Identifiers:** `symbol` and `ticker` are the same, in Yahoo's form (`BRK-B`). `nifty` and `nifty_spark_30` keep their names but hold the S&P 500, and excess returns compare with it.
+- **Not available in the US:** delivery figures are `null`, `delivery_spike` is `false`, `breadth.delivery_spikes` is `0` and `movers.delivery_spikes` is empty. `face_value`, `book_value` and `roe_pct` are `null` as long as no balance sheet is loaded.
+- **`metric_sources`** names each figure's own source: `"SEC"`, `"Yahoo Finance"` or `"calculated"`. A figure whose source isn't known has no entry. It is never `"NSE"`.
+- **Shareholding:** `{ symbol, source, snapshots: { as_of: string; insiders_pct: number | null; institutions_pct: number | null }[] }`, newest first, at most `limit`. `institutions_pct` can be above 100, because lent shares count for two holders.
+- **Financial performance:** `source` is `"SEC"`. A quarter may end on any day. A period worked out from the year and its other quarters has `derived: true`; every other period, and every Indian one, has no `derived` at all. Only some companies have results; the others have empty lists.
+- **News:** `published_at_ist` keeps its name but holds New York time with its own offset (`-05:00` or `-04:00`). `from`, `to`, today and `daily_14` are New York days.
+- **Search:** the index is `{ kind: "index", id: "sp500", name: "S&P 500" }` and matches `sp`, `sp500` and `s&p…`. There are no funds.
+- **Live prices:** `/intraday` asks Yahoo only while the US market is open (09:30–16:00 New York). Otherwise it shows what is stored.
+- **Predictions** come from the US tables. A model's `description` can differ from India's.
+- **Tracking:** requests are separate from the Indian ones. Search offers only stocks and ETFs on NASDAQ, NYSE, NYSE American, NYSE Arca and Cboe. Any other symbol is refused with **422** `"Symbol X was not found as a stock or ETF on a US exchange."`.
+- Before the first US load, lists are empty and `as_of` is `null`.
 
 ## Shared types
 
@@ -75,13 +109,14 @@ type DayCounts = { date: string; bullish: number; bearish: number; neutral: numb
 
 ### `GET /api/me`
 
-`{ username: string, account_id: string, role: "viewer" | "reader" | "writer" | "contributor" | "admin", predictions: boolean, workspace_url: string | null }`
+`{ username: string, account_id: string, role: "viewer" | "reader" | "writer" | "contributor" | "admin", predictions: boolean, workspace_url: string | null, us_access: boolean }`
 
 - `account_id` is an opaque, permanent account identifier (a deleted account recreated with the same username gets a new `account_id`). Clients send `X-FinAiMine-Expected-Account: <account_id>` alongside `X-FinAiMine-Expected-User` on every `/api/me/portfolios*`, `/api/me/holdings/*`, and `/api/tracking/*` call (`412` on missing or mismatched value). Older Data versions without `account_id` fail closed on portfolio calls with an update message.
 
 - `viewer` sits below `reader`: it can use the dashboard, saved state, search, tracking requests and the dashboard assistant, but not Data workspace pages/APIs or wiki links.
 - `predictions` is decided by the server (`role !== "viewer"` unless the server enables predictions for viewers). Clients reading a response from an older Data version where `predictions` is missing or not a boolean treat it as `role !== "viewer"`.
 - `workspace_url` is `null` for viewers. On a public dashboard host it is also `null` unless the user is `contributor` or `admin` and `JOBRUNNER_DATA_URL` is configured, in which case it is the canonical absolute HTTPS origin ending in `/`. Internally, `reader` and above receive `"/workspace/"` through the same-origin nginx proxy (UI scope header) or `"/"` when calling Data directly. Explicit `null` suppresses workspace and wiki links; only when `workspace_url` is omitted (older Data server) does the client fall back to `role !== "viewer"` resolved against `VITE_WORKSPACE_URL`. Only `"/workspace/"`, `"/"`, and canonical HTTPS origin roots are accepted.
+- `us_access` says whether the account may ask for US stocks (see [Country](#country)). `/ui/whoami` and `/api/whoami` have it too. A client treats a missing value, from an older Data version, as `false`.
 - Email is never included in `/api/me` or `/ui/whoami`.
 
 ### Account and self-sign-up endpoints
@@ -191,6 +226,10 @@ type TopEstimate = { symbol: string; name: string; predicted_return_pct: number;
 
 `{ as_of, source, bars: { date: string; close: number | null }[] }`
 
+### `GET /api/index/sp500/history?from=&to=`
+
+The same shape for the S&P 500. It needs US access (**403** otherwise) and takes no `market`.
+
 ### `GET /api/funds`
 
 `{ as_of, source, funds: FundRow[] }`: enabled schemes, sorted by name. `as_of` is the latest `nav_date`.
@@ -256,7 +295,9 @@ type TopEstimate = { symbol: string; name: string; predicted_return_pct: number;
 
 These hold the signed-in user's saved UI state.
 
-**Keys** must match `^(watchlist|layouts|formulas|prefs|drawings:[A-Z0-9&-]{1,20})$`. Anything else gets **400**.
+**Keys** are `watchlist`, `layouts`, `formulas`, `prefs` and `drawings:<symbol>` (`[A-Z0-9&-]{1,20}`), and for the US `us:watchlist`, `us:layouts`, `us:prefs` and `us:drawings:<symbol>`. Anything else gets **400**, `us:formulas` too: formulas are shared.
+
+A `us:` key needs US access to read and to save (**403** otherwise). Its value is kept while the account has no access and is there again when it does.
 
 **`GET`** returns `{ key, value: unknown | null, version: number }`. `version` is `0` and `value` is `null` when nothing has been saved.
 
