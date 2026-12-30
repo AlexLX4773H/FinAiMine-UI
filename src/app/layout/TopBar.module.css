@@ -177,4 +177,10 @@
     gap: var(--space-1);
     padding: 0 var(--space-2) 0 var(--space-4);
   }
+
+  /* With the country switcher too there is room for the diamond only. The link keeps its name for screen readers. */
+  .topbar:has([data-country-menu]) .wordmarkLink {
+    width: 20px;
+    overflow: hidden;
+  }
 }

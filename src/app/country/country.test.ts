@@ -150,6 +150,18 @@ describe('us_access session helpers', () => {
   });
 });
 
+describe('addresses typed in capitals', () => {
+  it('reads /US like /us, because the router ignores case', () => {
+    expect(countryOf('/US')).toBe('us');
+    expect(countryOf('/Us/stocks/AAPL')).toBe('us');
+    expect(countryOf('/USAGE')).toBe('in');
+    expect(stripCountryPrefix('/US/stocks')).toBe('/stocks');
+    expect(stripCountryPrefix('/US/')).toBe('/');
+    expect(switchTarget('/US/stocks/AAPL', 'in')).toBe('/stocks');
+    expect(pathFor('us', '/US/news?symbols=A')).toBe('/us/news?symbols=A');
+  });
+});
+
 describe('normalisePrefs country field', () => {
   it('keeps valid country ids and drops invalid ones', () => {
     expect(normalisePrefs({ country: 'us' }).country).toBe('us');

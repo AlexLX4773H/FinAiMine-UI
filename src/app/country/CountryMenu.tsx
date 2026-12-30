@@ -34,7 +34,8 @@ export function CountryMenu() {
         className={styles.trigger}
         data-compact={mobile || undefined}
         data-country-menu=""
-        aria-label={`Country, ${country.label}`}
+        // The name holds the visible text, so voice control can press what it reads (WCAG 2.5.3).
+        aria-label={mobile ? `Country, ${country.short}, ${country.label}` : `Country, ${country.label}`}
       >
         <span className={styles.label}>{mobile ? country.short : country.label}</span>
         {!mobile && <ChevronDown size={14} strokeWidth={1.5} aria-hidden />}

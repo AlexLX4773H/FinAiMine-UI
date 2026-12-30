@@ -58,16 +58,17 @@ export function isCountryId(value: unknown): value is CountryId {
   return value === 'in' || value === 'us';
 }
 
+/** In any letter case, because the router matches `/US` too. */
+const US_PREFIX = /^\/us(?=\/|$)/i;
+
 /** Only `/us` or `/us/...` belongs to the United States; paths such as `/usage` or `/useful` stay India. */
 export function countryOf(pathname: string): CountryId {
-  return pathname === '/us' || pathname.startsWith('/us/') ? 'us' : 'in';
+  return US_PREFIX.test(pathname) ? 'us' : 'in';
 }
 
 /** Removes a leading `/us` segment, returning `/` for `/us` or `/us/`. */
 export function stripCountryPrefix(pathname: string): string {
-  if (pathname === '/us' || pathname === '/us/') return '/';
-  if (pathname.startsWith('/us/')) return pathname.slice(3);
-  return pathname === '' ? '/' : pathname;
+  return pathname.replace(US_PREFIX, '') || '/';
 }
 
 function splitPath(raw: string): { pathname: string; suffix: string } {

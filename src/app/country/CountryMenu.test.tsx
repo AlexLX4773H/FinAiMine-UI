@@ -54,7 +54,7 @@ describe('CountryMenu in TopBar', () => {
     await mountTopBar(1440, '/');
 
     const search = screen.getByRole('button', { name: /^Search stocks/ });
-    const trigger = screen.getByRole('button', { name: /Country.*India/ });
+    const trigger = screen.getByRole('button', { name: 'Country, India' });
     expect(trigger).toHaveTextContent('India');
 
     search.focus();
@@ -75,13 +75,13 @@ describe('CountryMenu in TopBar', () => {
 
   it('shows IN or US on mobile', async () => {
     await mountTopBar(375, '/');
-    const trigger = screen.getByRole('button', { name: /Country.*India/ });
+    const trigger = screen.getByRole('button', { name: 'Country, IN, India' });
     expect(trigger).toHaveTextContent(/^IN$/);
 
     controller?.dispose();
     controller = null;
     await mountTopBar(375, '/us/stocks');
-    const usTriggers = screen.getAllByRole('button', { name: /Country.*United States/ });
+    const usTriggers = screen.getAllByRole('button', { name: 'Country, US, United States' });
     expect(usTriggers[usTriggers.length - 1]).toHaveTextContent(/^US$/);
   });
 
