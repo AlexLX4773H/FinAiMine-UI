@@ -66,7 +66,7 @@ These routes take `market=in|us`. Without it, or with `in`, the answer is India'
 - **Live prices:** `/intraday` asks Yahoo only while the US market is open (09:30–16:00 New York). Otherwise it shows what is stored.
 - **Predictions** come from the US tables. A model's `description` can differ from India's.
 - **Tracking:** requests are separate from the Indian ones. Search offers only stocks and ETFs on NASDAQ, NYSE, NYSE American, NYSE Arca and Cboe. Any other symbol is refused with **422** `"Symbol X was not found as a stock or ETF on a US exchange."`.
-- Before the first US load, lists are empty and `as_of` is `null`.
+- Before the first US load, `as_of` is `null` and lists are empty, except the stocks: all of the starting list are there, without figures. `BRK.B` in an address or a search means `BRK-B`.
 
 ## Shared types
 

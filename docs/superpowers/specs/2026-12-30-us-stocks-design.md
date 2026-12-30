@@ -182,7 +182,7 @@ Self sign-up stays on. Accounts made that way are Viewers. **Viewers and Readers
 | Dashboard | No dropdown. `/us/…` links open India. |
 | API | 403 for anything US |
 | Assistant | India only. Asked about Apple, it says US stocks aren't available to this account. |
-| Tables, Storage, Wiki, Data Assistant, Config, Jobs, Runs, Schedules, Pipelines, Tracking requests | US entries are left out, and their direct links answer 404 |
+| Tables, Storage, Wiki, Data Assistant, Config, Jobs, Runs, Schedules, Pipelines, Tracking requests | US entries are left out, and their direct links answer 404 (a page asked for with `market=us`: 403) |
 | SQL editor | Queries on `us_*` databases are refused. Other people's US queries and results aren't shown. |
 | Notebooks and their output | Hidden if they name a US table, job or config path |
 
