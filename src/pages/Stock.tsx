@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
+import { pathFor } from '../app/country/country';
 import { useCountry } from '../app/country/CountryContext';
 import { useBand } from '../app/layout/bands';
 import { useDockSlot } from '../app/layout/DockContext';
@@ -20,10 +21,21 @@ import type { NiftyHistory } from '../features/stock/VsNiftyCard';
 import { useCountryPref } from '../lib/prefs/usePref';
 import styles from './Stock.module.css';
 
-/** The stock page: the header, the chart workspace, and Details and News in the dock (stacked under the chart on a phone). */
+/** `BRK.B`, as most US sites write a share class. Its symbol here is `BRK-B`. */
+const DOTTED_CLASS = /^([A-Z]{1,5})\.([A-Z])$/;
+
 export default function Stock() {
   const country = useCountry();
   const { symbol = '' } = useParams();
+  const { search } = useLocation();
+  const dotted = country.id === 'us' ? DOTTED_CLASS.exec(symbol.toUpperCase()) : null;
+  if (dotted) return <Navigate to={pathFor('us', `/stocks/${dotted[1]}-${dotted[2]}${search}`)} replace />;
+  return <StockPage symbol={symbol} />;
+}
+
+/** The stock page: the header, the chart workspace, and Details and News in the dock (stacked under the chart on a phone). */
+function StockPage({ symbol }: { symbol: string }) {
+  const country = useCountry();
   const name = symbol.toUpperCase();
   const stock = useStock(symbol);
   const history = useStockHistory(symbol);

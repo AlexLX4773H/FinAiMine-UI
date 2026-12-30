@@ -7,7 +7,7 @@ import { renderApp, setWidth } from '../test/harness';
 import { detail } from '../test/stockFixtures';
 import Stock from './Stock';
 
-const source = vi.hoisted(() => ({ stock: vi.fn(), stockHistory: vi.fn(), indexHistory: vi.fn(), news: vi.fn() }));
+const source = vi.hoisted(() => ({ me: vi.fn(), stock: vi.fn(), stockHistory: vi.fn(), indexHistory: vi.fn(), news: vi.fn() }));
 vi.mock('../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const recent = vi.hoisted(() => ({ record: vi.fn() }));
@@ -24,6 +24,7 @@ let store: MemoryStore;
 beforeEach(() => {
   store = createMemoryStore();
   recent.record.mockReset();
+  source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'writer', predictions: true, us_access: true });
   source.stock.mockReset().mockImplementation(async (symbol: string) => detail({ symbol: symbol.toUpperCase() }));
   source.news.mockReset().mockResolvedValue({ as_of: null, source: 'test', items: [], next_cursor: null, summary: {} });
   source.stockHistory.mockReset().mockImplementation(async (symbol: string) => ({
@@ -38,6 +39,7 @@ async function mount(path = '/stocks/tcs', palette?: { open: () => void }) {
   await renderApp(
     <Routes>
       <Route path="stocks/:symbol" element={<Stock />} />
+      <Route path="us/stocks/:symbol" element={<Stock />} />
     </Routes>,
     { path, controller: store.controller, palette },
   );
@@ -61,6 +63,19 @@ describe('the stock page and the saved layouts', () => {
     store.failReads('layouts');
     await mount();
     expect(screen.getByTestId('chart')).toHaveTextContent('TCS');
+  });
+});
+
+describe('a US share class written with a dot', () => {
+  it('opens under its own symbol, so what is saved for it has one name', async () => {
+    await mount('/us/stocks/brk.b');
+    expect(await screen.findByTestId('chart')).toHaveTextContent('BRK-B');
+    expect(source.stock.mock.calls.map(([symbol]) => symbol)).toEqual(['BRK-B']);
+  });
+
+  it('is left alone in India', async () => {
+    await mount('/stocks/brk.b');
+    expect(source.stock.mock.calls.map(([symbol]) => symbol)).toEqual(['brk.b']);
   });
 });
 
