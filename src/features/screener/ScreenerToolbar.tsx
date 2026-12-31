@@ -1,6 +1,6 @@
-import { Search, X } from 'lucide-react';
 import type { RefObject } from 'react';
 import { useCountry } from '../../app/country/CountryContext';
+import { SearchField } from '../../components/SearchField';
 import { SpikeMark } from '../../components/SpikeMark';
 import { ToggleChip } from '../../components/ToggleChip';
 import type { ScreenerColumnId } from './columnIds';
@@ -25,33 +25,14 @@ export function ScreenerToolbar({ draft, setDraft, toggleFilter, active, chosen,
   const country = useCountry();
   return (
     <div className={styles.toolbar}>
-      <div className={styles.search}>
-        <Search className={styles.icon} size={16} strokeWidth={1.5} aria-hidden />
-        <input
-          ref={inputRef}
-          type="search"
-          className={styles.input}
-          aria-label="Filter by name or symbol"
-          placeholder="Filter by name or symbol…"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        {draft !== '' && (
-          <button
-            type="button"
-            className={styles.clear}
-            aria-label="Clear search"
-            onClick={() => {
-              setDraft('');
-              inputRef.current?.focus();
-            }}
-          >
-            <X size={14} strokeWidth={1.5} aria-hidden />
-          </button>
-        )}
-      </div>
+      <SearchField
+        className={styles.search}
+        inputRef={inputRef}
+        label="Filter by name or symbol"
+        placeholder="Filter by name or symbol…"
+        value={draft}
+        onChange={setDraft}
+      />
       <div className={styles.chips} role="group" aria-label="Filters">
         {filterIdsFor(country).map((id) => (
           <ToggleChip key={id} pressed={active.includes(id)} onPressedChange={() => toggleFilter(id)}>

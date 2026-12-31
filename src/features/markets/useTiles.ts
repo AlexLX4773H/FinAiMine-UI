@@ -14,7 +14,11 @@ export type TileId =
   | 'portfolio.map'
   | 'portfolio.sentiment'
   | 'portfolio.model'
-  | 'portfolio.holdings';
+  | 'portfolio.holdings'
+  | 'predictions.live'
+  | 'predictions.backtest'
+  | 'predictions.history'
+  | 'predictions.latest';
 
 const closedIn = (prefs: PrefsState): string[] => (Array.isArray(prefs.tilesClosed) ? prefs.tilesClosed : []);
 
@@ -28,7 +32,7 @@ export function withTile(prefs: PrefsState, id: TileId, open: boolean): PrefsSta
 }
 
 /**
- * Which Markets and My Portfolio panels are minimised, from the saved prefs: the ones named in `tilesClosed`.
+ * Which Markets, My Portfolio and Predictions panels are minimised, from the saved prefs: the ones named in `tilesClosed`.
  * Unrelated and unknown ids are preserved for newer versions and temporarily unavailable panels.
  */
 export function useTiles() {

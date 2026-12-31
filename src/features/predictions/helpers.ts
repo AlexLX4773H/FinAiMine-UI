@@ -1,6 +1,7 @@
 import type {
   PredictionBoardModel,
   PredictionHorizonId,
+  PredictionLatestGuess,
   PredictionPrevious,
   PredictionReason,
   PredictionResult,
@@ -32,6 +33,25 @@ export function guessWord(guess: Guess, country: CountryId): 'Up' | 'Down' | 'No
 
 export function flatNote(count: number, total: number, format: NumberText): string {
   return `For ${format(count)} of the ${format(total)} stocks the model sees no difference from their usual move. They are in neither list.`;
+}
+
+/** Whether part of the symbol or the company name is `query`. Most US sites write `BRK.B`; its symbol here is `BRK-B`. */
+export function matchesGuess(
+  guess: Pick<PredictionLatestGuess, 'symbol' | 'name'>,
+  query: string,
+  country: CountryId,
+): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const symbol = guess.symbol.toLowerCase();
+  if (symbol.includes(needle) || guess.name.toLowerCase().includes(needle)) return true;
+  return country === 'us' && symbol.includes(needle.replace('.', '-'));
+}
+
+export function matchCountNote(matched: number, total: number, format: NumberText = num): string {
+  const noun = total === 1 ? 'guess' : 'guesses';
+  const verb = matched === 1 ? 'matches' : 'match';
+  return `${format(matched)} of ${format(total)} ${noun} ${verb}`;
 }
 
 export interface DirectionConcentration {

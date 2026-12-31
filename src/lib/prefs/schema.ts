@@ -93,7 +93,7 @@ export interface PrefsState {
    */
   sectionsClosed?: string[];
   /**
-   * Markets and My Portfolio panels the user has minimised (their stable tile ids). Absent in older saved prefs,
+   * Markets, My Portfolio and Predictions panels the user has minimised (their stable tile ids). Absent in older saved prefs,
    * so read it as `?? []` (all open) and keep unknown ids for newer versions or unavailable panels.
    */
   tilesClosed?: string[];

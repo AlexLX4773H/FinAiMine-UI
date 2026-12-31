@@ -41,11 +41,13 @@ test('predictions page renders leaderboard, latest guesses, stock history and no
   await expect(history).toBeInViewport();
   await expect(page.getByText('A later run the same day; the first one counts')).toBeVisible();
 
-  const boardBox = await page.getByRole('heading', { level: 2, name: /Models ·/ }).boundingBox();
+  const liveBox = await page.getByRole('heading', { level: 2, name: /^Real guesses ·/ }).boundingBox();
+  const btBox = await page.getByRole('heading', { level: 2, name: /^Tested on past prices ·/ }).boundingBox();
   const historyBox = await history.boundingBox();
-  const latestBox = await page.getByRole('heading', { level: 2, name: /Latest guesses ·/ }).boundingBox();
-  expect(boardBox && historyBox && latestBox).toBeTruthy();
-  expect(historyBox!.y).toBeGreaterThan(boardBox!.y);
+  const latestBox = await page.getByRole('heading', { level: 2, name: /^Latest guesses ·/ }).boundingBox();
+  expect(liveBox && btBox && historyBox && latestBox).toBeTruthy();
+  expect(btBox!.y).toBeGreaterThan(liveBox!.y);
+  expect(historyBox!.y).toBeGreaterThan(btBox!.y);
   expect(historyBox!.y).toBeLessThan(latestBox!.y);
 
   // Save screenshot of the opened history when SHOT_DIR is provided (desktop only).
@@ -89,6 +91,102 @@ test('predictions page has no horizontal overflow from 320px to 1600px', async (
       )
       .toBeLessThanOrEqual(0);
   }
+});
+
+test('predictions cards minimise persistently, have no overflow at 320px and 1440px, and pass axe with search active', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/predictions');
+  await expect(page.getByRole('table', { name: 'Real guesses' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Tested on past prices' })).toBeVisible();
+
+  // Open history so all four section cards are present.
+  const shotWidth = page.viewportSize()?.width;
+  if (process.env.SHOT_DIR && (shotWidth === 1440 || shotWidth === 390)) {
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/predictions-open-top-${shotWidth}.png`, fullPage: true });
+  }
+  const firstStockBtn = page.getByRole('list', { name: 'Going up' }).getByRole('button').first();
+  const firstSymbol = (await firstStockBtn.textContent())?.trim() ?? '';
+  await firstStockBtn.click();
+  await expect(page.getByRole('region', { name: /guess history/i })).toBeVisible();
+
+  if (process.env.SHOT_DIR && (shotWidth === 1440 || shotWidth === 390)) {
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/predictions-open-${shotWidth}.png` });
+  }
+
+  // Search active: run axe check and verify overflow at 320px and 1440px while open.
+  const latestRegion = page.getByRole('region', { name: /^Latest guesses ·/ });
+  const search = latestRegion.getByRole('searchbox', { name: 'Search guesses' });
+  await search.fill(firstSymbol);
+  await expect(latestRegion.getByRole('status')).toHaveText(/of \d+ guesses match/);
+
+  if (process.env.SHOT_DIR && (shotWidth === 1440 || shotWidth === 390)) {
+    await latestRegion.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/predictions-search-${shotWidth}.png`, fullPage: true });
+  }
+
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(
+        () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        { message: `open overflow at ${width}px` },
+      )
+      .toBeLessThanOrEqual(0);
+  }
+
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(
+    violations
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .map((v) => ({ id: v.id, targets: v.nodes.slice(0, 5).map((n) => n.target.join(' ')) })),
+  ).toEqual([]);
+
+  // Minimise every section card, reload, and verify all stay minimised.
+  await page.getByRole('button', { name: 'Minimise Real guesses' }).click();
+  await page.getByRole('button', { name: 'Minimise Tested on past prices' }).click();
+  await page.getByRole('button', { name: 'Minimise Guess history' }).click();
+  await page.getByRole('button', { name: 'Minimise Latest guesses' }).click();
+
+  await expect(page.getByRole('button', { name: 'Open Real guesses' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Open Tested on past prices' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Open Guess history' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Open Latest guesses' })).toHaveAttribute('aria-expanded', 'false');
+
+  // Every minimised card stays full width (no flex-column shrink from align-self: start).
+  if (process.env.SHOT_DIR && (shotWidth === 1440 || shotWidth === 390)) {
+    await page.setViewportSize({ width: shotWidth, height: 900 });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/predictions-minimised-${shotWidth}.png` });
+  }
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(
+        () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        { message: `minimised overflow at ${width}px` },
+      )
+      .toBeLessThanOrEqual(0);
+    for (const name of [/^Real guesses ·/, /^Tested on past prices ·/, /guess history/i, /^Latest guesses ·/]) {
+      await expect
+        .poll(
+          async () => (await page.getByRole('region', { name }).boundingBox())?.width ?? 0,
+          { message: `minimised card width for ${name} at ${width}px` },
+        )
+        .toBeGreaterThan(240);
+    }
+  }
+
+  // Wait for the debounced preference save (500ms) before reloading.
+  await page.waitForTimeout(800);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Predictions' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open Real guesses' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Open Tested on past prices' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Open Guess history' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Open Latest guesses' })).toHaveAttribute('aria-expanded', 'false');
+  expect(errors).toEqual([]);
 });
 
 test('stock chart switches to 1D intraday view without errors or overflow', async ({ page }) => {

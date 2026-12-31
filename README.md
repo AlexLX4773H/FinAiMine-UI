@@ -25,7 +25,7 @@ It holds no market data itself. It is a React app served by nginx, which passes 
 | **Funds** | NAV history and returns for tracked mutual funds |
 | **Funds Calculator** | Past-performance and expected-return calculators for mutual fund SIPs and lump sums, with Direct vs Regular comparison |
 | **News** | Recent headlines with a sentiment label |
-| **Predictions** | Model picker across Market-wide (`pooled-gb`), Stock-specific (`stock-gb`), Sector peers (`sector-gb`) and historical models, leaderboard (real guesses kept separate from past-price tests), latest up/down guesses across horizons (`1D` to `1Y`) with a plain note when most guesses point the same way, and per-stock guess history (when enabled for your account) |
+| **Predictions** | Model picker across Market-wide (`pooled-gb`), Stock-specific (`stock-gb`), Sector peers (`sector-gb`) and historical models, separate **Real guesses** and **Tested on past prices** cards, **Latest guesses** across horizons (`1D` to `1Y`) with search by symbol or company name (and a plain note when most guesses point the same way), and per-stock **Guess history** (when enabled for your account). Every section card has a top-right arrow to minimise or reopen it, saved per account |
 | **Watchlist** | Your own list of stocks and funds, also docked beside every page |
 | **Tracking** | Search for a stock, ETF or fund that isn't tracked yet, ask for it to be added, and follow the request. Upload a holdings file to ask for many at once |
 | **Assistant** | Ask questions in plain language and see which data was looked up |

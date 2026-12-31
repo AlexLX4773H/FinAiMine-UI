@@ -6,6 +6,11 @@
   padding: var(--space-6) var(--space-6) var(--space-7);
 }
 
+/* PanelFrame sets align-self: start when minimised (for Markets/Portfolio grids); keep flex-column cards full width. */
+.page > section[data-closed='true'] {
+  align-self: stretch;
+}
+
 .header {
   display: flex;
   flex-wrap: wrap;
@@ -197,35 +202,21 @@
   font-weight: 500;
 }
 
-.groups {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  min-width: 0;
-}
-
-.groups > section {
-  min-width: 0;
-}
-
-.groupHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
+.boardMeta {
   margin: 0 0 var(--space-2);
+  color: var(--silver-dim);
+  font-size: var(--t-xs);
+  line-height: var(--t-xs-lh);
+  font-variant-numeric: tabular-nums;
 }
 
-.groupTitle {
-  margin: 0;
-  color: var(--platinum);
-  font-size: var(--t-base);
-  line-height: var(--t-base-lh);
-  font-weight: 600;
+.latestSearch {
+  width: 260px;
+  max-width: 100%;
 }
 
-.groupMeta {
+.searchStatus {
+  margin: 0 0 var(--space-3);
   color: var(--silver-dim);
   font-size: var(--t-xs);
   line-height: var(--t-xs-lh);
@@ -552,12 +543,17 @@
 .stockActions {
   display: flex;
   align-items: center;
+  min-height: 28px;
   gap: var(--space-3);
 }
 
 .historySlot {
   min-height: 220px;
   scroll-margin-top: var(--space-4);
+}
+
+.historySlot[data-closed='true'] {
+  min-height: 0;
 }
 
 .textLink {

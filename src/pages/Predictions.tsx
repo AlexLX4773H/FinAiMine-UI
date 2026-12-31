@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useCountry } from '../app/country/CountryContext';
 import { EmptyState } from '../components/EmptyState';
 import { PanelError } from '../components/PanelError';
 import { RangePicker, type RangePickerOption } from '../components/RangePicker';
-import { Skeleton } from '../components/Skeleton';
 import type { PredictionHorizonId } from '../data/contract';
 import { ActionError } from '../data/errors';
 import { useMe, usePredictionsBoard, usePredictionsLatest, usePredictionsStock } from '../data/queries';
 import { canSeePredictions } from '../data/session';
+import { useTiles } from '../features/markets/useTiles';
 import { NOT_ADVICE, PREDICTION_DRIFT_NOTE } from '../features/predictions/helpers';
 import { LatestGuessesPanel } from '../features/predictions/LatestGuessesPanel';
 import { LeaderboardPanel } from '../features/predictions/LeaderboardPanel';
@@ -28,7 +29,19 @@ function scrollBehavior(): ScrollBehavior {
 export default function Predictions() {
   const me = useMe().data;
   const allowed = canSeePredictions(me);
+  const { id: country } = useCountry();
+  const tiles = useTiles();
+  const historyOpen = tiles.isOpen('predictions.history');
   const [params, setParams] = useSearchParams();
+  const [search, setSearch] = useState('');
+  const prevCountryRef = useRef(country);
+
+  useEffect(() => {
+    if (prevCountryRef.current !== country) {
+      prevCountryRef.current = country;
+      setSearch('');
+    }
+  }, [country]);
 
   const board = usePredictionsBoard(allowed);
   const horizons = useMemo(
@@ -78,6 +91,7 @@ export default function Predictions() {
     pendingPickRef.current = true;
     initialDeepLinkRef.current = false;
     restoreStockRef.current = null;
+    if (!historyOpen) tiles.setOpen('predictions.history', true);
     updateParams({ stock: symbol });
     setPickSeq((n) => n + 1);
   };
@@ -93,6 +107,7 @@ export default function Predictions() {
   useEffect(() => {
     if (!showHistorySlot) return;
     if (pendingPickRef.current) {
+      if (!historyOpen) return;
       pendingPickRef.current = false;
       historySlotRef.current?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'start' });
       historyHeadingRef.current?.focus({ preventScroll: true });
@@ -100,7 +115,7 @@ export default function Predictions() {
       initialDeepLinkRef.current = false;
       historySlotRef.current?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'start' });
     }
-  }, [showHistorySlot, stock, pickSeq]);
+  }, [showHistorySlot, stock, pickSeq, historyOpen]);
 
   useEffect(() => {
     if (stock !== null || restoreStockRef.current === null) return;
@@ -183,23 +198,22 @@ export default function Predictions() {
 
       {board.isError && !board.data ? (
         <PanelError error={board.error} onRetry={() => void board.refetch()} />
-      ) : !board.data ? (
-        <Skeleton height={260} />
-      ) : board.data.models.length === 0 ? (
+      ) : board.data && board.data.models.length === 0 ? (
         <EmptyState title="No prediction models yet">Models appear here once a run finishes.</EmptyState>
       ) : (
         <LeaderboardPanel
-          models={board.data.models}
+          models={board.data?.models ?? []}
           horizon={horizon}
           experimental={Boolean(currentHorizon?.experimental)}
           selectedModel={model ?? ''}
+          loading={!board.data}
           onSelectModel={(id) => updateParams({ model: id })}
           onRetry={() => void board.refetch()}
         />
       )}
 
       {showHistorySlot && stock && (
-        <div ref={historySlotRef} className={styles.historySlot}>
+        <div ref={historySlotRef} className={styles.historySlot} data-closed={historyOpen ? undefined : 'true'}>
           <StockPredictionsPanel
             symbol={stock}
             horizon={horizon}
@@ -224,16 +238,18 @@ export default function Predictions() {
             ) : (
               <PanelError error={latest.error} onRetry={() => void latest.refetch()} />
             )
-          ) : latestData ? (
+          ) : (
             <LatestGuessesPanel
               latest={latestData}
+              horizon={horizon}
               modelLabel={selectedModel?.label}
+              loading={!latestData}
+              search={search}
+              onSearchChange={setSearch}
               selectedStock={stock}
               onSelectStock={handleSelectStock}
               onRetry={() => void latest.refetch()}
             />
-          ) : (
-            <Skeleton height={280} />
           )}
         </div>
       )}

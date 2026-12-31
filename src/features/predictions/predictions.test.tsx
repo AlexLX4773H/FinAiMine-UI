@@ -1,12 +1,15 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActionError } from '../../data/errors';
-import type { PredictionLatest, PredictionLatestGuess } from '../../data/contract';
+import type { PredictionBoard, PredictionLatest, PredictionLatestGuess } from '../../data/contract';
 import { createSampleSource } from '../../data/sample/generate';
+import { defaultFor } from '../../lib/prefs/schema';
 import Predictions from '../../pages/Predictions';
 import { renderApp, setWidth } from '../../test/harness';
-import { concentrationNote, directionConcentration, formatPreviousGuess, guessWord, PREDICTION_DRIFT_NOTE, rankModels } from './helpers';
+import { createMemoryStore } from '../../test/memoryStore';
+import { concentrationNote, directionConcentration, formatPreviousGuess, guessWord, matchesGuess, PREDICTION_DRIFT_NOTE, rankModels } from './helpers';
 
 const source = vi.hoisted(() => ({
   me: vi.fn(),
@@ -63,8 +66,12 @@ describe('Predictions page', () => {
     await user.click(within(active).getByRole('button', { name: 'Stock-specific' }));
     // Previous Market-wide latest guesses must not remain visible while Stock-specific loads.
     expect(screen.queryByRole('heading', { level: 2, name: /Latest guesses · Market-wide/ })).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: /Latest guesses · Stock-specific · 1D/ })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Going up' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Going down' })).toBeNull();
     resolveNext(await sample.predictionsLatest({ model: 'stock-gb', horizon: '1D' }));
     expect(await screen.findByRole('heading', { level: 2, name: /Latest guesses · Stock-specific · 1D/ })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Going up' })).toBeInTheDocument();
   });
 
   it('preserves historical model deep links', async () => {
@@ -105,10 +112,12 @@ describe('Predictions page', () => {
     expect(historyHeading).toHaveFocus();
     expect(scrollSpy).toHaveBeenCalled();
 
-    // History sits directly after leaderboard and before Latest guesses.
-    const boardHeading = screen.getByRole('heading', { level: 2, name: /Models ·/ });
-    const latestHeading = screen.getByRole('heading', { level: 2, name: /Latest guesses ·/ });
-    expect(boardHeading.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // History sits directly after Real guesses and Tested on past prices, and before Latest guesses.
+    const liveHeading = screen.getByRole('heading', { level: 2, name: /^Real guesses ·/ });
+    const btHeading = screen.getByRole('heading', { level: 2, name: /^Tested on past prices ·/ });
+    const latestHeading = screen.getByRole('heading', { level: 2, name: /^Latest guesses ·/ });
+    expect(liveHeading.compareDocumentPosition(btHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(btHeading.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(history.compareDocumentPosition(latestHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     expect(within(history).getAllByText('Right').length).toBeGreaterThan(0);
@@ -189,11 +198,95 @@ describe('Predictions page', () => {
     }
 
     await renderApp(<Predictions />, { path: '/predictions' });
-    const btHeading = await screen.findByRole('heading', { name: 'Tested on past prices' });
+    const btHeading = await screen.findByRole('heading', { level: 2, name: /^Tested on past prices ·/ });
     const btSection = btHeading.closest('section') as HTMLElement;
     expect(within(btSection).getByText(/24 periods · 1 Dec 2025 – 30 Nov 2026 · Separate from real guesses/)).toBeInTheDocument();
     expect(within(btSection).queryByText(/\b0 days\b/i)).toBeNull();
     expect(within(btSection).queryByText(/\b0 stocks\b/i)).toBeNull();
+  });
+
+  it('minimises and reopens each card independently, saves tile ids, and avoids flashing skeletons when minimised', async () => {
+    const store = createMemoryStore();
+    const user = userEvent.setup();
+    const first = await renderApp(<Predictions />, { path: '/predictions?stock=RELIANCE', controller: store.controller });
+    await screen.findByRole('table', { name: 'Real guesses' });
+    await screen.findByRole('table', { name: 'Tested on past prices' });
+    await screen.findByRole('region', { name: /guess history/i });
+    await screen.findByRole('list', { name: 'Going up' });
+
+    // Every section card has its own arrow; the model picker does not.
+    const picker = screen.getByRole('group', { name: 'Prediction model' });
+    expect(within(picker).queryByRole('button', { name: /^Minimise / })).toBeNull();
+
+    // Minimise Real guesses only.
+    await user.click(screen.getByRole('button', { name: 'Minimise Real guesses' }));
+    expect(screen.getByRole('button', { name: 'Open Real guesses' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('table', { name: 'Real guesses' })).toBeNull();
+    expect(screen.getByRole('table', { name: 'Tested on past prices' })).toBeInTheDocument();
+
+    // Minimise Tested on past prices, Guess history, Latest guesses.
+    await user.click(screen.getByRole('button', { name: 'Minimise Tested on past prices' }));
+    await user.click(screen.getByRole('button', { name: 'Minimise Guess history' }));
+    await user.click(screen.getByRole('button', { name: 'Minimise Latest guesses' }));
+    expect(screen.queryByRole('searchbox', { name: 'Search guesses' })).toBeNull();
+
+    await act(async () => {
+      await store.controller.flushAll();
+    });
+    const saved = store.puts.filter((p) => p.key === 'prefs').pop()?.value as { tilesClosed?: string[] } | undefined;
+    expect(saved?.tilesClosed).toEqual([
+      'predictions.live',
+      'predictions.backtest',
+      'predictions.history',
+      'predictions.latest',
+    ]);
+
+    // Reopen only Real guesses and verify the others stay minimised.
+    await user.click(screen.getByRole('button', { name: 'Open Real guesses' }));
+    expect(screen.getByRole('table', { name: 'Real guesses' })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Tested on past prices' })).toBeNull();
+    first.unmount();
+
+    // Remount with the board still loading: minimised score cards keep their frames with no skeleton inside.
+    let resolveBoard!: (v: PredictionBoard) => void;
+    source.predictionsBoard.mockImplementationOnce(() => new Promise<PredictionBoard>((resolve) => { resolveBoard = resolve; }));
+    const loadingStore = createMemoryStore();
+    loadingStore.seed('prefs', { ...defaultFor('prefs'), tilesClosed: ['predictions.live', 'predictions.backtest'] });
+    const loadingView = await renderApp(<Predictions />, { path: '/predictions', controller: loadingStore.controller });
+    expect(loadingView.container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open Real guesses' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Open Tested on past prices' })).toHaveAttribute('aria-expanded', 'false');
+    resolveBoard(await sample.predictionsBoard());
+    await screen.findByRole('list', { name: 'Going up' });
+  });
+
+  it('opens a minimised history card and focuses its heading when picking a stock, but leaves it minimised on a ?stock= deep link', async () => {
+    const user = userEvent.setup();
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    const store = createMemoryStore();
+    store.seed('prefs', { ...defaultFor('prefs'), tilesClosed: ['predictions.history'] });
+
+    const first = await renderApp(<Predictions />, { path: '/predictions?stock=RELIANCE', controller: store.controller });
+    const deepHistory = await screen.findByRole('region', { name: /guess history/i });
+    expect(deepHistory).toHaveAttribute('data-closed', 'true');
+    expect(screen.getByRole('button', { name: 'Open Guess history' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(deepHistory).getByRole('heading', { level: 2 })).not.toHaveFocus();
+    expect(deepHistory.parentElement).toHaveAttribute('data-closed', 'true');
+    first.unmount();
+
+    // Picking a stock from Latest guesses opens the minimised history card and focuses its heading.
+    const secondStore = createMemoryStore();
+    secondStore.seed('prefs', { ...defaultFor('prefs'), tilesClosed: ['predictions.history'] });
+    await renderApp(<Predictions />, { path: '/predictions?stock=RELIANCE', controller: secondStore.controller });
+    const up = await screen.findByRole('list', { name: 'Going up' });
+    await user.click(within(up).getAllByRole('button')[0]);
+    const opened = await screen.findByRole('region', { name: /guess history/i });
+    expect(opened).not.toHaveAttribute('data-closed');
+    expect(opened.parentElement).not.toHaveAttribute('data-closed');
+    expect(screen.getByRole('button', { name: 'Minimise Guess history' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(opened).getByRole('heading', { level: 2 })).toHaveFocus();
   });
 });
 
@@ -371,6 +464,189 @@ describe('directionConcentration and concentration note', () => {
       expect(guessWord({ direction: 'DOWN', predicted_return_pct: -0.01 }, 'us')).toBe('Down');
       expect(formatPreviousGuess({ ...zero, as_of_date: '2026-12-08' } as never, 'us')).toBe('was no change');
       expect(formatPreviousGuess({ ...zero, as_of_date: '2026-12-08' } as never, 'in')).toBe('was up 0.0%');
+    });
+  });
+
+  describe('Latest guesses search', () => {
+    const namedGuess = (symbol: string, name: string, dir: 'UP' | 'DOWN', pct: number): PredictionLatestGuess => ({
+      ...guess(symbol, dir, pct),
+      name,
+    });
+
+    it('matches symbol, company name, and BRK.B for BRK-B on US only', () => {
+      const brk = { symbol: 'BRK-B', name: 'Berkshire Hathaway Inc.' };
+      expect(matchesGuess(brk, '  brk-b ', 'us')).toBe(true);
+      expect(matchesGuess(brk, 'BRK.B', 'us')).toBe(true);
+      expect(matchesGuess(brk, 'BRK.', 'us')).toBe(true);
+      expect(matchesGuess(brk, 'brk.b', 'us')).toBe(true);
+      expect(matchesGuess(brk, 'hathaway', 'us')).toBe(true);
+      expect(matchesGuess(brk, 'BRK.B', 'in')).toBe(false);
+    });
+
+    it('filters over hidden rows beyond 50, preserves order, handles Show all only over 100, and handles empty/no-match states', async () => {
+      const user = userEvent.setup();
+      const rows: PredictionLatestGuess[] = [
+        ...Array.from({ length: 120 }, (_, i) =>
+          namedGuess(
+            `UP${String(i + 1).padStart(3, '0')}`,
+            i === 115 ? 'Special Hidden Motors' : `Alpha Corp ${i + 1}`,
+            'UP',
+            5 - i * 0.01,
+          ),
+        ),
+        namedGuess('DOWN1', 'Beta Systems', 'DOWN', -2.1),
+      ];
+      source.predictionsLatest.mockImplementation(async () => makeLatest('stock-gb', rows));
+
+      await renderApp(<Predictions />, { path: '/predictions?model=stock-gb' });
+      const search = await screen.findByRole('searchbox', { name: 'Search guesses' });
+      expect(search).toHaveAttribute('placeholder', 'Symbol or company name');
+      expect(screen.getByText('120 of the 121 guesses shown point up for this period.')).toBeInTheDocument();
+
+      // Match a hidden row beyond the first 50.
+      await user.type(search, 'hidden');
+      expect(screen.getByRole('status')).toHaveTextContent('1 of 121 guesses matches');
+      const up = screen.getByRole('list', { name: 'Going up' });
+      expect(within(up).getAllByRole('listitem')).toHaveLength(1);
+      expect(within(up).getByRole('button', { name: 'UP116' })).toBeInTheDocument();
+      // Empty column while searching says "No match here.", not "No stocks guessed down."
+      expect(screen.getByText('No match here.')).toBeInTheDocument();
+      expect(screen.queryByText('No stocks guessed down.')).toBeNull();
+      // Concentration note still describes ALL guesses.
+      expect(screen.getByText('120 of the 121 guesses shown point up for this period.')).toBeInTheDocument();
+
+      // Clear button resets text and returns focus to the input.
+      await user.click(screen.getByRole('button', { name: 'Clear search' }));
+      expect(search).toHaveValue('');
+      expect(search).toHaveFocus();
+      expect(screen.queryByRole('status')).toBeNull();
+
+      // Filtered list still over 100 keeps "Show all N"; <= 100 drops it.
+      await user.type(search, 'Alpha');
+      expect(screen.getByRole('status')).toHaveTextContent('119 of 121 guesses match');
+      expect(screen.getByRole('button', { name: 'Show all 119' })).toBeInTheDocument();
+      const firstTwo = within(screen.getByRole('list', { name: 'Going up' }))
+        .getAllByRole('button')
+        .slice(0, 2)
+        .map((b) => b.textContent);
+      expect(firstTwo).toEqual(['UP001', 'UP002']);
+
+      await user.click(screen.getByRole('button', { name: 'Clear search' }));
+      await user.type(search, 'Beta');
+      expect(screen.getByRole('status')).toHaveTextContent('1 of 121 guesses matches');
+      expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
+
+      // Zero matches shows single line instead of two empty columns.
+      await user.click(screen.getByRole('button', { name: 'Clear search' }));
+      await user.type(search, 'xyz');
+      expect(screen.getByRole('status')).toHaveTextContent('0 of 121 guesses match');
+      expect(screen.getByText('No guesses match "xyz".')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Going up' })).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Going down' })).toBeNull();
+      expect(screen.getByText('120 of the 121 guesses shown point up for this period.')).toBeInTheDocument();
+    });
+
+    it('unfolds US No change group when it has matches, hides it when it has none, and finds BRK.B', async () => {
+      const user = userEvent.setup();
+      source.me.mockResolvedValue({ username: 'writer', role: 'writer', predictions: true, us_access: true });
+      const rows: PredictionLatestGuess[] = [
+        namedGuess('BRK-B', 'Berkshire Hathaway Inc.', 'UP', 0),
+        namedGuess('FLAT2', 'Flat Co Two', 'DOWN', 0),
+        namedGuess('AAPL', 'Apple Inc.', 'UP', 1.5),
+      ];
+      source.predictionsLatest.mockImplementation(async () => makeLatest('pooled-gb', rows));
+
+      await renderApp(<Predictions />, { path: '/us/predictions' });
+      const search = await screen.findByRole('searchbox', { name: 'Search guesses' });
+      const summaryText = 'For 2 of the 3 stocks the model sees no difference from their usual move. They are in neither list.';
+      expect(screen.getByText(summaryText).closest('details')).not.toHaveAttribute('open');
+
+      await user.type(search, 'BRK.B');
+      expect(screen.getByRole('status')).toHaveTextContent('1 of 3 guesses matches');
+      const details = screen.getByText(summaryText).closest('details');
+      expect(details).toHaveAttribute('open');
+      expect(within(screen.getByRole('list', { name: 'No change' })).getByRole('button', { name: 'BRK-B' })).toBeInTheDocument();
+
+      // When only moving stocks match, No change group is hidden.
+      await user.click(screen.getByRole('button', { name: 'Clear search' }));
+      await user.type(search, 'AAPL');
+      expect(screen.getByRole('status')).toHaveTextContent('1 of 3 guesses matches');
+      expect(screen.queryByText(summaryText)).toBeNull();
+
+      // Clearing search brings No change group back folded.
+      await user.click(screen.getByRole('button', { name: 'Clear search' }));
+      expect(screen.getByText(summaryText).closest('details')).not.toHaveAttribute('open');
+    });
+
+    it('keeps search text and input focus mounted while changing model/horizon, clears on country switch', async () => {
+      const user = userEvent.setup();
+      source.me.mockResolvedValue({ username: 'writer', role: 'writer', predictions: true, us_access: true });
+      const sampleRows = [
+        namedGuess('RELIANCE', 'Reliance Industries', 'UP', 1.4),
+        namedGuess('INFY', 'Infosys Ltd', 'DOWN', -0.9),
+      ];
+      source.predictionsLatest.mockImplementation(async (p) =>
+        makeLatest(p?.model ?? 'pooled-gb', sampleRows, (p?.horizon ?? '1D') as '1D' | '3M'),
+      );
+
+      function WithSwitch() {
+        const nav = useNavigate();
+        return (
+          <>
+            <button type="button" onClick={() => void nav('/us/predictions')}>
+              Switch to US
+            </button>
+            <Predictions />
+          </>
+        );
+      }
+
+      await renderApp(<WithSwitch />, { path: '/predictions' });
+      const search = await screen.findByRole('searchbox', { name: 'Search guesses' });
+      await user.type(search, 'INFY');
+      expect(search).toHaveFocus();
+
+      let resolveNext!: (v: PredictionLatest) => void;
+      source.predictionsLatest.mockImplementationOnce(
+        () =>
+          new Promise<PredictionLatest>((resolve) => {
+            resolveNext = resolve;
+          }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Stock-specific' }));
+      // Same input element remains mounted with the text while Stock-specific loads.
+      expect(screen.getByRole('searchbox', { name: 'Search guesses' })).toBe(search);
+      expect(search).toHaveValue('INFY');
+      expect(screen.queryByRole('list', { name: 'Going down' })).toBeNull();
+      expect(screen.getByRole('heading', { level: 2, name: 'Latest guesses · Stock-specific · 1D' })).toBeInTheDocument();
+
+      // Refocus and verify changing horizon keeps the input mounted and focused while loading.
+      search.focus();
+      resolveNext(makeLatest('stock-gb', sampleRows, '1D'));
+      await screen.findByRole('list', { name: 'Going down' });
+
+      let resolveHorizon!: (v: PredictionLatest) => void;
+      source.predictionsLatest.mockImplementationOnce(
+        () =>
+          new Promise<PredictionLatest>((resolve) => {
+            resolveHorizon = resolve;
+          }),
+      );
+      search.focus();
+      await user.keyboard('{Enter}');
+      await act(async () => {
+        screen.getByRole('radio', { name: '3M' }).click();
+      });
+      expect(screen.getByRole('searchbox', { name: 'Search guesses' })).toBe(search);
+      expect(search).toHaveValue('INFY');
+      expect(search).toHaveFocus();
+      resolveHorizon(makeLatest('stock-gb', sampleRows, '3M'));
+      await screen.findByRole('list', { name: 'Going down' });
+      expect(search).toHaveValue('INFY');
+
+      // Switching country clears the search text.
+      await user.click(screen.getByRole('button', { name: 'Switch to US' }));
+      expect(await screen.findByRole('searchbox', { name: 'Search guesses' })).toHaveValue('');
     });
   });
 });

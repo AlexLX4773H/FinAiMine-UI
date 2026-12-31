@@ -1,14 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useCountry } from '../../app/country/CountryContext';
 import button from '../../components/button.module.css';
 import { Change } from '../../components/Change';
 import { CompanyLogo } from '../../components/CompanyLogo';
 import { EmptyState } from '../../components/EmptyState';
-import type { PredictionLatest, PredictionLatestGuess } from '../../data/contract';
+import { SearchField } from '../../components/SearchField';
+import { Skeleton } from '../../components/Skeleton';
+import type { PredictionHorizonId, PredictionLatest, PredictionLatestGuess } from '../../data/contract';
 import { dateSeenFrom, shortDate } from '../../lib/format';
 import { useMoney, type MoneyFormatters } from '../../lib/money';
 import { PanelFrame } from '../markets/Panel';
-import { concentrationNote, directionConcentration, flatNote, formatPreviousGuess, guessWord, isFlatGuess } from './helpers';
+import {
+  concentrationNote,
+  directionConcentration,
+  flatNote,
+  formatPreviousGuess,
+  guessWord,
+  isFlatGuess,
+  matchCountNote,
+  matchesGuess,
+} from './helpers';
 import styles from './Predictions.module.css';
 
 const COLLAPSE_AFTER = 100;
@@ -23,11 +34,13 @@ const COLUMNS = {
 function GuessColumn({
   way,
   rows,
+  emptyText,
   selectedStock,
   onSelectStock,
 }: {
   way: keyof typeof COLUMNS;
   rows: readonly PredictionLatestGuess[];
+  emptyText?: string;
   selectedStock: string | null;
   onSelectStock: (symbol: string) => void;
 }) {
@@ -58,7 +71,7 @@ function GuessColumn({
         {title}
       </h3>
       {rows.length === 0 ? (
-        <p className={styles.note}>{none}</p>
+        <p className={styles.note}>{emptyText ?? none}</p>
       ) : (
         <>
           <ul className={styles.guessList} aria-label={title}>
@@ -115,65 +128,144 @@ function GuessColumn({
   );
 }
 
+const bySize = (a: PredictionLatestGuess, b: PredictionLatestGuess) =>
+  Math.abs(b.predicted_return_pct) - Math.abs(a.predicted_return_pct) || a.symbol.localeCompare(b.symbol);
+
 /** Side-by-side Going up and Going down lists, each sorted by magnitude descending. */
 export function LatestGuessesPanel({
   latest,
+  horizon,
   modelLabel,
+  loading = false,
+  search,
+  onSearchChange,
   selectedStock,
   onSelectStock,
   onRetry,
 }: {
-  latest: PredictionLatest;
+  latest?: PredictionLatest;
+  horizon: PredictionHorizonId;
   modelLabel?: string;
+  loading?: boolean;
+  search: string;
+  onSearchChange: (value: string) => void;
   selectedStock: string | null;
   onSelectStock: (symbol: string) => void;
   onRetry: () => void;
 }) {
   const money = useMoney();
-  const bySize = (a: PredictionLatestGuess, b: PredictionLatestGuess) =>
-    Math.abs(b.predicted_return_pct) - Math.abs(a.predicted_return_pct) || a.symbol.localeCompare(b.symbol);
   const { id: country } = useCountry();
-  const flat = latest.guesses.filter((g) => isFlatGuess(g, country)).sort(bySize);
-  const moving = latest.guesses.filter((g) => !isFlatGuess(g, country));
-  const goingUp = moving.filter((g) => g.direction === 'UP').sort(bySize);
-  const goingDown = moving.filter((g) => g.direction === 'DOWN').sort(bySize);
-  const selectedIsFlat = flat.some((g) => g.symbol.toUpperCase() === selectedStock?.toUpperCase());
-  const concentration = directionConcentration(goingUp.length, goingDown.length);
-  const runDate = latest.as_of ? shortDate(latest.as_of) : null;
-  const headingParts = ['Latest guesses', modelLabel, latest.horizon, runDate].filter(Boolean);
+  const trimmed = search.trim();
+  const searching = trimmed !== '';
+
+  const { flat, goingUp, goingDown, concentration, selectedIsFlat } = useMemo(() => {
+    const guesses = latest?.guesses ?? [];
+    const nextFlat = guesses.filter((g) => isFlatGuess(g, country)).sort(bySize);
+    const moving = guesses.filter((g) => !isFlatGuess(g, country));
+    const nextUp = moving.filter((g) => g.direction === 'UP').sort(bySize);
+    const nextDown = moving.filter((g) => g.direction === 'DOWN').sort(bySize);
+    const upperSelected = selectedStock?.toUpperCase();
+    return {
+      flat: nextFlat,
+      goingUp: nextUp,
+      goingDown: nextDown,
+      concentration: directionConcentration(nextUp.length, nextDown.length),
+      selectedIsFlat: Boolean(upperSelected && nextFlat.some((g) => g.symbol.toUpperCase() === upperSelected)),
+    };
+  }, [latest, country, selectedStock]);
+
+  const { shownUp, shownDown, shownFlat, matchCount } = useMemo(() => {
+    if (!searching) {
+      return {
+        shownUp: goingUp,
+        shownDown: goingDown,
+        shownFlat: flat,
+        matchCount: goingUp.length + goingDown.length + flat.length,
+      };
+    }
+    const nextUp = goingUp.filter((g) => matchesGuess(g, trimmed, country));
+    const nextDown = goingDown.filter((g) => matchesGuess(g, trimmed, country));
+    const nextFlat = flat.filter((g) => matchesGuess(g, trimmed, country));
+    return {
+      shownUp: nextUp,
+      shownDown: nextDown,
+      shownFlat: nextFlat,
+      matchCount: nextUp.length + nextDown.length + nextFlat.length,
+    };
+  }, [goingUp, goingDown, flat, searching, trimmed, country]);
+
+  const runDate = latest?.as_of ? shortDate(latest.as_of) : null;
+  const headingParts = ['Latest guesses', modelLabel, latest?.horizon ?? horizon, runDate].filter(Boolean);
+  const totalCount = latest?.guesses.length ?? 0;
+  const showFlatGroup = searching ? shownFlat.length > 0 : flat.length > 0;
 
   return (
     <PanelFrame
       name="Latest guesses"
+      tileId="predictions.latest"
+      tileLabel="Latest guesses"
       title={headingParts.join(' \u00B7 ')}
+      action={
+        <SearchField
+          className={styles.latestSearch}
+          value={search}
+          onChange={onSearchChange}
+          label="Search guesses"
+          placeholder="Symbol or company name"
+        />
+      }
       onRetry={onRetry}
     >
-      {latest.guesses.length === 0 ? (
+      {loading || !latest ? (
+        <Skeleton height={240} />
+      ) : latest.guesses.length === 0 ? (
         <EmptyState title="No guesses yet">Guesses appear once a model run finishes for this horizon.</EmptyState>
       ) : (
         <>
           {concentration && (
             <p className={styles.concentrationNote}>{concentrationNote(concentration, latest.model, money.num)}</p>
           )}
-          <div className={styles.split}>
-            <GuessColumn
-              way="up"
-              rows={goingUp}
-              selectedStock={selectedStock}
-              onSelectStock={onSelectStock}
-            />
-            <GuessColumn
-              way="down"
-              rows={goingDown}
-              selectedStock={selectedStock}
-              onSelectStock={onSelectStock}
-            />
-          </div>
-          {flat.length > 0 && (
-            <details className={styles.flat} open={selectedIsFlat || undefined}>
-              <summary>{flatNote(flat.length, latest.guesses.length, money.num)}</summary>
-              <GuessColumn way="flat" rows={flat} selectedStock={selectedStock} onSelectStock={onSelectStock} />
-            </details>
+          {searching && (
+            <p className={styles.searchStatus} role="status">
+              {matchCountNote(matchCount, totalCount, money.num)}
+            </p>
+          )}
+          {searching && matchCount === 0 ? (
+            <p className={styles.note}>{`No guesses match "${trimmed}".`}</p>
+          ) : (
+            <>
+              <div className={styles.split}>
+                <GuessColumn
+                  way="up"
+                  rows={shownUp}
+                  emptyText={searching ? 'No match here.' : undefined}
+                  selectedStock={selectedStock}
+                  onSelectStock={onSelectStock}
+                />
+                <GuessColumn
+                  way="down"
+                  rows={shownDown}
+                  emptyText={searching ? 'No match here.' : undefined}
+                  selectedStock={selectedStock}
+                  onSelectStock={onSelectStock}
+                />
+              </div>
+              {showFlatGroup && (
+                <details
+                  key={searching ? 'search' : 'browse'}
+                  className={styles.flat}
+                  open={searching || selectedIsFlat || undefined}
+                >
+                  <summary>{flatNote(flat.length, totalCount, money.num)}</summary>
+                  <GuessColumn
+                    way="flat"
+                    rows={shownFlat}
+                    selectedStock={selectedStock}
+                    onSelectStock={onSelectStock}
+                  />
+                </details>
+              )}
+            </>
           )}
         </>
       )}

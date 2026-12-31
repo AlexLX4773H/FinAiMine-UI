@@ -1,5 +1,6 @@
 import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
+import { Skeleton } from '../../components/Skeleton';
 import type { PredictionBoardModel, PredictionHorizonId, PredictionScore } from '../../data/contract';
 import { fullDate } from '../../lib/format';
 import { useMoney, type NumberText } from '../../lib/money';
@@ -162,12 +163,35 @@ function backtestGroupMeta(rows: ReadonlyArray<{ score: PredictionScore }>, form
   return parts.join(' \u00B7 ');
 }
 
-/** Two separate score groups (real guesses and past-price tests); never mixed or summed. */
+function ScoreCardTitle({
+  label,
+  horizon,
+  experimental,
+}: {
+  label: string;
+  horizon: PredictionHorizonId;
+  experimental: boolean;
+}) {
+  return (
+    <>
+      {`${label} \u00B7 ${horizon}`}
+      {experimental && (
+        <>
+          {' '}
+          <span className={styles.badge}>Experimental</span>
+        </>
+      )}
+    </>
+  );
+}
+
+/** Two separate score cards (real guesses and past-price tests); never mixed or summed. */
 export function LeaderboardPanel({
   models,
   horizon,
   experimental,
   selectedModel,
+  loading = false,
   onSelectModel,
   onRetry,
 }: {
@@ -175,6 +199,7 @@ export function LeaderboardPanel({
   horizon: PredictionHorizonId;
   experimental: boolean;
   selectedModel: string;
+  loading?: boolean;
   onSelectModel: (id: string) => void;
   onRetry: () => void;
 }) {
@@ -185,60 +210,58 @@ export function LeaderboardPanel({
   const liveDays = liveRows.reduce((max, r) => (r.score.days !== null && r.score.days > max ? r.score.days : max), 0);
 
   return (
-    <PanelFrame
-      name="Leaderboard"
-      title={
-        <>
-          {`Models · ${horizon}`}
-          {experimental && (
-            <>
-              {' '}
-              <span className={styles.badge}>Experimental</span>
-            </>
-          )}
-        </>
-      }
-      onRetry={onRetry}
-    >
-      <div className={styles.groups}>
-        <section aria-labelledby="pred-live-heading">
-          <div className={styles.groupHeader}>
-            <h3 id="pred-live-heading" className={styles.groupTitle}>
-              Real guesses
-            </h3>
-            <span className={styles.groupMeta}>
+    <>
+      <PanelFrame
+        name="Real guesses"
+        tileId="predictions.live"
+        tileLabel="Real guesses"
+        title={<ScoreCardTitle label="Real guesses" horizon={horizon} experimental={experimental} />}
+        onRetry={onRetry}
+      >
+        {loading ? (
+          <Skeleton height={160} />
+        ) : (
+          <>
+            <p className={styles.boardMeta}>
               {liveDays > 0 ? `${money.num(liveDays)} ${liveDays === 1 ? 'day' : 'days'} tracked · Ranked with 30+ counted` : 'Ranked with 30+ counted'}
-            </span>
-          </div>
-          <ScoreTable
-            label="Real guesses"
-            rows={liveRows}
-            selectedModel={selectedModel}
-            onSelectModel={onSelectModel}
-            live
-          />
-        </section>
-
-        <section aria-labelledby="pred-backtest-heading">
-          <div className={styles.groupHeader}>
-            <h3 id="pred-backtest-heading" className={styles.groupTitle}>
-              Tested on past prices
-            </h3>
-            <span className={styles.groupMeta}>{backtestGroupMeta(backtestRows, money.num)}</span>
-          </div>
-          {backtestRows.length > 0 ? (
+            </p>
             <ScoreTable
-              label="Tested on past prices"
-              rows={backtestRows}
+              label="Real guesses"
+              rows={liveRows}
               selectedModel={selectedModel}
               onSelectModel={onSelectModel}
-              live={false}
+              live
             />
-          ) : (
-            <p className={styles.note}>No past-price test results for this horizon.</p>
-          )}
-        </section>
-      </div>
-    </PanelFrame>
+          </>
+        )}
+      </PanelFrame>
+
+      <PanelFrame
+        name="Tested on past prices"
+        tileId="predictions.backtest"
+        tileLabel="Tested on past prices"
+        title={<ScoreCardTitle label="Tested on past prices" horizon={horizon} experimental={experimental} />}
+        onRetry={onRetry}
+      >
+        {loading ? (
+          <Skeleton height={160} />
+        ) : (
+          <>
+            <p className={styles.boardMeta}>{backtestGroupMeta(backtestRows, money.num)}</p>
+            {backtestRows.length > 0 ? (
+              <ScoreTable
+                label="Tested on past prices"
+                rows={backtestRows}
+                selectedModel={selectedModel}
+                onSelectModel={onSelectModel}
+                live={false}
+              />
+            ) : (
+              <p className={styles.note}>No past-price test results for this horizon.</p>
+            )}
+          </>
+        )}
+      </PanelFrame>
+    </>
   );
 }

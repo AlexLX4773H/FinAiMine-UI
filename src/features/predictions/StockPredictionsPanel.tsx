@@ -68,6 +68,8 @@ export function StockPredictionsPanel({
   return (
     <PanelFrame
       name="Stock guess history"
+      tileId="predictions.history"
+      tileLabel="Guess history"
       title={`${titleSymbol} · ${titleHorizon} guess history`}
       headingRef={headingRef}
       headingTabIndex={-1}
