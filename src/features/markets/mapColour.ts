@@ -88,13 +88,8 @@ export function stepsForRange(range: MapRange, asOf?: string | null): StepThresh
   return range === 'YTD' ? RANGE_STEPS[ytdScaleRange(asOf)] : RANGE_STEPS[range];
 }
 
-export function clipPctFor(range: MapRange, asOf?: string | null): number {
-  return stepsForRange(range, asOf)[3];
-}
-
-/** Default 1-day scale constants kept for direct callers. */
+/** Where the default 1-day scale stops deepening. */
 export const CLIP_PCT = RANGE_STEPS['1D'][3];
-export const STEP_FROM: StepThresholds = RANGE_STEPS['1D'];
 
 /** Personal profit-or-loss thresholds: wider than 1D so routine holdings swings stay readable. */
 export const PNL_STEPS: StepThresholds = [2, 10, 25, 50];

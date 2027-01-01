@@ -6,7 +6,6 @@ import { nextSeriesColor } from './indicators/catalog';
 export const MAX_COMPARE = 4;
 /** The Nifty 50 is one id in a layout: a one-click chip, always silver. */
 export const NIFTY_ID = 'nifty50';
-export const NIFTY_LABEL = 'Nifty 50';
 const FUND_PREFIX = 'fund:';
 
 /** Why the popover will not add another series: shown in a tooltip on every control that adds. */

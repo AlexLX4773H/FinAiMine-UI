@@ -9,11 +9,10 @@ interface GrowthChartProps {
   points: readonly GrowthPoint[];
   compareLabel?: string;
   comparePoints?: readonly GrowthPoint[];
-  height?: number;
 }
 
 const BOX = 100;
-const DEFAULT_HEIGHT = 240;
+const PLOT_HEIGHT = 240;
 const MAX_DRAWN_POINTS = 260;
 const TICK_TARGET = 5;
 const READOUT_HALF_WIDTH = 78;
@@ -71,7 +70,6 @@ export function GrowthChart({
   points,
   compareLabel,
   comparePoints,
-  height = DEFAULT_HEIGHT,
 }: GrowthChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -137,7 +135,7 @@ export function GrowthChart({
 
   return (
     <div className={styles.wrap}>
-      <div className={styles.chart} style={{ '--plot-h': `${height}px` } as CSSProperties}>
+      <div className={styles.chart} style={{ '--plot-h': `${PLOT_HEIGHT}px` } as CSSProperties}>
         <div className={styles.yAxis} aria-hidden="true">
           {ticks.map((t) => (
             <span key={t.value} className={styles.tick} style={{ top: `${t.y}%` }}>

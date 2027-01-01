@@ -20,24 +20,3 @@ export function isActive(phase: RunState['phase']): boolean {
     }
   }
 }
-
-/** A turn that has finished one way or another. */
-export function isEnded(phase: RunState['phase']): boolean {
-  switch (phase) {
-    case 'done':
-    case 'stopped':
-    case 'failed':
-      return true;
-    case 'idle':
-    case 'sending':
-    case 'queued':
-    case 'loading_model':
-    case 'thinking':
-    case 'writing':
-      return false;
-    default: {
-      const _exhaustive: never = phase;
-      return _exhaustive;
-    }
-  }
-}

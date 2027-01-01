@@ -3,7 +3,7 @@ import { useCountry } from '../../app/country/CountryContext';
 import type { PrefStatus, PrefsController, SaveFailure, Updater } from './controller';
 import { defaultFor, keyForCountry, type CountryPrefKey, type StateKey, type StateValue, type UsPrefsState } from './schema';
 
-export type { PrefStatus, SaveFailure, SaveFailureKind, Updater } from './controller';
+export type { PrefStatus, SaveFailure, Updater } from './controller';
 
 /** Null until the signed-in user is known (and, in server mode, until local state has moved to the server). */
 export const PrefsContext = createContext<PrefsController | null>(null);
@@ -99,10 +99,4 @@ export function useCountryPref<K extends CountryPrefKey>(
     PrefStatus,
     boolean,
   ];
-}
-
-/** Like `usePrefSave`, but saves the active country's key. */
-export function useCountryPrefSave<K extends CountryPrefKey>(key: K): () => Promise<boolean> {
-  const resolved = useCountryPrefKey(key);
-  return usePrefSave(resolved);
 }

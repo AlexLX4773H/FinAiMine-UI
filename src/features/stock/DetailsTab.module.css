@@ -74,15 +74,6 @@
   font-weight: 500;
 }
 
-.lead {
-  margin: 0;
-  color: var(--platinum);
-  font-size: var(--t-base);
-  line-height: var(--t-base-lh);
-  font-weight: 500;
-  text-wrap: pretty;
-}
-
 .advice {
   margin: 0;
   color: var(--silver-dim);

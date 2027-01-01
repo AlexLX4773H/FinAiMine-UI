@@ -42,10 +42,6 @@ export function filterLabel(id: FilterId, country: Country = COUNTRIES.in): stri
   return FILTER_LABELS[id];
 }
 
-export function isFilterId(id: string): id is FilterId {
-  return (FILTER_IDS as readonly string[]).includes(id);
-}
-
 export type SortDir = 'asc' | 'desc';
 
 export interface ScreenerSort {
