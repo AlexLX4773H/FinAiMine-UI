@@ -458,7 +458,7 @@ function drawStepLine<T>(
 
 const state = { done: false };
 
-interface UpdateCheck {
+export interface UpdateCheck {
   calcParams: unknown;
   figures: unknown;
   calc: unknown;

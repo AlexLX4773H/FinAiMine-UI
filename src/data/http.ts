@@ -34,7 +34,7 @@ export { US_ACCESS_DENIED_MESSAGE };
 
 /** How the API's own 404 for an unknown symbol or code begins (contract, "404s"). */
 const NOT_TRACKED = "FinAiMine doesn't track";
-const X_REQUESTED_WITH_HEADER = 'FinAiMine';
+export const X_REQUESTED_WITH_HEADER = 'FinAiMine';
 export const UI_SESSION_SCOPE_HEADER = 'X-FinAiMine-Session-Scope';
 export const EXPECTED_USER_HEADER = 'X-FinAiMine-Expected-User';
 export const EXPECTED_ACCOUNT_HEADER = 'X-FinAiMine-Expected-Account';
@@ -328,6 +328,17 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
     return { ok: true };
   }
 
+  /** A list from the tracking API, read for the account that asked for it. */
+  async function getTracking<T>(path: string, expectedUser?: string, expectedAccountId?: string): Promise<T[]> {
+    const res = await sendRequest(fetchFn, `${root}/api/tracking/${path}`, {
+      headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedUserHeaders(expectedUser, expectedAccountId) },
+    });
+    await assertOk(res, { dataLoadingCountry: country, onForbidden: onUsForbidden });
+    const body = await readJson<unknown>(res);
+    if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
+    return body as T[];
+  }
+
   /** A portfolio read or write. Both name the account they were started for, so a switched or recreated account never mixes holdings. */
   async function portfolioCall<T>(path: string, expectedUser: string, expectedAccountId: string | undefined, body?: unknown): Promise<T> {
     if (!expectedUser) throw new AccountChangedError();
@@ -452,24 +463,10 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
         true,
       ),
     search: (q) => get(`/api/search${marketQuery([['q', q.trim() === '' ? undefined : q]])}`, true),
-    trackingSearch: async (q, expectedUser, expectedAccountId) => {
-      const res = await sendRequest(fetchFn, `${root}/api/tracking/search${marketQuery([['q', q.trim()]])}`, {
-        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedUserHeaders(expectedUser, expectedAccountId) },
-      });
-      await assertOk(res, { dataLoadingCountry: country, onForbidden: onUsForbidden });
-      const body = await readJson<unknown>(res);
-      if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
-      return body as TrackingCandidate[];
-    },
-    trackingRequests: async (expectedUser, expectedAccountId) => {
-      const res = await sendRequest(fetchFn, `${root}/api/tracking/requests${marketQuery()}`, {
-        headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedUserHeaders(expectedUser, expectedAccountId) },
-      });
-      await assertOk(res, { dataLoadingCountry: country, onForbidden: onUsForbidden });
-      const body = await readJson<unknown>(res);
-      if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
-      return body as TrackingRequest[];
-    },
+    trackingSearch: (q, expectedUser, expectedAccountId) =>
+      getTracking<TrackingCandidate>(`search${marketQuery([['q', q.trim()]])}`, expectedUser, expectedAccountId),
+    trackingRequests: (expectedUser, expectedAccountId) =>
+      getTracking<TrackingRequest>(`requests${marketQuery()}`, expectedUser, expectedAccountId),
     requestTracking: async (symbol, expectedUser, expectedAccountId) => {
       const res = await sendRequest(fetchFn, `${root}/api/tracking/requests${marketQuery()}`, {
         method: 'POST',
