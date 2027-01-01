@@ -76,12 +76,12 @@ Limits are 10 MB, 500 holdings and 60 PDF pages. Government and corporate bonds,
 
 ## When a service is missing
 
-The dashboard starts and loads by itself. If another service can't be reached, a banner at the top says which one, and the parts that depend on it are greyed out.
+The dashboard starts and loads by itself. If another service can't be reached, a banner at the top says which one, and the parts that depend on it are greyed out. A failed check is repeated after 2 seconds before the banner appears, so a brief drop goes unnoticed. The dashboard keeps checking and recovers by itself.
 
 | What's offline | What still works |
 |---|---|
 | **AI** | Everything except the Assistant |
-| **Data** | The app opens, but sign-in and market data wait until Data is back |
+| **Data** | The page you are on stays, with what had already loaded. Other pages, sign-in and new market data wait until Data is back |
 
 ## Before you start
 
@@ -198,6 +198,11 @@ Settings live in `deploy/.env`. After a change, run `docker compose -f deploy/do
 | `DATA_URL` | `http://host.docker.internal:8090` | Where FinAiMine-Data runs |
 | `AI_URL` | `http://host.docker.internal:8000` | Where FinAiMine-AI runs |
 | `UI_PORT` | `5173` | The port you open in the browser |
+| `VITE_DATA_MODE` | `api` | `sample` shows built-in sample data without Data or AI |
+| `VITE_AUTH_MODE` | `session` | Keep this. `dev` is refused when `VITE_DATA_MODE` is `api` |
+| `VITE_PREFS` | Empty | Where saved layouts go: `server` (the default with `api`) or `local` (this browser only) |
+
+The `VITE_*` settings are built into the image, so add `--build` after changing them. They end up in the browser, so never put a password or key in them. This container needs no secrets.
 
 `host.docker.internal` means "the machine Docker runs on". Inside a container, `localhost` means the container itself, so don't use it here.
 
@@ -229,6 +234,12 @@ Requirements at the tunnel ingress:
 - Terminate HTTPS only, pass a fixed matching `Host` header for each hostname, overwrite `X-Forwarded-Proto` with `https` and overwrite the client IP header (for example `CF-Connecting-IP`) only when direct access to the ports is blocked.
 - Deny unmatched hostnames and expose no direct public ports.
 - `/workspace` on `dashboard.example.com` does not expose the Data workspace (Data rejects rewritten `/` on public dashboard hosts); contributors and admins open `https://data.example.com/` instead.
+
+If you use Cloudflare:
+
+- **Always Use HTTPS:** turn it on for the domain. Without it, `http://` addresses open unencrypted and the banner reports Data as unreachable.
+- **Access:** to open the dashboard to everyone, remove the Access application from its hostname only and keep the one on `data.example.com`. If you do keep Access on the dashboard, add a **Bypass** policy for its `/health/` path. The health checks don't send cookies, so Access would block them and the banner would report both services as unreachable.
+- **HTTP/3 (with QUIC):** if the banner reports Data and AI as unreachable at the same moment while both are running, try turning this off under **Speed → Settings → Protocol Optimization**. Some networks handle HTTP/3 badly.
 
 Matching service settings (replace `example.com` with your own hostnames):
 
@@ -282,6 +293,7 @@ This container stores nothing, so there is no data to delete here. Watchlists, l
 | Problem | What to check |
 |---|---|
 | The banner says Data or AI can't be reached | Run the connection checks above, then check `DATA_URL`, `AI_URL` and the other machine's firewall |
+| Data and AI both drop out briefly, only on the public address | Check the Cloudflare settings under [Publishing behind an HTTPS tunnel](#publishing-behind-an-https-tunnel) |
 | Signing in doesn't bring you back to the dashboard, or chat is refused | Add the exact address you use to `JOBRUNNER_RETURN_ORIGINS` on Data and `UI_ORIGINS` on AI |
 | Pages load but are empty | Run the full pipeline once in the Data workspace |
 | An upload says the instrument lists aren't loaded, or every row is unmatched | Run **Instrument lists (NSE, BSE, AMFI)** once in the Data workspace |
