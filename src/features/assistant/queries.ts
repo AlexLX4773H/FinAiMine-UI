@@ -7,7 +7,7 @@ import {
 import { useCountry } from '../../app/country/CountryContext';
 import { useServiceStatus } from '../../app/services/serviceStatus';
 import { useChatSource } from '../../data/chat/ChatSourceContext';
-import type { ChatContext, ChatSessionDetail } from '../../data/contract';
+import type { ChatContext, ChatSessionDetail, ChatStatus } from '../../data/contract';
 import { NotFoundError } from '../../data/errors';
 import { shouldRetry, useMe } from '../../data/queries';
 import { canSeeUs, captureSession, reportUsAccessDenied } from '../../data/session';
@@ -15,20 +15,43 @@ import { abortChatRun, leaveDeletedChat } from './ChatRunProvider';
 
 const CHAT_STATUS_STALE_MS = 30_000;
 const CHAT_STATUS_OFFLINE_POLL_MS = 10_000;
+const CHAT_STATUS_WATCH_POLL_MS = 60_000;
+/** Ollama's machine is often switched off on purpose, so after this many offline answers in a row nothing asks by itself. */
+const CHAT_STATUS_OFFLINE_TRIES = 5;
+
+/** The model's state, and how many times in a row it has been offline. */
+type WatchedChatStatus = ChatStatus & { offlineTries: number };
+
+/** Whether an offline model is still being asked for automatically. */
+export const isRetryingModel = (status: WatchedChatStatus | undefined) =>
+  status?.available === false && status.offlineTries < CHAT_STATUS_OFFLINE_TRIES;
 
 const isSessionsListKey = (queryKey: readonly unknown[]) =>
   queryKey[1] === 'chat' && queryKey[2] === 'sessions';
 
-export const useChatStatus = () => {
+/**
+ * The model's state. While the model is offline it is asked for again a few times, then only on Retry, on coming
+ * back to the tab or on opening a page that shows it. With `watch`, it is also asked for every minute while available.
+ */
+export const useChatStatus = ({ watch = false }: { watch?: boolean } = {}) => {
   const source = useChatSource();
   const { aiUnavailable, dataUnavailable } = useServiceStatus();
   const enabled = !aiUnavailable && !dataUnavailable;
   return useQuery({
     queryKey: ['chat', 'status'],
-    queryFn: () => source.status(),
+    queryFn: async ({ client, queryKey }): Promise<WatchedChatStatus> => {
+      const status = await source.status();
+      const before = client.getQueryData<WatchedChatStatus>(queryKey)?.offlineTries ?? 0;
+      return { ...status, offlineTries: status.available ? 0 : before + 1 };
+    },
     enabled,
     staleTime: CHAT_STATUS_STALE_MS,
-    refetchInterval: (query) => (enabled && query.state.data?.available === false ? CHAT_STATUS_OFFLINE_POLL_MS : false),
+    refetchInterval: (query) => {
+      if (!enabled) return false;
+      const status = query.state.data;
+      if (status?.available === false) return isRetryingModel(status) ? CHAT_STATUS_OFFLINE_POLL_MS : false;
+      return watch ? CHAT_STATUS_WATCH_POLL_MS : false;
+    },
     refetchOnWindowFocus: enabled,
     retry: shouldRetry,
   });

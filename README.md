@@ -81,6 +81,7 @@ The dashboard starts and loads by itself. If another service can't be reached, a
 | What's offline | What still works |
 |---|---|
 | **AI** | Everything except the Assistant |
+| **Model** (Ollama isn't running or doesn't have the model) | Everything, but the Assistant can't answer. Earlier chats still open. The dashboard tries 5 times, then waits until you choose **Retry**, return to the tab or open the Assistant |
 | **Data** | The page you are on stays, with what had already loaded. Other pages, sign-in and new market data wait until Data is back |
 
 ## Before you start

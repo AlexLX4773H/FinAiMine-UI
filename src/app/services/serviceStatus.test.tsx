@@ -449,6 +449,105 @@ describe('ServiceStatusProvider and ServiceBanner', () => {
   });
 });
 
+describe("the assistant's model in the status banner", () => {
+  const model = (available: boolean) => ({ provider: 'ollama', model: 'qwen3.5:9b', available, loaded: available });
+  const shell = (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route index element={<h1>Markets</h1>} />
+      </Route>
+    </Routes>
+  );
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  beforeEach(() => source.me.mockResolvedValue(ME));
+
+  it('says the model is unreachable on any page while AI itself is reachable', async () => {
+    await renderApp(shell, { chatSource: spySource({ status: async () => model(false) }) });
+    const banner = screen.getByLabelText('Service status');
+    expect(banner).toHaveTextContent(/AI\s*Reachable/);
+    expect(banner).toHaveTextContent(/Model\s*Unreachable/);
+    expect(banner).toHaveAttribute('role', 'alert');
+    expect(banner).toHaveAttribute('data-degraded', 'true');
+    expect(banner).toHaveTextContent('Retrying automatically.');
+  });
+
+  it('leaves the model out while it is available', async () => {
+    await renderApp(shell, { chatSource: spySource({ status: async () => model(true) }) });
+    const banner = screen.getByLabelText('Service status');
+    expect(banner).not.toHaveTextContent('Model');
+    expect(banner).toHaveAttribute('data-degraded', 'false');
+  });
+
+  it.each([
+    ['AI', { ai: 'unreachable', aiUnavailable: true }],
+    ['Data', { data: 'unreachable', dataUnavailable: true }],
+  ] as const)('does not repeat an old model state while %s is unreachable', async (_name, services) => {
+    const client = createTestClient();
+    client.setQueryData(['chat', 'status'], model(false));
+    await renderApp(shell, { client, services });
+    expect(screen.getByLabelText('Service status')).not.toHaveTextContent('Model');
+  });
+
+  it('notices the model stopping and coming back while a page stays open', async () => {
+    vi.useFakeTimers();
+    let up = true;
+    const chatSource = spySource({ status: async () => model(up) });
+    render(<Harness client={createTestClient()} chatSource={chatSource}>{shell}</Harness>);
+    await advance(50);
+    const banner = screen.getByLabelText('Service status');
+    expect(banner).not.toHaveTextContent('Model');
+
+    up = false;
+    await advance(60_050);
+    expect(banner).toHaveTextContent(/Model\s*Unreachable/);
+
+    up = true;
+    await advance(10_050);
+    expect(banner).not.toHaveTextContent('Model');
+  });
+
+  it('stops asking after five offline answers, until Retry or the model is seen again', async () => {
+    vi.useFakeTimers();
+    let up = false;
+    const status = vi.fn(async () => model(up));
+    const client = createTestClient();
+    const retry = () => void client.invalidateQueries({ queryKey: ['chat'] });
+    render(<Harness client={client} chatSource={spySource({ status })} services={{ retry }}>{shell}</Harness>);
+    await advance(50);
+    const banner = screen.getByLabelText('Service status');
+    expect(banner).toHaveTextContent('Retrying automatically.');
+
+    await advance(40_050);
+    expect(status).toHaveBeenCalledTimes(5);
+    expect(banner).toHaveTextContent(/Model\s*Unreachable/);
+    expect(banner).not.toHaveTextContent('Retrying automatically.');
+    await advance(600_000);
+    expect(status).toHaveBeenCalledTimes(5);
+
+    // Retry asks once more, and finding the model starts the usual watch again.
+    const press = async () => {
+      act(() => within(banner).getByRole('button', { name: 'Retry' }).click());
+      await advance(50);
+    };
+    await press();
+    expect(status).toHaveBeenCalledTimes(6);
+    await advance(60_000);
+    expect(status).toHaveBeenCalledTimes(6);
+    up = true;
+    await press();
+    expect(banner).not.toHaveTextContent('Model');
+
+    // The next outage gets its own five tries.
+    up = false;
+    await advance(60_050);
+    expect(banner).toHaveTextContent('Retrying automatically.');
+    status.mockClear();
+    await advance(600_000);
+    expect(status).toHaveBeenCalledTimes(4);
+  });
+});
+
 it('R14 probes immediately after a country-prefixed India stock query fails', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   const client = createTestClient();
