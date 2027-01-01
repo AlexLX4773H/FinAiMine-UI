@@ -1,12 +1,14 @@
 import { FileUp } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type RefObject } from 'react';
 import { toast } from 'sonner';
+import { useOwnerGuard } from '../../app/auth/useOwnerGuard';
 import button from '../../components/button.module.css';
 import { Modal } from '../../components/Modal';
 import type { PortfolioItem } from '../../data/contract';
-import { ActionError } from '../../data/errors';
-import { useMatchHoldings, useMe, useSavePortfolio, useTrackHoldings } from '../../data/queries';
+import { actionErrorMessage, UNREACHABLE } from '../../data/errors';
+import { useMatchHoldings, useSavePortfolio, useTrackHoldings } from '../../data/queries';
 import { ACCEPTED, readHoldingsFile } from '../holdings-file/readHoldingsFile';
+import { plural } from '../portfolio/holdings';
 import styles from './HoldingsUpload.module.css';
 import { normalisePortfolioName, validatePortfolioName } from './privacy';
 import {
@@ -25,8 +27,6 @@ import {
   type UploadMode,
 } from './review';
 import { ReviewList } from './ReviewList';
-
-const UNREACHABLE = "FinAiMine can't be reached right now. Try again in a moment.";
 
 type Step =
   | { name: 'pick'; error?: string }
@@ -48,9 +48,6 @@ interface HoldingsUploadProps {
   onSaved?: (portfolio: PortfolioItem) => void;
 }
 
-const messageOf = (error: unknown) => (error instanceof ActionError ? error.message : UNREACHABLE);
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 /**
  * Reads a broker's file and turns it into a portfolio, or into tracking requests. The file is read here in the browser;
  * the server is sent only what identifies each row, and later what the person confirmed.
@@ -59,18 +56,7 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
   const tracking = mode === 'tracking';
   const asksName = !tracking && !target;
   const full = asksName && portfolios.length >= maxPortfolios;
-  const me = useMe().data;
-  const currentUser = me?.username;
-  const currentAccountId = me?.account_id;
-  const ownerRef = useRef<{ username: string; accountId: string } | null>(
-    currentUser && currentAccountId ? { username: currentUser, accountId: currentAccountId } : null,
-  );
-  if (ownerRef.current === null && currentUser && currentAccountId) {
-    ownerRef.current = { username: currentUser, accountId: currentAccountId };
-  }
-  const currentIdentityRef = useRef({ username: currentUser, accountId: currentAccountId });
-  currentIdentityRef.current = { username: currentUser, accountId: currentAccountId };
-  const mountedRef = useRef(true);
+  const { ownerRef, isOwnerActive } = useOwnerGuard();
 
   const [step, setStep] = useState<Step>({ name: 'pick' });
   const [rows, setRows] = useState<ReviewRow[]>([]);
@@ -90,24 +76,7 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
   const save = useSavePortfolio();
   const track = useTrackHoldings();
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      run.current?.abort();
-    };
-  }, []);
-
-  const isOwnerActive = () => {
-    const owner = ownerRef.current;
-    const active = currentIdentityRef.current;
-    return (
-      mountedRef.current &&
-      owner !== null &&
-      (active.username === undefined || active.username === owner.username) &&
-      (active.accountId === undefined || active.accountId === owner.accountId)
-    );
-  };
+  useEffect(() => () => run.current?.abort(), []);
 
   const start = async (file: File, secret?: string) => {
     const owner = ownerRef.current;
@@ -151,7 +120,7 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
       );
       setStep({ name: 'review', notes: tracking ? [] : notes, unmatched: review.unmatched });
     } catch (error) {
-      if (!current.signal.aborted && isOwnerActive()) setStep({ name: 'pick', error: messageOf(error) });
+      if (!current.signal.aborted && isOwnerActive()) setStep({ name: 'pick', error: actionErrorMessage(error) });
     }
   };
 
@@ -173,11 +142,11 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
   const wrong = tracking ? 0 : picked.filter((r) => badQuantity(r) || badCost(r)).length;
   const rowError =
     tooLarge > 0 && wrong === tooLarge
-      ? `${count(tooLarge, 'row has', 'rows have')} a quantity that looks like an account number.`
+      ? `${plural(tooLarge, 'row has', 'rows have')} a quantity that looks like an account number.`
       : tooLarge > 0
-        ? `${count(tooLarge, 'row has', 'rows have')} a quantity that looks like an account number, and ${count(wrong - tooLarge, 'other row has', 'other rows have')} a quantity or cost that isn't a number.`
+        ? `${plural(tooLarge, 'row has', 'rows have')} a quantity that looks like an account number, and ${plural(wrong - tooLarge, 'other row has', 'other rows have')} a quantity or cost that isn't a number.`
         : wrong > 0
-          ? `${count(wrong, 'row has', 'rows have')} a quantity or cost that isn't a number.`
+          ? `${plural(wrong, 'row has', 'rows have')} a quantity or cost that isn't a number.`
           : null;
   const cleanName = normalisePortfolioName(name);
   const canSave = tracking ? wanted.length > 0 : picked.length > 0 && wrong === 0 && !full;
@@ -186,7 +155,7 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
     const created = (
       await track.mutateAsync({ keys, expectedUser: owner.username, expectedAccountId: owner.accountId })
     ).filter((r) => r.created).length;
-    return created > 0 ? `Requested tracking for ${count(created, 'holding', 'holdings')}.` : 'Everything was already requested.';
+    return created > 0 ? `Requested tracking for ${plural(created, 'holding', 'holdings')}.` : 'Everything was already requested.';
   };
 
   const submit = async () => {
@@ -224,7 +193,7 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
         expectedAccountId: owner.accountId,
       });
       if (!isOwnerActive()) return;
-      const done = `Saved ${count(holdings.length, 'holding', 'holdings')} in ${saved.name}.`;
+      const done = `Saved ${plural(holdings.length, 'holding', 'holdings')} in ${saved.name}.`;
       try {
         if (request && wanted.length > 0) {
           const requested = await requestAll(wanted, owner);
@@ -236,13 +205,13 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
       } catch (error) {
         if (!isOwnerActive()) return;
         // The portfolio is safe; the page keeps offering the request.
-        toast.error(`${done} Tracking couldn't be requested: ${messageOf(error)}`);
+        toast.error(`${done} Tracking couldn't be requested: ${actionErrorMessage(error)}`);
       }
       onSaved?.(saved);
       onClose();
     } catch (error) {
       if (!isOwnerActive()) return;
-      setSaveError(messageOf(error));
+      setSaveError(actionErrorMessage(error));
       setSaving(false);
     }
   };
@@ -279,8 +248,8 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
   const action = tracking
     ? `Request tracking for ${wanted.length}`
     : target
-      ? `Replace with ${count(toHoldings(rows).length, 'holding', 'holdings')}`
-      : `Save ${count(toHoldings(rows).length, 'holding', 'holdings')}`;
+      ? `Replace with ${plural(toHoldings(rows).length, 'holding', 'holdings')}`
+      : `Save ${plural(toHoldings(rows).length, 'holding', 'holdings')}`;
 
   return (
     <Modal
@@ -420,7 +389,7 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
             <p className={styles.meta}>{`Everything in ${target.name} is replaced by the holdings selected here.`}</p>
           )}
           <p className={styles.from} role="status">
-            {`${count(rows.length + step.unmatched.length, 'holding', 'holdings')} found in the file.`}
+            {`${plural(rows.length + step.unmatched.length, 'holding', 'holdings')} found in the file.`}
           </p>
           {step.notes.length > 0 && (
             <ul className={styles.notes}>
@@ -441,7 +410,7 @@ export function HoldingsUpload({ mode, portfolios = [], target, maxPortfolios = 
             <label className={styles.request}>
               <input type="checkbox" className={styles.check} checked={request} disabled={saving} onChange={(e) => setRequest(e.target.checked)} />
               <span>
-                {`Request tracking for ${count(wanted.length, "holding that isn't", "holdings that aren't")} tracked yet`}
+                {`Request tracking for ${plural(wanted.length, "holding that isn't", "holdings that aren't")} tracked yet`}
                 <span className={styles.meta}>
                   The names are visible to the admin and to people with workspace access, not who asked or how much is held.
                 </span>

@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { toast } from 'sonner';
+import { useOwnerGuard } from '../../app/auth/useOwnerGuard';
 import button from '../../components/button.module.css';
 import { Modal } from '../../components/Modal';
 import type { PortfolioItem } from '../../data/contract';
-import { ActionError } from '../../data/errors';
-import { useDeletePortfolio, useMe, useRenamePortfolio } from '../../data/queries';
+import { actionErrorMessage } from '../../data/errors';
+import { useDeletePortfolio, useRenamePortfolio } from '../../data/queries';
 import upload from '../holdings-upload/HoldingsUpload.module.css';
 import { normalisePortfolioName, validatePortfolioName } from '../holdings-upload/privacy';
 import { plural } from './holdings';
@@ -15,43 +16,13 @@ interface DialogProps {
   onClose: () => void;
 }
 
-const UNREACHABLE = "FinAiMine can't be reached right now. Try again in a moment.";
-const messageOf = (error: unknown) => (error instanceof ActionError ? error.message : UNREACHABLE);
-
 export function RenameDialog({
   portfolio,
   portfolios,
   restoreTo,
   onClose,
 }: DialogProps & { portfolios: readonly PortfolioItem[] }) {
-  const me = useMe().data;
-  const currentUser = me?.username;
-  const currentAccountId = me?.account_id;
-  const ownerRef = useRef<{ username: string; accountId: string } | null>(
-    currentUser && currentAccountId ? { username: currentUser, accountId: currentAccountId } : null,
-  );
-  if (ownerRef.current === null && currentUser && currentAccountId) {
-    ownerRef.current = { username: currentUser, accountId: currentAccountId };
-  }
-  const currentIdentityRef = useRef({ username: currentUser, accountId: currentAccountId });
-  currentIdentityRef.current = { username: currentUser, accountId: currentAccountId };
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  const isOwnerActive = () => {
-    const owner = ownerRef.current;
-    const active = currentIdentityRef.current;
-    return (
-      mountedRef.current &&
-      owner !== null &&
-      (active.username === undefined || active.username === owner.username) &&
-      (active.accountId === undefined || active.accountId === owner.accountId)
-    );
-  };
+  const { ownerRef, isOwnerActive } = useOwnerGuard();
 
   const [name, setName] = useState(portfolio.name);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -88,7 +59,7 @@ export function RenameDialog({
     );
   };
 
-  const shownError = fieldError ?? (rename.isError ? messageOf(rename.error) : null);
+  const shownError = fieldError ?? (rename.isError ? actionErrorMessage(rename.error) : null);
 
   return (
     <Modal title="Rename portfolio" onClose={onClose} busy={rename.isPending} restoreTo={restoreTo}>
@@ -127,34 +98,7 @@ export function RenameDialog({
 }
 
 export function DeleteDialog({ portfolio, restoreTo, onClose, onDeleted }: DialogProps & { onDeleted: () => void }) {
-  const me = useMe().data;
-  const currentUser = me?.username;
-  const currentAccountId = me?.account_id;
-  const ownerRef = useRef<{ username: string; accountId: string } | null>(
-    currentUser && currentAccountId ? { username: currentUser, accountId: currentAccountId } : null,
-  );
-  if (ownerRef.current === null && currentUser && currentAccountId) {
-    ownerRef.current = { username: currentUser, accountId: currentAccountId };
-  }
-  const currentIdentityRef = useRef({ username: currentUser, accountId: currentAccountId });
-  currentIdentityRef.current = { username: currentUser, accountId: currentAccountId };
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  const isOwnerActive = () => {
-    const owner = ownerRef.current;
-    const active = currentIdentityRef.current;
-    return (
-      mountedRef.current &&
-      owner !== null &&
-      (active.username === undefined || active.username === owner.username) &&
-      (active.accountId === undefined || active.accountId === owner.accountId)
-    );
-  };
+  const { ownerRef, isOwnerActive } = useOwnerGuard();
 
   const remove = useDeletePortfolio();
   const confirm = async () => {
@@ -196,7 +140,7 @@ export function DeleteDialog({ portfolio, restoreTo, onClose, onDeleted }: Dialo
       </p>
       {remove.isError && (
         <p className={upload.error} role="alert">
-          {messageOf(remove.error)}
+          {actionErrorMessage(remove.error)}
         </p>
       )}
     </Modal>
