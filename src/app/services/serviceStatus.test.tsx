@@ -2,7 +2,7 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthGate } from '../auth/AuthGate';
 import { AppShell } from '../layout/AppShell';
@@ -18,7 +18,7 @@ import { spySource } from '../../features/assistant/assistantTestKit';
 import { DetailsTab } from '../../features/stock/DetailsTab';
 import { PrefsContext } from '../../lib/prefs/usePref';
 import Assistant from '../../pages/Assistant';
-import { createTestClient, renderApp, setWidth } from '../../test/harness';
+import { createTestClient, Harness, renderApp, setWidth } from '../../test/harness';
 import { detail } from '../../test/stockFixtures';
 import { urlOf } from '../../test/urlOf';
 import { probeServiceHealth, ServiceStatusProvider } from './serviceStatus';
@@ -46,6 +46,17 @@ async function flush() {
       await Promise.resolve();
     });
   }
+}
+
+const CONFIRM_MS = 10;
+
+/** Lets a failed check be followed by its second one, and both settle. */
+async function pastConfirmDelay() {
+  await flush();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, CONFIRM_MS * 3));
+  });
+  await flush();
 }
 
 beforeEach(() => {
@@ -102,6 +113,7 @@ describe('ServiceStatusProvider and ServiceBanner', () => {
             fetchFn={fetchFn}
             pollOfflineMs={500}
             pollOnlineMs={5_000}
+            confirmDelayMs={CONFIRM_MS}
           >
             <Tooltip.Provider>
               <PrefsContext.Provider value={null}>
@@ -163,7 +175,7 @@ describe('ServiceStatusProvider and ServiceBanner', () => {
     await act(async () => {
       screen.getByRole('button', { name: 'Retry' }).click();
     });
-    await flush();
+    await pastConfirmDelay();
     expect(banner).toHaveAttribute('data-degraded', 'true');
     expect(banner).toHaveTextContent(/Data\s*Reachable/);
     expect(banner).toHaveTextContent(/AI\s*Unreachable/);
@@ -183,13 +195,19 @@ describe('ServiceStatusProvider and ServiceBanner', () => {
     render(
       <Tooltip.Provider>
         <QueryClientProvider client={client}>
-          <ServiceStatusProvider enabled dataHealthUrl="/health/data" aiHealthUrl="/health/ai" fetchFn={fetchFn}>
+          <ServiceStatusProvider
+            enabled
+            dataHealthUrl="/health/data"
+            aiHealthUrl="/health/ai"
+            fetchFn={fetchFn}
+            confirmDelayMs={CONFIRM_MS}
+          >
             <ServiceBanner />
           </ServiceStatusProvider>
         </QueryClientProvider>
       </Tooltip.Provider>,
     );
-    await flush();
+    await pastConfirmDelay();
     const retry = await screen.findByRole('button', { name: 'Retry' });
     await act(async () => retry.click());
     await flush();
@@ -239,6 +257,123 @@ describe('ServiceStatusProvider and ServiceBanner', () => {
     );
     expect(screen.queryByText('Private portfolio')).toBeNull();
     expect(screen.getByText(/Can't reach FinAiMine Data right now/)).toBeInTheDocument();
+  });
+
+  it('asks a second time before calling a service unreachable, and only once when it is already down', async () => {
+    vi.useFakeTimers();
+    const answers: boolean[] = [];
+    const fetchFn = vi.fn<typeof fetch>(async (input) => {
+      if (urlOf(input) === '/health/ai') return json({ status: 'healthy' });
+      return (answers.shift() ?? true) ? json({ ok: true }) : json({ detail: 'refused' }, 502);
+    });
+    const dataChecks = () => fetchFn.mock.calls.filter(([input]) => urlOf(input) === '/health/data').length;
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    source.me.mockResolvedValue(ME);
+    render(
+      <QueryClientProvider client={createTestClient()}>
+        <ServiceStatusProvider
+          enabled
+          dataHealthUrl="/health/data"
+          aiHealthUrl="/health/ai"
+          fetchFn={fetchFn}
+          pollOnlineMs={60_000}
+          pollOfflineMs={10_000}
+          confirmDelayMs={2_000}
+        >
+          <ServiceBanner />
+        </ServiceStatusProvider>
+      </QueryClientProvider>,
+    );
+    await advance(0);
+    const banner = screen.getByLabelText('Service status');
+    expect(banner).toHaveTextContent(/Data\s*Reachable/);
+
+    // One refused check, then a good one: nobody is told about an outage.
+    answers.push(false, true);
+    await advance(60_000);
+    expect(dataChecks()).toBe(2);
+    expect(banner).toHaveAttribute('data-degraded', 'false');
+    await advance(2_000);
+    expect(dataChecks()).toBe(3);
+    expect(banner).toHaveAttribute('data-degraded', 'false');
+
+    // Two in a row is an outage.
+    answers.push(false, false);
+    await advance(58_000);
+    expect(banner).toHaveAttribute('data-degraded', 'false');
+    await advance(2_000);
+    expect(banner).toHaveTextContent(/Data\s*Unreachable/);
+    expect(dataChecks()).toBe(5);
+
+    // Already down: one check per poll, and the first good one clears it.
+    answers.push(false);
+    await advance(10_000);
+    expect(dataChecks()).toBe(6);
+    await advance(10_000);
+    expect(dataChecks()).toBe(7);
+    expect(banner).toHaveTextContent(/Data\s*Reachable/);
+  });
+
+  describe('a page that has already loaded', () => {
+    const DOWN = { data: 'unreachable', dataUnavailable: true } as const;
+    const UP = { data: 'reachable', dataUnavailable: false } as const;
+    const client = createTestClient();
+    const app = (services: typeof DOWN | typeof UP) => (
+      <Harness client={client} services={services}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route
+              index
+              element={
+                <>
+                  <h1>Loaded portfolio</h1>
+                  <input aria-label="Note" />
+                  <Link to="/other">Other page</Link>
+                </>
+              }
+            />
+            <Route path="other" element={<h1>Other page content</h1>} />
+          </Route>
+        </Routes>
+      </Harness>
+    );
+
+    beforeEach(() => client.clear());
+
+    it('stays on screen with what was typed in it when Data drops, and another page does not open', async () => {
+      const user = userEvent.setup();
+      source.me.mockResolvedValue(ME);
+      const view = render(app(UP));
+      await user.type(await screen.findByLabelText('Note'), 'half written');
+
+      view.rerender(app(DOWN));
+      expect(screen.getByRole('heading', { name: 'Loaded portfolio' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Note')).toHaveValue('half written');
+      expect(screen.queryByText(/Can't reach FinAiMine Data right now/)).toBeNull();
+
+      await user.click(screen.getByRole('link', { name: 'Other page' }));
+      expect(screen.queryByRole('heading', { name: 'Other page content' })).toBeNull();
+      expect(screen.getByText(/Can't reach FinAiMine Data right now/)).toBeInTheDocument();
+
+      view.rerender(app(UP));
+      expect(screen.getByRole('heading', { name: 'Other page content' })).toBeInTheDocument();
+    });
+
+    it('stays on screen when a later sign-in check cannot reach Data', async () => {
+      source.me.mockResolvedValueOnce(ME);
+      render(app(UP));
+      await screen.findByRole('heading', { name: 'Loaded portfolio' });
+      await flush();
+
+      source.me.mockRejectedValueOnce(new UnavailableError(undefined, 502));
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ['me'] });
+      });
+      // react-query tells React on a timer.
+      await pastConfirmDelay();
+      expect(client.getQueryState(['me'])?.status).toBe('error');
+      expect(screen.getByRole('heading', { name: 'Loaded portfolio' })).toBeInTheDocument();
+    });
   });
 
   it('greys out only assistant entry points and routes when AI is unreachable while Data stays usable', async () => {

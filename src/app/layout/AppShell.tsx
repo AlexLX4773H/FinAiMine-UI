@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { useMe } from '../../data/queries';
 import { env } from '../../env';
 import { useShortcut } from '../../lib/keys';
@@ -45,7 +45,15 @@ export function AppShell() {
   useFocusOnRouteChange(mainRef);
   const me = useMe();
   const services = useServiceStatus();
-  const dataOutage = services.dataUnavailable || me.isError;
+  const { pathname } = useLocation();
+  // The page last shown while Data and the sign-in were both confirmed. An outage leaves that one on screen under the
+  // banner; any other page, or a first load, gets the notice. AuthGate remounts the shell for a different account.
+  const [shownPath, setShownPath] = useState<string | null>(null);
+  const confirmed = services.data === 'reachable' && !services.dataUnavailable && me.isSuccess;
+  useEffect(() => {
+    if (confirmed) setShownPath(pathname);
+  }, [confirmed, pathname]);
+  const dataOutage = (services.dataUnavailable || me.isError) && shownPath !== pathname;
   const [prefs, updatePrefs, prefsStatus] = usePref('prefs');
   // On compact windows the dock is a modal drawer; whether it is open is never saved, so a reload never opens it.
   const [drawerOpen, setDrawerOpen] = useState(false);
