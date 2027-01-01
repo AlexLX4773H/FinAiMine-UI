@@ -14,7 +14,7 @@ export type RawMe = Omit<Me, 'account_id' | 'predictions' | 'us_access' | 'works
 };
 
 /** Single source of truth for missing or non-bool `predictions`: falls back to `role !== 'viewer'`. */
-export function resolvePredictions(me: { role: Role; predictions?: unknown }): boolean {
+function resolvePredictions(me: { role: Role; predictions?: unknown }): boolean {
   return typeof me.predictions === 'boolean' ? me.predictions : me.role !== 'viewer';
 }
 
@@ -43,7 +43,7 @@ function isCanonicalHttpsOriginRoot(value: string): boolean {
  * Only `/workspace/`, `/`, or a canonical HTTPS origin root (`https://host/`) is accepted; any other explicit
  * value fails closed to `null`.
  */
-export function normaliseWorkspaceUrl(value: unknown): string | null | undefined {
+function normaliseWorkspaceUrl(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;
   if (typeof value !== 'string') return null;
@@ -192,10 +192,10 @@ export function resolveWorkspaceLinks(
   return { homeUrl: rawUrl, wikiOrigin: rawUrl.slice(0, -1) };
 }
 
-export const UI_AUTH_CHANNEL = 'finaimine:ui-auth';
+const UI_AUTH_CHANNEL = 'finaimine:ui-auth';
 export const UI_AUTH_EVENT_KEY = 'finaimine:ui-auth-event';
 export const ACCOUNT_CHANGED_MESSAGE = 'Your account changed in another tab.';
-export const US_ACCESS_DENIED_TOAST_ID = 'us-access-denied';
+const US_ACCESS_DENIED_TOAST_ID = 'us-access-denied';
 export const US_ACCESS_DENIED_MESSAGE = 'US stocks are not available to this account.';
 
 const inFlightUsAccessChecks = new WeakMap<QueryClient, Promise<void>>();

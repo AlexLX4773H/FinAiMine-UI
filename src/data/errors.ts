@@ -110,3 +110,8 @@ export class UsAccessDeniedError extends ActionError {
     this.name = 'UsAccessDeniedError';
   }
 }
+
+export const UNREACHABLE = "FinAiMine can't be reached right now. Try again in a moment.";
+
+/** What to show when saving something failed: the server's own reason when it gave one. */
+export const actionErrorMessage = (error: unknown) => (error instanceof ActionError ? error.message : UNREACHABLE);

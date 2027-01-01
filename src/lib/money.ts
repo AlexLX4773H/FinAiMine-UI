@@ -1,10 +1,25 @@
 import { useMemo } from 'react';
 import { type Country } from '../app/country/country';
 import { useCountry } from '../app/country/CountryContext';
-import { inr, inrBig, inrSigned, level, num, pct, pts, shares, signed } from './format';
+import {
+  grouped,
+  inr,
+  inrBig,
+  inrSigned,
+  isMissing,
+  level,
+  MINUS,
+  MISSING,
+  num,
+  pct,
+  pts,
+  shares,
+  show,
+  sign,
+  signed,
+} from './format';
 
-const MISSING = '\u2014';
-const MINUS = '\u2212';
+const US_LOCALE = 'en-US';
 
 const US_UNITS = [
   { divisor: 1e12, suffix: 'T' as const },
@@ -13,42 +28,20 @@ const US_UNITS = [
   { divisor: 1e3, suffix: 'K' as const },
 ];
 
-const usGrouping = new Map<number, Intl.NumberFormat>();
-
-function usFmt(dp: number): Intl.NumberFormat {
-  let f = usGrouping.get(dp);
-  if (!f) {
-    f = new Intl.NumberFormat('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
-    usGrouping.set(dp, f);
-  }
-  return f;
-}
-
-function isMissing(v: number | null | undefined): v is null | undefined {
-  return v == null || !Number.isFinite(v);
-}
-
 function plainValue(formatted: string): number {
   return Number(formatted.replace(/,/g, ''));
 }
 
-function showUs(v: number, dp: number): { text: string; nonZero: boolean; negative: boolean } {
-  const text = usFmt(dp).format(Math.abs(v));
-  const nonZero = /[1-9]/.test(text);
-  return { text, nonZero, negative: v < 0 && nonZero };
-}
-
 export function usd(v: number | null | undefined, dp = 2): string {
   if (isMissing(v)) return MISSING;
-  const s = showUs(v, dp);
-  return `${s.negative ? MINUS : ''}$${s.text}`;
+  const s = show(v, dp, US_LOCALE);
+  return `${sign(s, false)}$${s.text}`;
 }
 
-export function usdSigned(v: number | null | undefined, dp = 2): string {
+function usdSigned(v: number | null | undefined, dp = 2): string {
   if (isMissing(v)) return MISSING;
-  const s = showUs(v, dp);
-  const sign = s.negative ? MINUS : s.nonZero ? '+' : '';
-  return `${sign}$${s.text}`;
+  const s = show(v, dp, US_LOCALE);
+  return `${sign(s, true)}$${s.text}`;
 }
 
 /**
@@ -65,17 +58,17 @@ function scaleUs(abs: number, units: typeof US_UNITS): { text: string; suffix: '
   while (idx >= 0) {
     const unit = units[idx];
     const scaled = abs / unit.divisor;
-    const two = usFmt(2).format(scaled);
+    const two = grouped(2, US_LOCALE).format(scaled);
     if (plainValue(two) < 100) {
       return { text: two, suffix: unit.suffix };
     }
-    const one = usFmt(1).format(scaled);
+    const one = grouped(1, US_LOCALE).format(scaled);
     if (plainValue(one) < 1000) {
       return { text: one, suffix: unit.suffix };
     }
     if (idx === 0) {
       // 1,000 T and above: no decimals.
-      return { text: usFmt(0).format(scaled), suffix: unit.suffix };
+      return { text: grouped(0, US_LOCALE).format(scaled), suffix: unit.suffix };
     }
     idx -= 1;
   }
@@ -84,11 +77,11 @@ function scaleUs(abs: number, units: typeof US_UNITS): { text: string; suffix: '
 
 const US_MONEY_UNITS = US_UNITS.slice(0, 3); // T, B, M
 
-export function usdBig(v: number | null | undefined): string {
+function usdBig(v: number | null | undefined): string {
   if (isMissing(v)) return MISSING;
   const abs = Math.abs(v);
   // Check plain rounding rollover into $1.00M.
-  if (abs < 1e6 && plainValue(usFmt(2).format(abs)) < 1e6) {
+  if (abs < 1e6 && plainValue(grouped(2, US_LOCALE).format(abs)) < 1e6) {
     return usd(v, 2);
   }
   const scaled = scaleUs(Math.max(abs, 1e6), US_MONEY_UNITS);
@@ -97,11 +90,11 @@ export function usdBig(v: number | null | undefined): string {
   return `${v < 0 && nonZero ? MINUS : ''}$${scaled.text}${scaled.suffix}`;
 }
 
-export function usShares(v: number | null | undefined): string {
+function usShares(v: number | null | undefined): string {
   if (isMissing(v)) return MISSING;
   const abs = Math.abs(v);
   // Check plain rounding rollover into 1.00K.
-  if (abs < 1e3 && plainValue(usFmt(0).format(abs)) < 1e3) {
+  if (abs < 1e3 && plainValue(grouped(0, US_LOCALE).format(abs)) < 1e3) {
     return num(v, 0, 'en-US');
   }
   const scaled = scaleUs(Math.max(abs, 1e3), US_UNITS);

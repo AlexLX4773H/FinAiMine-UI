@@ -4,7 +4,7 @@
 import { registerIndicator, type KLineData } from 'klinecharts';
 import type { SavedFormula } from '../../lib/prefs/schema';
 import { FORMULA_HISTOGRAM_ENGINE, FORMULA_LINE_ENGINE, formulaKind } from '../chart/indicators/catalog';
-import type { FinaiFields } from '../chart/indicators/finaimine';
+import type { FinaiFields, UpdateCheck } from '../chart/indicators/finaimine';
 import { compile } from './compile';
 import type { SeriesData } from './functions';
 
@@ -56,13 +56,6 @@ export function formulaCalc(rows: readonly FormulaRow[], expr: string, nifty: Re
     // The engine reports a bad formula as an error value, so anything thrown here is a fault of ours: the chart must go on.
     return none();
   }
-}
-
-interface UpdateCheck {
-  calcParams: unknown;
-  figures: unknown;
-  calc: unknown;
-  extendData?: unknown;
 }
 
 /**

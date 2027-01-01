@@ -58,7 +58,7 @@ export function findFunction(name: string): FunctionSpec | undefined {
   return FUNCTIONS.find((f) => f.name === name);
 }
 
-export function isSeriesName(name: string): name is SeriesName {
+function isSeriesName(name: string): name is SeriesName {
   return (SERIES_NAMES as readonly string[]).includes(name);
 }
 

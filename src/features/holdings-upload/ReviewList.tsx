@@ -6,7 +6,7 @@ const TYPES = { EQUITY: 'Stock', ETF: 'ETF', MUTUALFUND: 'Fund' } as const;
 const NO_NAME = 'Unnamed row';
 
 /** What the file itself called a row. */
-export function fileLabel(row: ReviewRow['file']): string {
+function fileLabel(row: ReviewRow['file']): string {
   return row.name || row.symbol || row.isin || row.schemeCode || NO_NAME;
 }
 

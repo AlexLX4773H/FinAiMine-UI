@@ -24,7 +24,7 @@ export const FILTERS: Record<FilterId, (row: StockRow, ctx: FilterContext) => bo
 };
 
 /** How a filter reads on its chip and in the empty-result sentence. */
-export const FILTER_LABELS: Record<FilterId, string> = {
+const FILTER_LABELS: Record<FilterId, string> = {
   spike: 'Delivery spike',
   rsi70: 'RSI > 70',
   rsi30: 'RSI < 30',
@@ -42,11 +42,7 @@ export function filterLabel(id: FilterId, country: Country = COUNTRIES.in): stri
   return FILTER_LABELS[id];
 }
 
-export function isFilterId(id: string): id is FilterId {
-  return (FILTER_IDS as readonly string[]).includes(id);
-}
-
-export type SortDir = 'asc' | 'desc';
+type SortDir = 'asc' | 'desc';
 
 export interface ScreenerSort {
   col: ScreenerColumnId;

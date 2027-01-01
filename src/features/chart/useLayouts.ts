@@ -7,15 +7,15 @@ import { usePref, usePrefSave } from '../../lib/prefs/usePref';
 import { sameLayout, useUndoableLayout, type UndoableLayout } from './layoutReducer';
 import { normaliseLayouts } from './normaliseLayouts';
 
-export type NamedLayout = LayoutsState['named'][number];
+type NamedLayout = LayoutsState['named'][number];
 
 /** A name that was taken or refused says why, in words the menu shows next to the field. */
 export type NameResult = { ok: true } | { ok: false; error: string };
 
-export const MAX_NAME_LENGTH = 40;
+const MAX_NAME_LENGTH = 40;
 export const NAME_REQUIRED = 'Give the layout a name.';
 export const NAME_TOO_LONG = `Use ${MAX_NAME_LENGTH} characters or fewer.`;
-export const NAME_GONE = 'That layout is no longer saved.';
+const NAME_GONE = 'That layout is no longer saved.';
 /** Said beside the chart, and as the reason a save was refused, when the saved layouts could not be read. */
 export const LAYOUTS_UNREADABLE = "Couldn't load your saved charts. Changes won't be kept until they load.";
 export const nameTaken = (name: string) => `A layout called “${name}” already exists.`;

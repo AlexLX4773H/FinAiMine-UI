@@ -18,7 +18,3 @@ export function barTimestamp(bar: { date: string; t?: number }): number {
 export function keyToTimestamp(key: string): number {
   return /^\d+$/.test(key) ? Number(key) * 1000 : toTimestamp(key);
 }
-
-export function toIso(timestamp: number): string {
-  return new Date(timestamp).toISOString().slice(0, 10);
-}

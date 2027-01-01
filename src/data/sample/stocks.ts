@@ -2,7 +2,8 @@
 
 import type { NewsItem, SentimentDay, StockBar, StockDetail, StockModel, StockRow, StockScoresResponse } from '../contract';
 import { sampleFundamentals } from './companyFinancials';
-import { addDays, addMonths, SAMPLE_AS_OF } from './dates';
+import { shiftMonths } from '../../lib/isoDate';
+import { addDays, SAMPLE_AS_OF } from './dates';
 import { addToDay, average, NEWS_DAYS, type DayStat } from './news';
 import { clamp, gaussian, mean, r2, rngFor, round, sum, walk } from './rng';
 import { diff, previousReturn, windowReturn } from './returns';
@@ -137,7 +138,7 @@ export function buildStock(
   const excess1m = diff(ret1m, windowReturn(niftyDates, niftyClose, { months: 1 }));
 
   // 52-week range over the calendar year ending at the latest session.
-  const yearStart = addMonths(lastDate, -12);
+  const yearStart = shiftMonths(lastDate, -12);
   let week52High: number | null = null;
   let week52Low: number | null = null;
   for (let i = 0; i <= last; i++) {

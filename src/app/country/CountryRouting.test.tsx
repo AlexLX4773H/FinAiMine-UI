@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
 import type { PrefsStore } from '../../lib/prefs/store';
 import { renderApp, setWidth } from '../../test/harness';
+import { emptyStore } from '../../test/memoryStore';
 import { AppRoutes } from '../routes';
 import { COUNTRY_VISIT_KEY } from './country';
 
@@ -24,11 +25,6 @@ const source = vi.hoisted(() => ({
   trackingRequests: vi.fn(),
 }));
 vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
-
-const emptyStore: PrefsStore = {
-  get: async () => ({ value: null, version: 0 }),
-  put: async (_key, _value, version) => version + 1,
-};
 
 let controller: PrefsController | null = null;
 

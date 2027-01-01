@@ -7,10 +7,10 @@ import {
   readJson,
   sendRequest,
   UI_SESSION_SCOPE_HEADER,
+  X_REQUESTED_WITH_HEADER,
 } from '../../data/http';
 import type { CalculatorNavRequest, CalculatorNavResponse, CalculatorSearchResponse, CalculatorSource } from './types';
 
-const X_REQUESTED_WITH_HEADER = 'FinAiMine';
 const CALCULATOR_REFUSALS = new Set([400, 403, 404, 413, 415, 422, 429]);
 
 function fallbackMessage(status: number): string {
@@ -32,6 +32,21 @@ function fallbackMessage(status: number): string {
   }
 }
 
+async function readAnswer<T extends { schemes: unknown }>(res: Response): Promise<T> {
+  if (res.status === 401) throw new AuthError();
+  if (res.status === 412) throw new AccountChangedError();
+  if (CALCULATOR_REFUSALS.has(res.status)) {
+    const detail = await readDetail(res);
+    throw new ActionError(detail ?? fallbackMessage(res.status), res.status);
+  }
+  await assertOk(res, { dataLoadingCountry: 'in' });
+  const parsed = await readJson<T>(res);
+  if (!parsed || !Array.isArray(parsed.schemes)) {
+    throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
+  }
+  return parsed;
+}
+
 export function createCalculatorHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch): CalculatorSource {
   const root = baseUrl.replace(/\/+$/, '');
 
@@ -44,18 +59,7 @@ export function createCalculatorHttpSource(baseUrl: string, fetchFn: typeof fetc
       const res = await sendRequest(fetchFn, `${root}${path}`, {
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
       });
-      if (res.status === 401) throw new AuthError();
-      if (res.status === 412) throw new AccountChangedError();
-      if (CALCULATOR_REFUSALS.has(res.status)) {
-        const detail = await readDetail(res);
-        throw new ActionError(detail ?? fallbackMessage(res.status), res.status);
-      }
-      await assertOk(res, { dataLoadingCountry: 'in' });
-      const parsed = await readJson<CalculatorSearchResponse>(res);
-      if (!parsed || !Array.isArray(parsed.schemes)) {
-        throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
-      }
-      return parsed;
+      return readAnswer<CalculatorSearchResponse>(res);
     },
 
     calculatorNav: async (input: CalculatorNavRequest): Promise<CalculatorNavResponse> => {
@@ -71,18 +75,7 @@ export function createCalculatorHttpSource(baseUrl: string, fetchFn: typeof fetc
         },
         body: JSON.stringify(input),
       });
-      if (res.status === 401) throw new AuthError();
-      if (res.status === 412) throw new AccountChangedError();
-      if (CALCULATOR_REFUSALS.has(res.status)) {
-        const detail = await readDetail(res);
-        throw new ActionError(detail ?? fallbackMessage(res.status), res.status);
-      }
-      await assertOk(res, { dataLoadingCountry: 'in' });
-      const parsed = await readJson<CalculatorNavResponse>(res);
-      if (!parsed || !Array.isArray(parsed.schemes)) {
-        throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
-      }
-      return parsed;
+      return readAnswer<CalculatorNavResponse>(res);
     },
   };
 }

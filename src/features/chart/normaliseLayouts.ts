@@ -2,6 +2,7 @@
 // a layout with no pane heights, no named layouts at all, an indicator that is not an object. The chart assumes every field
 // is there, so anything read from the saved state goes through here first and comes out whole. Nothing here throws, and
 // a good value comes out equal to what went in.
+import { isRecord, oneOf } from '../../lib/guards';
 import {
   DEFAULTS,
   RANGE_KEYS,
@@ -23,13 +24,6 @@ const TYPES = Object.keys({ candles: true, line: true, area: true } satisfies Re
 const INTERVALS = Object.keys({ D: true, W: true, M: true } satisfies Record<Interval, true>) as Interval[];
 
 const BUILT_IN = DEFAULTS.layouts.default;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-  return allowed.find((a) => a === value) ?? fallback;
-}
 
 const isNumbers = (value: unknown): value is number[] =>
   Array.isArray(value) && value.every((n) => typeof n === 'number' && Number.isFinite(n));
@@ -112,7 +106,7 @@ export function normaliseLayout(raw: unknown, fallback: ChartLayout = BUILT_IN):
  * away: it is always an area at a daily bar size, never an intraday range (1D/2D), and the only indicators it can hold are
  * formulas (a fund has no delivery, volume or sentiment, and its toolbar has no indicator menu).
  */
-export function normaliseFundLayout(raw: unknown): ChartLayout {
+function normaliseFundLayout(raw: unknown): ChartLayout {
   const whole = normaliseLayout(raw, FUND_LAYOUT);
   const range = whole.range === '1D' || whole.range === '2D' ? FUND_LAYOUT.range : whole.range;
   return { ...whole, range, type: 'area', interval: 'D', indicators: whole.indicators.filter((i) => isFormulaKind(i.kind)) };

@@ -8,7 +8,8 @@ import type {
   PiotroskiYear,
   StockScoresResponse,
 } from '../contract';
-import { addDays, addMonths, SAMPLE_AS_OF } from './dates';
+import { shiftMonths } from '../../lib/isoDate';
+import { addDays, SAMPLE_AS_OF } from './dates';
 import { byText, r2, rngFor } from './rng';
 import { SAMPLE_SOURCE } from './types';
 import { SAMPLE_EDGE } from './universe';
@@ -152,7 +153,7 @@ function buildPiotroskiYears(
 function latestFScore(years: PiotroskiYear[], asOf: string): number | null {
   for (let i = years.length - 1; i >= 0; i -= 1) {
     const y = years[i];
-    if (y.known_from <= asOf && addMonths(y.period_end, 18) >= asOf) {
+    if (y.known_from <= asOf && shiftMonths(y.period_end, 18) >= asOf) {
       return y.score;
     }
   }

@@ -16,6 +16,7 @@ import type { PrefsStore } from '../../lib/prefs/store';
 import { createFakeStateServer } from '../../test/fakeStateServer';
 import { createServerStore } from '../../lib/prefs/store';
 import { createTestClient, renderApp, setWidth as setBand } from '../../test/harness';
+import { emptyStore } from '../../test/memoryStore';
 import { PaletteProvider } from '../palette/PaletteContext';
 import { AppShell } from './AppShell';
 import bottomBarStyles from './BottomBar.module.css';
@@ -32,11 +33,6 @@ function setWidth(width: number) {
 // The top bar asks for the user and the data date; neither answers here, so nothing in the shell changes mid-test.
 const source = vi.hoisted(() => ({ me: vi.fn(), overview: vi.fn(), stocks: vi.fn(), funds: vi.fn() }));
 vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
-
-const emptyStore: PrefsStore = {
-  get: async () => ({ value: null, version: 0 }),
-  put: async (_key, _value, version) => version + 1,
-};
 
 let controller: PrefsController | null = null;
 

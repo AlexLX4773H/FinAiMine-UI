@@ -20,7 +20,7 @@ const NIFTY_STROKE = 1.5;
 /** A dash, so the Nifty line is told from the stock's by its shape and not by silver against gold (ΔE 14.5, under the 15 floor). */
 const NIFTY_DASH = '4 3';
 
-export interface Point {
+interface Point {
   date: string;
   /** Percent change from the first session, for the stock and the index. */
   stock: number;
@@ -41,7 +41,7 @@ export interface Measure {
  * Both returns over the sessions inside `range` that have a close for the stock and for the index, each from the first
  * such session. `null` when fewer than two sessions have both: nothing to compare is nothing, never a zero.
  */
-export function measure(bars: readonly StockBar[], nifty: readonly IndexBar[], range: VisibleRange): Measure | null {
+function measure(bars: readonly StockBar[], nifty: readonly IndexBar[], range: VisibleRange): Measure | null {
   const closes = new Map<string, number>();
   for (const b of nifty) if (b.close !== null && b.close > 0) closes.set(b.date, b.close);
   const both: Array<{ date: string; s: number; n: number }> = [];

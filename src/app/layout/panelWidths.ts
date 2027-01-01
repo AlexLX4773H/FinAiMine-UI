@@ -16,11 +16,11 @@ export const PANEL_WIDTH_LIMITS: Record<PanelSide, PanelWidthLimits> = {
 };
 
 /** Fixed collapsed widths used to calculate the room left for the page. */
-export const SIDEBAR_RAIL_WIDTH = 56;
-export const DOCK_STRIP_WIDTH = 36;
+const SIDEBAR_RAIL_WIDTH = 56;
+const DOCK_STRIP_WIDTH = 36;
 
 /** Minimum width the page column must always keep. */
-export const MIN_PAGE_WIDTH = 480;
+const MIN_PAGE_WIDTH = 480;
 
 /** Distance each Left or Right arrow press moves a border. */
 export const PANEL_RESIZE_STEP = 16;

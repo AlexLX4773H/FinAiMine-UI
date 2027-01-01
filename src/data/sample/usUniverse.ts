@@ -17,7 +17,7 @@ export interface UsUniverseStock {
   missingTech?: boolean;
 }
 
-export const SAMPLE_US_STOCKS: readonly UsUniverseStock[] = [
+const SAMPLE_US_STOCKS: readonly UsUniverseStock[] = [
   { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', sector: 'Information Technology', industry: 'Consumer Electronics', sectorPe: 31.2, basePrice: 235, sharesOutstanding: 15.1e9 },
   { symbol: 'MSFT', name: 'Microsoft Corporation', exchange: 'NASDAQ', sector: 'Information Technology', industry: 'Software', sectorPe: 31.2, basePrice: 430, sharesOutstanding: 7.43e9 },
   { symbol: 'NVDA', name: 'NVIDIA Corporation', exchange: 'NASDAQ', sector: 'Information Technology', industry: 'Semiconductors', sectorPe: 31.2, basePrice: 138, sharesOutstanding: 24.5e9 },

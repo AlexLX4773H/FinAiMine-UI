@@ -5,13 +5,6 @@ import type { SeriesData } from './functions';
 import { parse } from './parse';
 import { tokenize } from './tokenize';
 
-export { FormulaError } from './errors';
-export { FUNCTIONS, SERIES_NAMES } from './functions';
-export type { FunctionSpec, SeriesData, SeriesName } from './functions';
-export { evaluate } from './evaluate';
-export { parse } from './parse';
-export { tokenize } from './tokenize';
-
 export type CompileResult =
   | { ok: true; run(data: SeriesData): (number | null)[] }
   | { ok: false; error: FormulaError };

@@ -110,7 +110,7 @@ const OTHERS_ID = 'others:';
  * A tile is drawn 1px inside its cell on every side, so 26px of cell leaves the 24px a link needs to be hit (WCAG 2.5.8).
  * A wide screen keeps every tile, because the area is the data (market cap): the exception 2.5.8 makes for an essential presentation.
  */
-export const MIN_TILE_SIDE = 26;
+const MIN_TILE_SIDE = 26;
 /** The map's shape on a phone (4:7 across the panel's inner width), for a DOM that has no layout. */
 const PHONE_FALLBACK: Size = { width: 326, height: 571 };
 
@@ -190,7 +190,7 @@ function othersTooltipText(p: Placed, words: TreemapWords): string {
   return `${othersName(p, words)} \u00B7 too small to show on their own, so they share one tile`;
 }
 
-export function priceScale(range: MapRange, asOf?: string | null, country: Country = COUNTRIES.in): TreemapScale {
+function priceScale(range: MapRange, asOf?: string | null, country: Country = COUNTRIES.in): TreemapScale {
   const money = moneyFor(country);
   const steps = stepsForRange(range, asOf);
   const clip = steps[3];

@@ -19,7 +19,7 @@ export function fundRow(over: Partial<FundRow> = {}): FundRow {
   };
 }
 
-export const RETURNS: FundReturns = {
+const RETURNS: FundReturns = {
   ret_1m_pct: 2.1,
   ret_3m_pct: 4.6,
   ret_6m_pct: 7.8,

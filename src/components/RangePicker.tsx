@@ -23,8 +23,6 @@ interface RangePickerProps<V extends string> {
    * When omitted, the picker measures its parent container synchronously before paint.
    */
   compact?: boolean;
-  /** Minimum parent width required for the Segmented control when self-measuring. */
-  segmentedMinWidth?: number;
   /** Horizontal alignment of the dropdown menu relative to its trigger. */
   align?: 'start' | 'end';
   /** Where menus and tooltips are drawn; pass the fullscreen root when inside one. */
@@ -47,13 +45,12 @@ export function RangePicker<V extends string>({
   onValueChange,
   options,
   compact,
-  segmentedMinWidth,
   align = 'start',
   portalContainer,
 }: RangePickerProps<V>) {
   const anchorRef = useRef<HTMLSpanElement>(null);
   const [measuredCompact, setMeasuredCompact] = useState(false);
-  const needed = segmentedMinWidth ?? estimateSegmentedWidth(options);
+  const needed = estimateSegmentedWidth(options);
 
   useLayoutEffect(() => {
     if (compact !== undefined) return undefined;

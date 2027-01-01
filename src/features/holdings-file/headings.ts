@@ -1,7 +1,7 @@
 // The column headings brokers use, and what each one means. Matched whole and only after normalising, so "Quantity
 // Pledged" is never taken for "Quantity". Earlier entries win when a table has more than one.
 
-export type Field = 'isin' | 'symbol' | 'exchange' | 'schemeCode' | 'name' | 'quantity' | 'available' | 'pledged' | 'average' | 'total';
+type Field = 'isin' | 'symbol' | 'exchange' | 'schemeCode' | 'name' | 'quantity' | 'available' | 'pledged' | 'average' | 'total';
 
 const HEADINGS: Record<Field, readonly string[]> = {
   isin: ['isin', 'isin code', 'isin no', 'isin number', 'isin stock symbol', 'isin ucc'],

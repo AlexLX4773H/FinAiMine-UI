@@ -470,7 +470,7 @@ export function catalogEntry(kind: string): CatalogEntry | undefined {
 }
 
 /** A formula's kind is `formula:` and its name; it is not in the table, because the user makes these. */
-export const FORMULA_PREFIX = 'formula:';
+const FORMULA_PREFIX = 'formula:';
 /** The id of the formula being written. It is never in the layout, so only the chart and the legend that labels it know it. */
 export const FORMULA_PREVIEW_ID = 'finai_formula_preview';
 /** The two indicators every formula is drawn by (`registerFormula.ts`): a line, or a histogram. The expression is in `extendData`. */

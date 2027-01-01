@@ -1,8 +1,8 @@
 import type { ChatSession } from '../../data/contract';
+import { DAY_MS } from '../../lib/isoDate';
 import { DAY_EARLIER, DAY_TODAY, DAY_YESTERDAY } from './copy';
 
 const IST_TIME_ZONE = 'Asia/Kolkata';
-const DAY_MS = 86_400_000;
 
 export type DayGroup = typeof DAY_TODAY | typeof DAY_YESTERDAY | typeof DAY_EARLIER;
 

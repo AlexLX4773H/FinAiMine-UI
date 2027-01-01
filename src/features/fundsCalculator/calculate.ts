@@ -5,8 +5,8 @@ import { addYearsIso, buildSchedule, dayDiff, roundPaise } from './schedule';
 import type { CalculatorNavPoint } from './types';
 import { solveXirr, type CashFlow } from './xirr';
 
-export const STAMP_DUTY_START = '2020-07-01';
-export const STAMP_DUTY_RATE_PCT = 0.005;
+const STAMP_DUTY_START = '2020-07-01';
+const STAMP_DUTY_RATE_PCT = 0.005;
 const MAX_GAP_DAYS = 7;
 
 export interface GrowthPoint {

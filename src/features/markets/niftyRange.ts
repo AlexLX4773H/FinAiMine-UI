@@ -1,3 +1,5 @@
+import { DAY_MS, shiftMonths, toMs } from '../../lib/isoDate';
+
 interface Dated {
   date: string;
 }
@@ -19,26 +21,6 @@ export const RANGES: readonly RangeOption[] = [
 
 /** A range counts as covered when the history starts within this many days of where the range does. */
 const SLACK_DAYS = 7;
-const DAY_MS = 86_400_000;
-
-function toMs(iso: string): number {
-  const [y, m, d] = iso.split('-').map(Number);
-  return Date.UTC(y, m - 1, d);
-}
-
-function toIso(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
-}
-
-/** Calendar months from a `YYYY-MM-DD` date, clamping the day to the target month's length. */
-export function shiftMonths(iso: string, months: number): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  const total = y * 12 + (m - 1) + months;
-  const year = Math.floor(total / 12);
-  const month = total % 12;
-  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  return toIso(Date.UTC(year, month, Math.min(d, daysInMonth)));
-}
 
 /** The bars of the last `months` months, counted back from the last session. */
 export function barsFor<Bar extends Dated>(bars: readonly Bar[], months: number): Bar[] {

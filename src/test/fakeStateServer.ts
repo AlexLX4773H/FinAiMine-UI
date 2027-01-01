@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import { urlOf } from './urlOf';
 
-export interface RecordedRequest {
+interface RecordedRequest {
   method: string;
   url: string;
   key: string;

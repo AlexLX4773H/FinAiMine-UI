@@ -39,24 +39,24 @@ export const REDUCED_ICON_ONLY_BELOW = 820;
  * The 13 range buttons need about 480px on their own. Below these widths the RangePicker switches to a dropdown button
  * so the toolbar stays on one row without dropping Formula or Compare's words.
  */
-export const RANGE_DROPDOWN_BELOW = 1280;
-export const REDUCED_RANGE_DROPDOWN_BELOW = 960;
+const RANGE_DROPDOWN_BELOW = 1280;
+const REDUCED_RANGE_DROPDOWN_BELOW = 960;
 
 /**
  * Under this width (a phone) the bar is two rows that fill, not three with a button stranded on the last: the ranges and the
  * overflow menu share the first, the rest the second. For that the chart type and fullscreen move into the overflow menu too
  * (a phone browser rarely has fullscreen for a page anyway).
  */
-export const PHONE_BELOW = 440;
+const PHONE_BELOW = 440;
 
 /**
  * Under this width the stock bar cannot hold every button with words, so the layout button and undo and redo go into the
  * overflow menu (it keeps their shortcuts) and the bar spends the room on Formula and Compare's words.
  */
-export const COMPACT_BELOW = 970;
+const COMPACT_BELOW = 970;
 
 /** Under this width undo and redo move into the overflow menu on a fund's bar too (the 1200 to 1279 band); fullscreen stays on the bar. */
-export const NARROW_BELOW = 800;
+const NARROW_BELOW = 800;
 
 /** What the layout slot of the toolbar is told. */
 export interface LayoutSlot {

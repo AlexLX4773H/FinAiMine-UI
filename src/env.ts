@@ -1,7 +1,7 @@
 import { DEV_AUTH_IN_PRODUCTION_MESSAGE } from './buildGuard';
 
-export type DataMode = 'api' | 'sample';
-export type AuthMode = 'session' | 'dev';
+type DataMode = 'api' | 'sample';
+type AuthMode = 'session' | 'dev';
 export type PrefsMode = 'server' | 'local';
 
 export interface Env {

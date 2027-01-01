@@ -58,7 +58,7 @@ export function toolForOverlay(name: string): DrawingTool | null {
 }
 
 /** "Alt+T" to the way it is said and shown: `Alt T`. */
-export function shortcutText(shortcut: string): string {
+function shortcutText(shortcut: string): string {
   return shortcut.replace('+', ' ');
 }
 

@@ -8,7 +8,6 @@ import type { CalculatorScheme } from './types';
 interface FundSearchProps {
   selected: CalculatorScheme | null;
   onSelect: (scheme: CalculatorScheme | null) => void;
-  initialQuery?: string;
 }
 
 function planLabel(plan: CalculatorScheme['plan']): string | null {
@@ -23,11 +22,11 @@ function optionLabel(option: CalculatorScheme['option']): string | null {
   return null;
 }
 
-export function FundSearch({ selected, onSelect, initialQuery = '' }: FundSearchProps) {
+export function FundSearch({ selected, onSelect }: FundSearchProps) {
   const inputId = useId();
   const listId = useId();
-  const [text, setText] = useState(initialQuery);
-  const [debounced, setDebounced] = useState(initialQuery.trim());
+  const [text, setText] = useState('');
+  const [debounced, setDebounced] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);

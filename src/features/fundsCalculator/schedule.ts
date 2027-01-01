@@ -32,7 +32,7 @@ export function parseIsoDay(iso: string): number | null {
   return Math.floor(dt.getTime() / MS_PER_DAY);
 }
 
-export function formatIsoDay(dayNum: number): string {
+function formatIsoDay(dayNum: number): string {
   const dt = new Date(dayNum * MS_PER_DAY);
   const y = String(dt.getUTCFullYear()).padStart(4, '0');
   const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
@@ -47,7 +47,7 @@ export function dayDiff(startIso: string, endIso: string): number | null {
   return b - a;
 }
 
-export function daysInMonth(year: number, month1To12: number): number {
+function daysInMonth(year: number, month1To12: number): number {
   return new Date(Date.UTC(year, month1To12, 0)).getUTCDate();
 }
 

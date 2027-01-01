@@ -5,9 +5,10 @@
 // either side of that band, and `mapColour.test.ts` checks every step's label against the real token values.
 
 import { pct } from '../../lib/format';
+import { DAY_MS } from '../../lib/isoDate';
 import type { MapRange } from '../../lib/prefs/schema';
 
-export type Pole = 'up' | 'down';
+type Pole = 'up' | 'down';
 type LabelInk = 'bg' | 'platinum';
 
 export type StepThresholds = readonly [number, number, number, number];
@@ -59,7 +60,6 @@ const YTD_CANDIDATES: ReadonlyArray<{ range: Exclude<MapRange, 'YTD'>; days: num
   { range: '1Y', days: 365.25 },
 ];
 
-const DAY_MS = 86_400_000;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** The step row from 1W to 1Y nearest to the time elapsed since 1 January at `asOf`. */
@@ -88,13 +88,8 @@ export function stepsForRange(range: MapRange, asOf?: string | null): StepThresh
   return range === 'YTD' ? RANGE_STEPS[ytdScaleRange(asOf)] : RANGE_STEPS[range];
 }
 
-export function clipPctFor(range: MapRange, asOf?: string | null): number {
-  return stepsForRange(range, asOf)[3];
-}
-
-/** Default 1-day scale constants kept for direct callers. */
+/** Where the default 1-day scale stops deepening. */
 export const CLIP_PCT = RANGE_STEPS['1D'][3];
-export const STEP_FROM: StepThresholds = RANGE_STEPS['1D'];
 
 /** Personal profit-or-loss thresholds: wider than 1D so routine holdings swings stay readable. */
 export const PNL_STEPS: StepThresholds = [2, 10, 25, 50];

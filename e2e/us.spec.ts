@@ -1,29 +1,11 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { askAndWait, turns, watchErrors } from './support';
+import { askAndWait, expectNoBlockingViolations, turns, watchErrors } from './support';
 
 const SAMPLE_ROLE_KEY = 'finaimine:sample-role';
 const DATA_NOTICE =
   'For research and education only. Not financial advice. Data may be delayed or wrong. FinAiMine is not affiliated with Yahoo, the SEC, Nasdaq, NYSE or S&P Dow Jones Indices.';
 const CROSS_COUNTRY_DISCLAIMER =
   'Comparing stocks between countries is experimental and can give mixed results.';
-const UNLABELLED_MAP_TILE = 'data-label="none"';
-
-async function expectNoBlockingViolations(page: Page, label: string) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-    .analyze();
-  const counted = violations
-    .map((v) =>
-      v.id === 'target-size' ? { ...v, nodes: v.nodes.filter((n) => !n.html.includes(UNLABELLED_MAP_TILE)) } : v,
-    )
-    .filter((v) => v.nodes.length > 0);
-  const blocking = counted.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(
-    blocking.map((v) => ({ id: v.id, impact: v.impact, targets: v.nodes.slice(0, 5).map((n) => n.target.join(' ')) })),
-    label,
-  ).toEqual([]);
-}
 
 async function switchCountry(page: Page, to: 'United States' | 'India') {
   const trigger = page.locator('[data-country-menu]');

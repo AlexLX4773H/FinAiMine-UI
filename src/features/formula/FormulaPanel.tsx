@@ -42,13 +42,13 @@ import {
 import styles from './FormulaPanel.module.css';
 
 /** How long after the last keystroke the chart and the error follow it. */
-export const PREVIEW_DELAY_MS = 250;
+const PREVIEW_DELAY_MS = 250;
 /** How long typing must pause before a screen reader is told how many suggestions there are: not once for each key. */
-export const SUGGESTION_NOTE_DELAY_MS = 500;
+const SUGGESTION_NOTE_DELAY_MS = 500;
 /** The panel starts this tall (design 9.3); the separator moves it between the limits. */
-export const PANEL_HEIGHT = 220;
-export const PANEL_MIN_HEIGHT = 160;
-export const PANEL_MAX_HEIGHT = 480;
+const PANEL_HEIGHT = 220;
+const PANEL_MIN_HEIGHT = 160;
+const PANEL_MAX_HEIGHT = 480;
 const RESIZE_STEP = 16;
 const MAX_NAME_LENGTH = 40;
 const EXAMPLE = '(close - sma(close, 50)) / atr(14)';

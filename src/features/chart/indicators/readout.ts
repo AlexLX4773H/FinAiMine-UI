@@ -5,7 +5,7 @@ import { fullDate, num, signed } from '../../../lib/format';
 import { moneyFor } from '../../../lib/money';
 import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { IndicatorReadouts, IndicatorValue } from '../engine';
-import { toIso } from '../kline.dates';
+import { toIso } from '../../../lib/isoDate';
 import { FORMULA_PREVIEW_ID, indicatorTitle, isFormulaKind, specFor, type CatalogEntry } from './catalog';
 
 const KEY_OF_SPIKE = 'spike';

@@ -1,6 +1,7 @@
 // The plain-data side of a drawing (design 9.2): what is saved, how saved data is checked, what a measure says. No
 // library and no React here, so all of it is tested directly.
 import { COUNTRIES, type Country } from '../../app/country/country';
+import { isRecord } from '../../lib/guards';
 import { moneyFor } from '../../lib/money';
 import type { DrawingsKey } from '../../lib/prefs/schema';
 import { MEASURE_OVERLAY, RECT_OVERLAY, TEXT_OVERLAY } from './overlays/names';
@@ -29,7 +30,6 @@ export interface OverlayLike {
 }
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** The keys of a style that are the drawing's own. The point style (the handles) is the selection's, so it is never saved. */
 const SAVED_STYLE_KEYS = ['line', 'rect', 'polygon', 'text'] as const;

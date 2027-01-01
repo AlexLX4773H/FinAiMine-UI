@@ -37,8 +37,9 @@ import type {
   UsShareholdingResponse,
 } from '../contract';
 import { NotFoundError } from '../errors';
-import { addDays, addMonths, SAMPLE_AS_OF, sessionDates, toMs } from './dates';
-import { addToDay, average, dailyCounts, mostCovered, NEWS_DAYS, type DayStat } from './news';
+import { shiftMonths, toMs } from '../../lib/isoDate';
+import { addDays, SAMPLE_AS_OF, sessionDates } from './dates';
+import { addToDay, average, dailyCounts, labelOf, mostCovered, NEWS_DAYS, SNIPPET_BODY, snippetFrom, type DayStat } from './news';
 import { buildSampleForecasts, SAMPLE_HORIZONS } from './predictions';
 import { diff, previousReturn, returnsMap, windowReturn } from './returns';
 import { byText, clamp, gaussian, median, pick, r2, rngFor, round, sum, walk } from './rng';
@@ -102,20 +103,6 @@ const SNIPPET_OPENERS = [
   'Sample text standing in for a US market news story about this company.',
   'Placeholder copy written so lists, cards and truncation behave like real news.',
 ];
-const SNIPPET_BODY =
-  ' It says nothing about the real company or the real market, and every figure it implies is made up. ' +
-  'It is long enough to be cut on a word boundary, the way a real article body would be shortened for a card.';
-
-function snippetFrom(raw: string): string {
-  if (raw.length <= 200) return raw;
-  const cut = raw.slice(0, 199);
-  return `${cut.slice(0, cut.lastIndexOf(' ')).replace(/[\s.,;:]+$/, '')}…`;
-}
-
-function labelOf(compound: number | null): SentimentLabel | null {
-  if (compound === null) return null;
-  return compound >= 0.05 ? 'bullish' : compound <= -0.05 ? 'bearish' : 'neutral';
-}
 
 function makeUsArticle(
   rand: Rand,
@@ -155,7 +142,7 @@ interface UsStockSeries {
   retByDate: Map<string, number>;
 }
 
-export interface UsStockData {
+interface UsStockData {
   info: UsUniverseStock;
   row: StockRow;
   detail: StockDetail;
@@ -308,7 +295,7 @@ export function buildUsWorld(seed: number, targetCount?: number): UsWorld {
       const excess1d = diff(ret1d, previousReturn(indexClose));
       const excess1m = diff(ret1m, windowReturn(allDates, indexClose, { months: 1 }));
 
-      const yearStart = addMonths(lastDate, -12);
+      const yearStart = shiftMonths(lastDate, -12);
       let week52High: number | null = null;
       let week52Low: number | null = null;
       for (let i = 0; i <= last; i++) {
@@ -495,7 +482,7 @@ export function usOverview(world: UsWorld): MarketOverview {
     change: diff(last.close, bars[bars.length - 2].close),
     change_pct: previousReturn(closes),
     date: last.date,
-    bars_1y: bars.filter((b) => b.date >= addMonths(last.date, -12)),
+    bars_1y: bars.filter((b) => b.date >= shiftMonths(last.date, -12)),
   };
 
   return {

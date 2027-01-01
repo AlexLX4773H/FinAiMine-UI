@@ -81,7 +81,7 @@ export function concentrationNote(info: DirectionConcentration, model: string, f
   return `${first} The model looks at how the whole market has moved, so many stocks often get the same answer. Read it as one view of the market, not ${format(info.total)} separate signals.`;
 }
 
-export const REASON_COPY: Record<Exclude<PredictionReason, null>, string> = {
+const REASON_COPY: Record<Exclude<PredictionReason, null>, string> = {
   repeat: 'A later run the same day; the first one counts',
   late: 'Made after the next trading day had already opened',
   no_price: 'No closing price available for this session',
@@ -95,7 +95,7 @@ export const RESULT_COPY: Record<PredictionResult, { label: string; glyph: strin
   not_counted: { label: 'Not counted', glyph: '\u2014' },
 };
 
-export function scoreForHorizon(model: PredictionBoardModel, horizon: PredictionHorizonId): {
+function scoreForHorizon(model: PredictionBoardModel, horizon: PredictionHorizonId): {
   live: PredictionScore;
   backtest: PredictionScore | null;
 } | null {

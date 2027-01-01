@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../styles/tokens.css';
-import { makeFake, sessions, type Fake } from '../../test/chartFakes';
+import { sessions, setupChartFakes } from '../../test/chartFakes';
 import { Harness, setWidth } from '../../test/harness';
 import { createMemoryStore, type MemoryStore } from '../../test/memoryStore';
 import { ChartWorkspace } from './ChartWorkspace';
-import type { ChartEngine, DrawingSelection } from './engine';
+import type { DrawingSelection } from './engine';
 import { chartColors } from './theme';
 
 const HISTORY = sessions('2025-06-02', 400);
@@ -23,26 +23,11 @@ const LINE = {
 };
 const HLINE = { name: 'horizontalStraightLine', points: [{ timestamp: Date.UTC(2026, 6, 1), value: 3000 }] };
 
-let fakes: Fake[];
+const { fakes, factory } = setupChartFakes();
 let store: MemoryStore;
-const factory = vi.fn((_element: HTMLElement): ChartEngine => {
-  const fake = makeFake();
-  fakes.push(fake);
-  return fake.engine;
-});
 
 beforeEach(() => {
-  fakes = [];
   store = createMemoryStore();
-  factory.mockClear();
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 afterEach(() => {

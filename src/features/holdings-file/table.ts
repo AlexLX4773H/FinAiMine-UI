@@ -3,7 +3,7 @@ import { paise, readNumber } from './numbers';
 import type { Cell, FileHoldings, FileRow, Grid } from './types';
 import { ReadProblem } from './types';
 
-export const MAX_ROWS = 500;
+const MAX_ROWS = 500;
 
 const ISIN = /\b[A-Z]{2}[A-Z0-9]{9}\d\b/;
 const SYMBOL_LIKE = /^[A-Z0-9][A-Z0-9&.-]{0,23}$/;
@@ -22,7 +22,7 @@ const COMBINED_SHEET = /\bcombined\b/i;
 /** A bare list counts as one when this share of its lines look like a symbol or an ISIN. */
 const LIST_SHARE = 0.8;
 
-export type Draft = Omit<FileRow, 'row'>;
+type Draft = Omit<FileRow, 'row'>;
 
 export interface Extracted {
   drafts: Draft[];

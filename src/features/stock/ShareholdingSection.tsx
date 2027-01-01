@@ -5,10 +5,8 @@ import { Missing } from '../../components/Missing';
 import { Skeleton } from '../../components/Skeleton';
 import type { ShareholdingQuarter, ShareholdingSnapshot } from '../../data/contract';
 import { useStockShareholding } from '../../data/queries';
-import { fullDate, num, signed } from '../../lib/format';
+import { fullDate, MONTHS, num, signed } from '../../lib/format';
 import styles from './CompanyFinancials.module.css';
-
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 /** Returns true when `previousIso` is the quarter immediately before `currentIso` (3 calendar months earlier). */
 function isImmediatelyPrecedingQuarter(currentIso: string, previousIso: string): boolean {
@@ -25,7 +23,7 @@ export function formatQuarterLabel(iso: string): string {
   const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(iso);
   if (!match) return iso;
   const monthIdx = Number(match[2]) - 1;
-  const month = SHORT_MONTHS[monthIdx];
+  const month = MONTHS[monthIdx];
   if (!month) return iso;
   return `${month} '${match[1].slice(2)}`;
 }

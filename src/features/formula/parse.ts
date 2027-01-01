@@ -64,7 +64,7 @@ export function usesSeries(src: string, target: SeriesName): boolean {
   }
 }
 
-export function levenshtein(a: string, b: string): number {
+function levenshtein(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const row = [i];
@@ -90,7 +90,7 @@ function commonPrefix(a: string, b: string): number {
  * the one sharing the longest start with the input wins, then the first in
  * series-then-function order.
  */
-export function suggestName(name: string, country: Country = COUNTRIES.in): string | null {
+function suggestName(name: string, country: Country = COUNTRIES.in): string | null {
   const candidates = country.id === 'in' ? NAME_ORDER : nameOrderFor(country);
   const limit = Math.min(2, name.length - 1);
   let best: string | null = null;

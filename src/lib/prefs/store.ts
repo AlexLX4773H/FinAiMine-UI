@@ -19,7 +19,7 @@ import {
   type StateValue,
 } from './schema';
 
-export interface PutOptions {
+interface PutOptions {
   /** The put must outlive the page (a flush as the tab closes). Only the server store has a request to keep alive, and only when the body is small enough for the browser to allow it. */
   keepalive?: boolean;
 }
@@ -102,8 +102,8 @@ export function createLocalStore(username: string, storage: Storage = localStora
   };
 }
 
-/** The `us:` keys to carry to the server for one user: fixed US keys plus every `us:drawings:*` key in local storage. */
-export function listUsLocalMigrationKeys(username: string, storage: Storage = localStorage): StateKey[] {
+/** One user's drawings keys in local storage: the US ones, or the Indian ones. */
+function localDrawingsKeys(username: string, storage: Storage, us: boolean): StateKey[] {
   const prefix = localPrefix(username);
   const drawings: StateKey[] = [];
   try {
@@ -111,12 +111,17 @@ export function listUsLocalMigrationKeys(username: string, storage: Storage = lo
       const name = storage.key(i);
       if (name === null || !name.startsWith(prefix)) continue;
       const key = name.slice(prefix.length);
-      if (isStateKey(key) && isUsKey(key) && isDrawingsKey(key)) drawings.push(key);
+      if (isStateKey(key) && isUsKey(key) === us && isDrawingsKey(key)) drawings.push(key);
     }
   } catch {
-    // Unreadable storage: migrate the fixed US keys only.
+    // Unreadable storage: migrate the fixed keys only (each read is guarded in the store).
   }
-  return [...US_FIXED_KEYS, ...drawings];
+  return drawings;
+}
+
+/** The `us:` keys to carry to the server for one user: fixed US keys plus every `us:drawings:*` key in local storage. */
+export function listUsLocalMigrationKeys(username: string, storage: Storage = localStorage): StateKey[] {
+  return [...US_FIXED_KEYS, ...localDrawingsKeys(username, storage, true)];
 }
 
 /**
@@ -125,19 +130,7 @@ export function listUsLocalMigrationKeys(username: string, storage: Storage = lo
  * `us:` keys are excluded unless `includeUs` is true.
  */
 export function listLocalMigrationKeys(username: string, storage: Storage = localStorage, includeUs = false): StateKey[] {
-  const prefix = localPrefix(username);
-  const drawings: StateKey[] = [];
-  try {
-    for (let i = 0; i < storage.length; i++) {
-      const name = storage.key(i);
-      if (name === null || !name.startsWith(prefix)) continue;
-      const key = name.slice(prefix.length);
-      if (isStateKey(key) && !isUsKey(key) && isDrawingsKey(key)) drawings.push(key);
-    }
-  } catch {
-    // Unreadable storage: migrate the fixed keys only (each read is guarded in the store).
-  }
-  const base = [...FIXED_KEYS, ...drawings];
+  const base = [...FIXED_KEYS, ...localDrawingsKeys(username, storage, false)];
   return includeUs ? [...base, ...listUsLocalMigrationKeys(username, storage)] : base;
 }
 

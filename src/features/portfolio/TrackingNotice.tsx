@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
+import { useOwnerGuard } from '../../app/auth/useOwnerGuard';
 import button from '../../components/button.module.css';
 import type { PortfolioHolding, TrackingState } from '../../data/contract';
 import { ActionError } from '../../data/errors';
-import { useMe, useTrackHoldings } from '../../data/queries';
+import { useTrackHoldings } from '../../data/queries';
 import { plural, shortName } from './holdings';
 import styles from './Portfolio.module.css';
 
@@ -16,34 +16,7 @@ function names(holdings: readonly PortfolioHolding[]): string {
 
 /** Why some holdings have no price, and the one thing the person can do about it. Nothing when all of them do. */
 export function TrackingNotice({ holdings }: { holdings: readonly PortfolioHolding[] }) {
-  const me = useMe().data;
-  const currentUser = me?.username;
-  const currentAccountId = me?.account_id;
-  const ownerRef = useRef<{ username: string; accountId: string } | null>(
-    currentUser && currentAccountId ? { username: currentUser, accountId: currentAccountId } : null,
-  );
-  if (ownerRef.current === null && currentUser && currentAccountId) {
-    ownerRef.current = { username: currentUser, accountId: currentAccountId };
-  }
-  const currentIdentityRef = useRef({ username: currentUser, accountId: currentAccountId });
-  currentIdentityRef.current = { username: currentUser, accountId: currentAccountId };
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  const isOwnerActive = () => {
-    const owner = ownerRef.current;
-    const active = currentIdentityRef.current;
-    return (
-      mountedRef.current &&
-      owner !== null &&
-      (active.username === undefined || active.username === owner.username) &&
-      (active.accountId === undefined || active.accountId === owner.accountId)
-    );
-  };
+  const { ownerRef, isOwnerActive } = useOwnerGuard();
 
   const track = useTrackHoldings();
   const unpriced = holdings.filter((h) => h.price === null);

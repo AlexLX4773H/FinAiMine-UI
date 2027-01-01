@@ -11,6 +11,7 @@ import { useChatRunApi } from '../assistant/ChatRunProvider';
 import { AI_UNREACHABLE_SHORT, DATA_REQUIRED_FOR_CHAT, MODEL_OFFLINE_SHORT } from '../assistant/copy';
 import { useChatStatus } from '../assistant/queries';
 import { num } from '../../lib/format';
+import { cleanWatchItems } from '../../lib/prefs/normalise';
 import { useCountryPref } from '../../lib/prefs/usePref';
 import { MOD_KEY } from '../../lib/shortcutHint';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
@@ -25,7 +26,7 @@ import {
   type Watchable,
 } from './paletteEntries';
 import { PaletteRow } from './PaletteRow';
-import { cleanRecent, RECENT_MAX } from './useRecordRecent';
+import { RECENT_MAX } from './useRecordRecent';
 
 export type PaletteMode = 'go' | 'add';
 
@@ -134,7 +135,7 @@ function PaletteDialog({ mode, onOpenChange }: Omit<CommandPaletteProps, 'open'>
 
   const recent = useMemo(
     () =>
-      cleanRecent(prefs.recent)
+      cleanWatchItems(prefs.recent)
         .filter((item) => country.hasFunds || item.kind !== 'fund')
         .slice(0, RECENT_MAX)
         .map((item) => instrumentFromRecent(item, stockLookup, fundLookup, country)),

@@ -15,7 +15,7 @@ const LABELS: Record<SentimentLabel, { word: string; glyph: string }> = {
 };
 
 /** Only a web address is made a link: the address comes from a feed, and `javascript:` and `data:` are addresses too. */
-export function isWebAddress(url: string): boolean {
+function isWebAddress(url: string): boolean {
   try {
     const { protocol } = new URL(url);
     return protocol === 'http:' || protocol === 'https:';

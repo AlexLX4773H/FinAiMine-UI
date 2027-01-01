@@ -13,7 +13,8 @@ import type {
 } from '../contract';
 import { ActionError, NotFoundError } from '../errors';
 import type { DataSource } from '../types';
-import { addMonths, SAMPLE_AS_OF } from './dates';
+import { shiftMonths } from '../../lib/isoDate';
+import { SAMPLE_AS_OF } from './dates';
 import { overview } from './overview';
 import { returnsMap } from './returns';
 import { r2, sum } from './rng';
@@ -180,7 +181,7 @@ export function createSamplePortfolios(get: () => World, candidates: () => Track
 
     const histories = priced.map((r) => ({ quantity: r.quantity, prices: historyOf(r.key) }));
     const points = get()
-      .niftyBars.filter((b) => b.date >= addMonths(SAMPLE_AS_OF, -12))
+      .niftyBars.filter((b) => b.date >= shiftMonths(SAMPLE_AS_OF, -12))
       .map((bar) => {
         const parts = histories.map((h) => (h.prices.get(bar.date) ?? NaN) * h.quantity);
         const value = sum(parts);

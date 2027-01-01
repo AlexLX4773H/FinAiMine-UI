@@ -22,19 +22,19 @@ export interface PrefSnapshot<K extends StateKey> {
  * and sending it again may work. "conflict": another tab saved first, twice running, and the change was dropped.
  * "too-large": the server refuses the value's size, so sending it again cannot work until something is removed from it.
  */
-export type SaveFailureKind = 'unavailable' | 'conflict' | 'too-large';
+type SaveFailureKind = 'unavailable' | 'conflict' | 'too-large';
 export interface SaveFailure {
   key: StateKey;
   kind: SaveFailureKind;
 }
 
-export const DEBOUNCE_MS = 500;
+const DEBOUNCE_MS = 500;
 
 /** A key that waits longer for its pause: a chart layout changes in bursts (a drag, a run of keystrokes), and the spec saves it after 1 s (section 9.5). */
-export const KEY_DEBOUNCE_MS: Partial<Record<StateKey, number>> = { layouts: 1000, 'us:layouts': 1000 };
+const KEY_DEBOUNCE_MS: Partial<Record<StateKey, number>> = { layouts: 1000, 'us:layouts': 1000 };
 
 /** A stock's drawings wait as long: a drag or a run of styles is a burst too (design 9.2). */
-export const DRAWINGS_DEBOUNCE_MS = 1000;
+const DRAWINGS_DEBOUNCE_MS = 1000;
 
 /** How long a key waits after its last change before it is saved. */
 function debounceFor(key: StateKey): number {
