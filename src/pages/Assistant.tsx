@@ -27,6 +27,7 @@ import { StartingPrompts } from '../features/assistant/StartingPrompts';
 import { useAnnouncement } from '../features/assistant/useAnnouncement';
 import { useChatRunApi } from '../features/assistant/ChatRunProvider';
 import { useChatRun } from '../features/assistant/useChatRun';
+import { useSuggestions } from '../features/assistant/useSuggestions';
 import styles from './Assistant.module.css';
 
 /** Ticker symbols run to letters, digits and a few marks (M&M, BAJAJ-AUTO, BRK-B). Anything else in `?about=` is ignored. */
@@ -193,6 +194,23 @@ export default function Assistant() {
   // Not while loading: the box holds what the reader has typed.
   const hideDock = notFound || wrongCountry;
 
+  const lastSaved = savedMessages[savedMessages.length - 1];
+  const suggestionTarget =
+    !notFound && !wrongCountry && !loading && !blocked && !running && pending === null
+      ? run.phase === 'done' && run.final?.status === 'complete'
+        ? { id: run.final.id, saved: run.final.suggestions }
+        : run.phase === 'idle' && lastSaved?.role === 'assistant' && lastSaved.status === 'complete'
+          ? { id: lastSaved.id, saved: lastSaved.suggestions }
+          : null
+      : null;
+  const { suggestions, announcement: suggestionsAnnouncement } = useSuggestions({
+    sessionId,
+    market: sessionMarket ?? country.id,
+    messageId: suggestionTarget?.id ?? null,
+    savedSuggestions: suggestionTarget?.saved,
+    enabled: suggestionTarget !== null,
+  });
+
   let body;
   if (notFound) {
     body = (
@@ -224,7 +242,17 @@ export default function Assistant() {
   } else if (empty) {
     body = <StartingPrompts disabled={blocked} onPick={onPick} />;
   } else {
-    body = <Conversation messages={savedMessages} run={run} pending={pending} lastAsked={askedHere} onRetry={retry} />;
+    body = (
+      <Conversation
+        messages={savedMessages}
+        run={run}
+        pending={pending}
+        lastAsked={askedHere}
+        onRetry={retry}
+        suggestions={suggestions}
+        onPickSuggestion={onPick}
+      />
+    );
   }
 
   return (
@@ -256,6 +284,10 @@ export default function Assistant() {
       {/* Step changes and "Answer ready", never the answer's words. */}
       <div aria-live="polite" aria-atomic="true" data-testid="assistant-live">
         <VisuallyHidden>{announcement}</VisuallyHidden>
+      </div>
+      {/* Announced politely once when freshly fetched next-question suggestions arrive; never steals focus. */}
+      <div aria-live="polite" aria-atomic="true" data-testid="assistant-suggestions-live">
+        <VisuallyHidden>{suggestionsAnnouncement}</VisuallyHidden>
       </div>
     </div>
   );

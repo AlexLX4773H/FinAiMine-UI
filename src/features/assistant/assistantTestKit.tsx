@@ -87,6 +87,7 @@ export function liveText(): string {
 export interface SpySource extends ChatSource {
   createSession: ReturnType<typeof vi.fn<ChatSource['createSession']>>;
   send: ReturnType<typeof vi.fn<ChatSource['send']>>;
+  suggestions: ReturnType<typeof vi.fn<ChatSource['suggestions']>>;
 }
 
 /** A sample source that records its calls. `send` can be replaced; `status` defaults to a ready model. */
@@ -101,6 +102,7 @@ export function spySource(overrides: Partial<ChatSource> = {}): SpySource {
     ...overrides,
     createSession: vi.fn(overrides.createSession ?? ((context) => inner.createSession(context))),
     send: vi.fn(overrides.send ?? ((id, text, context, signal) => inner.send(id, text, context, signal))),
+    suggestions: vi.fn(overrides.suggestions ?? ((sessionId, messageId) => inner.suggestions(sessionId, messageId))),
   };
 }
 

@@ -225,6 +225,7 @@ describe('Profile page', () => {
     const roleSelect = await screen.findByLabelText('Requested access level');
     expect(within(roleSelect).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'Reader',
+      'Reader+',
       'Writer',
       'Contributor',
     ]);
@@ -271,9 +272,39 @@ describe('Profile page', () => {
     expect(source.withdrawAccessRequest).toHaveBeenCalledWith('15', 'maya');
     await waitFor(() => expect(screen.getByText('Approved')).toBeInTheDocument());
 
-    // Reader only sees Writer and Contributor.
+    // Reader sees Reader+, Writer and Contributor.
     const nextSelect = await screen.findByLabelText('Requested access level');
-    expect(within(nextSelect).getAllByRole('option').map((o) => o.textContent)).toEqual(['Writer', 'Contributor']);
+    expect(within(nextSelect).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Reader+',
+      'Writer',
+      'Contributor',
+    ]);
+  });
+
+  it('shows Reader+ access level description, badge, and lets Reader+ request only Writer or Contributor', async () => {
+    source.me.mockResolvedValue({
+      username: 'pat',
+      role: 'reader_plus',
+      predictions: true,
+      us_access: true,
+      workspace_url: null,
+    });
+    source.profile.mockResolvedValue({
+      username: 'pat',
+      role: 'reader_plus',
+      email: 'pat@example.com',
+      access_request: null,
+    });
+
+    await renderApp(<Profile />, { path: '/profile' });
+
+    expect(await screen.findByText('Adds US stocks, to everything a Reader sees.')).toBeInTheDocument();
+    expect(screen.getAllByText('Reader+').length).toBeGreaterThanOrEqual(2);
+    const select = screen.getByLabelText('Requested access level');
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Writer', 'Contributor']);
+    const levels = screen.getByRole('region', { name: 'Access levels' });
+    const names = [...levels.querySelectorAll('li')].map((li) => li.firstElementChild?.firstElementChild?.textContent);
+    expect(names).toEqual(['Viewer', 'Reader', 'Reader+', 'Writer', 'Contributor']);
   });
 
   it('rechecks profile and me on manual Refresh and window focus', async () => {

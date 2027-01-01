@@ -22,9 +22,9 @@ export type Spark = (number | null)[];
 
 export type SentimentLabel = 'bullish' | 'bearish' | 'neutral';
 
-export type Role = 'viewer' | 'reader' | 'writer' | 'contributor' | 'admin';
+export type Role = 'viewer' | 'reader' | 'reader_plus' | 'writer' | 'contributor' | 'admin';
 
-export type AccessRequestRole = 'reader' | 'writer' | 'contributor';
+export type AccessRequestRole = 'reader' | 'reader_plus' | 'writer' | 'contributor';
 export type AccessRequestStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'cancelled';
 
 export interface AccessRequest {
@@ -215,6 +215,8 @@ export interface MapTile {
   ret_1d_pct: number | null;
   /** Absent on older Data servers. New servers send all 15 keys; null means history is too short. */
   returns_pct?: Partial<Record<MapRange, number | null>>;
+  /** Ids of indexes this stock belongs to (`nifty50`, `sp500`). Absent on older servers; null while no list has been read. */
+  maps?: string[] | null;
 }
 
 export interface SessionCounts {
@@ -893,6 +895,8 @@ export interface ChatMessage {
   sources: SourceRef[];
   context: ChatContext | null;
   cross_country?: boolean;
+  /** Optional next-question suggestions saved with a complete answer. Absent on older servers. */
+  suggestions?: string[];
   created_at: string;
   elapsed_ms: number | null;
 }

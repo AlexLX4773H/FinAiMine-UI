@@ -17,4 +17,6 @@ export interface ChatSource {
   deleteSession(id: string): Promise<void>;
   /** Streams one turn. Rejects before the first event on 401 (AuthError), 404 (NotFoundError), 409/429 (BusyError), 422/other (UnavailableError). */
   send(id: string, text: string, context: ChatContext | null, signal: AbortSignal): AsyncIterable<ChatEvent>;
+  /** Requests up to three next-question suggestions for a complete assistant message. */
+  suggestions(sessionId: string, messageId: string, signal?: AbortSignal): Promise<string[]>;
 }

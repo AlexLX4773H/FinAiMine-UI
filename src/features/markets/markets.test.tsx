@@ -932,3 +932,138 @@ describe('NiftyMap with more than 100 stocks', () => {
     expect(within(region).getAllByRole('link')).toHaveLength(100);
   }, 20_000);
 });
+
+describe('NiftyMap index membership filtering (maps)', () => {
+  const withMaps = (symbol: string, cap: number | null, ret: number | null, maps?: string[] | null): MapTile => ({
+    symbol,
+    name: `${symbol} Ltd`,
+    market_cap: cap,
+    ret_1d_pct: ret,
+    maps,
+  });
+
+  it('shows only tiles containing nifty50 on India when maps is present', async () => {
+    serve({
+      map: [
+        withMaps('RELIANCE', 2e12, 1.2, ['nifty50', 'niftybank']),
+        withMaps('NONIDX', 1.5e12, -0.5, []),
+        withMaps('BANKONLY', 1.2e12, 0.8, ['niftybank']),
+        withMaps('TCS', 1e12, 0.3, ['nifty50']),
+      ],
+    });
+    await renderApp(<NiftyMap />);
+    const region = screen.getByRole('region', { name: /Nifty 50 map/ });
+    const drawn = within(region).getAllByRole('link').map((l) => l.getAttribute('aria-label')?.split(/[ ,]/)[0]);
+    expect(drawn).toEqual(['RELIANCE', 'TCS']);
+  });
+
+  it('shows only tiles containing sp500 on /us when maps is present', async () => {
+    source.me.mockResolvedValue({ username: 'alex', role: 'reader_plus', predictions: true, us_access: true });
+    serve({
+      map: [
+        withMaps('AAPL', 3e12, 1.5, ['sp500']),
+        withMaps('EXTRA', 2.5e12, -0.4, []),
+        withMaps('OTHER', 2e12, 0.9, ['nasdaq100']),
+        withMaps('MSFT', 1.8e12, 0.6, ['sp500', 'nasdaq100']),
+      ],
+    });
+    await renderApp(<NiftyMap />, { path: '/us' });
+    const region = screen.getByRole('region', { name: /S&P 500 map/ });
+    const drawn = within(region).getAllByRole('link').map((l) => l.getAttribute('aria-label')?.split(/[ ,]/)[0]);
+    expect(drawn).toEqual(['AAPL', 'MSFT']);
+  });
+
+  it('shows all tiles while maps is null or absent (older server or list not read yet)', async () => {
+    serve({
+      map: [
+        withMaps('AAA', 2e12, 1.0, null),
+        withMaps('BBB', 1e12, -1.0, null),
+      ],
+    });
+    const nullView = await renderApp(<NiftyMap />);
+    expect(within(screen.getByRole('region', { name: /Nifty 50 map/ })).getAllByRole('link')).toHaveLength(2);
+    nullView.unmount();
+
+    serve({
+      map: [
+        withMaps('CCC', 2e12, 1.0),
+        withMaps('DDD', 1e12, -1.0),
+      ],
+    });
+    await renderApp(<NiftyMap />);
+    expect(within(screen.getByRole('region', { name: /Nifty 50 map/ })).getAllByRole('link')).toHaveLength(2);
+  });
+
+  it('shows only matching tiles when some tiles carry arrays and another has null', async () => {
+    serve({
+      map: [
+        withMaps('INIDX', 2e12, 1.0, ['nifty50']),
+        withMaps('UNKNOWN', 1.5e12, 0.5, null),
+        withMaps('OUTIDX', 1e12, -0.5, []),
+      ],
+    });
+    await renderApp(<NiftyMap />);
+    const drawn = within(screen.getByRole('region', { name: /Nifty 50 map/ }))
+      .getAllByRole('link')
+      .map((l) => l.getAttribute('aria-label')?.split(/[ ,]/)[0]);
+    expect(drawn).toEqual(['INIDX']);
+  });
+
+  it('shows the empty state when maps is known and no stock belongs to the index', async () => {
+    serve({
+      map: [
+        withMaps('AAA', 2e12, 1.0, []),
+        withMaps('BBB', 1e12, -1.0, ['niftybank']),
+      ],
+    });
+    await renderApp(<NiftyMap />);
+    expect(screen.getByText('No stocks to map yet')).toBeInTheDocument();
+  });
+
+  it('filters by maps before applying the TOP_LIMIT cut of 100', async () => {
+    source.me.mockResolvedValue({ username: 'alex', role: 'reader_plus', predictions: true, us_access: true });
+    const nonMembers = Array.from({ length: 30 }, (_, i) =>
+      withMaps(`BIG${String(i + 1).padStart(2, '0')}`, (500 - i) * 1e10, 1.0, []),
+    );
+    const members = Array.from({ length: 90 }, (_, i) =>
+      withMaps(`MEM${String(i + 1).padStart(2, '0')}`, (200 - i) * 1e9, 0.5, ['sp500']),
+    );
+    serve({ map: [...nonMembers, ...members] });
+    const under = await renderApp(<NiftyMap />, { path: '/us' });
+    const underRegion = screen.getByRole('region', { name: /S&P 500 map/ });
+    expect(within(underRegion).getAllByRole('link')).toHaveLength(90);
+    expect(within(underRegion).queryByRole('button', { name: 'Show all' })).toBeNull();
+    expect(within(underRegion).queryByText(/100 largest/)).toBeNull();
+    under.unmount();
+
+    const moreMembers = Array.from({ length: 120 }, (_, i) =>
+      withMaps(`SP${String(i + 1).padStart(3, '0')}`, (200 - i) * 1e9, 0.5, ['sp500']),
+    );
+    serve({ map: [...nonMembers, ...moreMembers] });
+    await renderApp(<NiftyMap />, { path: '/us' });
+    const overRegion = screen.getByRole('region', { name: /S&P 500 map/ });
+    expect(within(overRegion).getAllByRole('link')).toHaveLength(100);
+    expect(within(overRegion).getByText('The 100 largest of 120 stocks')).toBeInTheDocument();
+    const drawn = within(overRegion)
+      .getAllByRole('link')
+      .map((l) => l.getAttribute('aria-label')?.split(/[ ,]/)[0]);
+    expect(drawn.some((s) => s?.startsWith('BIG'))).toBe(false);
+    expect(drawn).toContain('SP001');
+  });
+
+  it('leaves movers, breadth, sentiment and model untouched on Markets when map filters stocks out', async () => {
+    serve({
+      map: [
+        withMaps('RELIANCE', 2e12, 1.2, ['nifty50']),
+        withMaps('EXTRA', 1e12, -0.8, []),
+      ],
+    });
+    await renderApp(<Markets />);
+    const mapRegion = screen.getByRole('region', { name: /Nifty 50 map/ });
+    expect(within(mapRegion).getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByText('36 up · 12 down · 1 unchanged')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Movers' })).getAllByRole('row').length).toBeGreaterThan(2);
+    expect(screen.getByText('27 bullish · 15 bearish · 1 neutral')).toBeInTheDocument();
+    expect(screen.getByText(/15 of 46 stocks beat the baseline/)).toBeInTheDocument();
+  });
+});

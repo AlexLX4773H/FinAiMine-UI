@@ -14,7 +14,7 @@ import { SAMPLE_AS_OF } from '../sample/dates';
 import { overview } from '../sample/overview';
 import { diff, valueOnOrBefore, windowReturn } from '../sample/returns';
 import { r2 } from '../sample/rng';
-import { sampleRole } from '../sample/role';
+import { sampleUsAccess } from '../sample/role';
 import type { World } from '../sample/types';
 import { SAMPLE_US_COUNT_STORAGE_KEY } from '../sample/usUniverse';
 import { buildUsWorld, newYorkOffset, usOverview, type UsWorld } from '../sample/usWorld';
@@ -131,7 +131,47 @@ function cloneMessage(m: ChatMessage): ChatMessage {
     steps: m.steps.map((step) => ({ ...step })),
     sources: m.sources.map((ref) => ({ ...ref })),
     context: m.context ? { ...m.context } : null,
+    ...(m.suggestions ? { suggestions: [...m.suggestions] } : {}),
   };
+}
+
+function sampleSuggestionsFor(market: CountryId, asked: Set<string>, context: ChatContext | null): string[] {
+  const pool =
+    market === 'us'
+      ? [
+          ...(context?.kind === 'stock'
+            ? [
+                `How did ${context.symbol} compare with the S&P 500 this month?`,
+                `What does recent news say about ${context.symbol}?`,
+                `How volatile has ${context.symbol} been lately?`,
+              ]
+            : []),
+          'Which S&P 500 sectors led this month?',
+          'How did AAPL compare with MSFT this year?',
+          'What does a high RSI reading suggest?',
+          'What are the risks of chasing a sharp rally?',
+        ]
+      : [
+          ...(context?.kind === 'stock'
+            ? [
+                `How did ${context.symbol} compare with the Nifty 50 this month?`,
+                `What does recent news say about ${context.symbol}?`,
+                `How does ${context.symbol}'s delivery % compare with its 20-day average?`,
+              ]
+            : []),
+          'Which Nifty 50 stocks showed delivery spikes today?',
+          "Compare the tracked funds' 1-year returns.",
+          'What does delivery % tell me about a move?',
+          'How did HDFCBANK compare with ICICIBANK this month?',
+        ];
+  const out: string[] = [];
+  for (const q of pool) {
+    if (out.length >= 3) break;
+    const norm = q.trim().toLowerCase();
+    if (asked.has(norm) || out.some((item) => item.toLowerCase() === norm)) continue;
+    out.push(q);
+  }
+  return out;
 }
 
 function collectSources(steps: ChatStep[]): SourceRef[] {
@@ -712,7 +752,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
   const requireSession = (id: string): StoredSession => {
     const entry = sessions.get(id);
-    if (!entry || (entry.session.market === 'us' && sampleRole() !== 'admin')) throw new NotFoundError('No such chat.');
+    if (!entry || (entry.session.market === 'us' && !sampleUsAccess())) throw new NotFoundError('No such chat.');
     return entry;
   };
 
@@ -726,7 +766,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
     listSessions: async (cursor, market) => {
       const targetMarket = market ?? 'in';
-      if (targetMarket === 'us' && sampleRole() !== 'admin') return { sessions: [], next_cursor: null };
+      if (targetMarket === 'us' && !sampleUsAccess()) return { sessions: [], next_cursor: null };
       const ordered = [...sessions.values()]
         .filter((s) => (s.session.market ?? 'in') === targetMarket)
         .sort((a, b) => b.session.updated_at.localeCompare(a.session.updated_at) || b.seq - a.seq)
@@ -739,7 +779,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
 
     createSession: async (context, market) => {
       const targetMarket: CountryId = market === 'us' ? 'us' : 'in';
-      if (targetMarket === 'us' && sampleRole() !== 'admin') throw new UsAccessDeniedError(US_ACCESS_DENIED_MESSAGE);
+      if (targetMarket === 'us' && !sampleUsAccess()) throw new UsAccessDeniedError(US_ACCESS_DENIED_MESSAGE);
       const now = isoForMarket(Date.now(), targetMarket);
       const id = `sample-chat-${nextSessionId++}`;
       const session: ChatSession = {
@@ -760,7 +800,7 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
       return {
         session: cloneSession(entry.session),
         messages: entry.messages.map((message) => {
-          if (!message.cross_country || sampleRole() === 'admin') return cloneMessage(message);
+          if (!message.cross_country || sampleUsAccess()) return cloneMessage(message);
           return { ...message, text: US_ACCESS_DENIED_MESSAGE, steps: [], sources: [], cross_country: false };
         }),
       };
@@ -822,13 +862,13 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
           market === 'us'
             ? selectUsReply(getUsWorld(), getWorld(), trimmed, context)
             : norm.includes('apple') || /\baapl\b/.test(norm)
-              ? sampleRole() === 'admin'
+              ? sampleUsAccess()
                 ? crossCountryAppleOnIndia(getUsWorld())
                 : { steps: [], text: US_ACCESS_DENIED_MESSAGE }
               : selectReply(getWorld(), trimmed, context);
 
         const checkAccess = () => {
-          if ((market === 'us' || reply.crossCountry) && sampleRole() !== 'admin') {
+          if ((market === 'us' || reply.crossCountry) && !sampleUsAccess()) {
             throw new UsAccessDeniedError(US_ACCESS_DENIED_MESSAGE);
           }
         };
@@ -923,6 +963,25 @@ export function createSampleChatSource(seed = 20261209): ChatSource {
       } finally {
         activeRuns.delete(id);
       }
+    },
+
+    suggestions: async (sessionId, messageId) => {
+      const entry = requireSession(sessionId);
+      const target = entry.messages.find((m) => m.id === messageId && m.role === 'assistant');
+      if (!target || target.status !== 'complete') return [];
+      if (target.suggestions && target.suggestions.length > 0) return [...target.suggestions];
+      const asked = new Set(
+        entry.messages.filter((m) => m.role === 'user').map((m) => m.text.trim().toLowerCase()),
+      );
+      const targetIndex = entry.messages.indexOf(target);
+      const priorUser = targetIndex > 0 ? entry.messages[targetIndex - 1] : undefined;
+      const list = sampleSuggestionsFor(
+        entry.session.market ?? 'in',
+        asked,
+        priorUser?.context ?? entry.session.context,
+      );
+      target.suggestions = list;
+      return [...list];
     },
   };
 }

@@ -27,20 +27,22 @@ import styles from './Profile.module.css';
 const ROLE_ORDER: Record<Role, number> = {
   viewer: 0,
   reader: 1,
-  writer: 2,
-  contributor: 3,
-  admin: 4,
+  reader_plus: 2,
+  writer: 3,
+  contributor: 4,
+  admin: 5,
 };
 
 const ROLE_LABELS: Record<Role, string> = {
   viewer: 'Viewer',
   reader: 'Reader',
+  reader_plus: 'Reader+',
   writer: 'Writer',
   contributor: 'Contributor',
   admin: 'Admin',
 };
 
-const REQUESTABLE_ROLES: readonly AccessRequestRole[] = ['reader', 'writer', 'contributor'];
+const REQUESTABLE_ROLES: readonly AccessRequestRole[] = ['reader', 'reader_plus', 'writer', 'contributor'];
 
 const ACCESS_LEVELS: readonly { role: Exclude<Role, 'admin'>; adds: string }[] = [
   {
@@ -50,6 +52,10 @@ const ACCESS_LEVELS: readonly { role: Exclude<Role, 'admin'>; adds: string }[] =
   {
     role: 'reader',
     adds: 'Adds model predictions, plus tables, SQL and the wiki in the Data workspace. The workspace opens only on the home network at this level.',
+  },
+  {
+    role: 'reader_plus',
+    adds: 'Adds US stocks, to everything a Reader sees.',
   },
   {
     role: 'writer',
@@ -541,9 +547,11 @@ function AccessRequestSection({ profile, disabled }: { profile: ProfileData; dis
   const roleHelp =
     selectedRole === 'contributor'
       ? 'Trusted access: contributors can run notebooks and code in the Data workspace and open it over the internet if the admin has set that up.'
-      : selectedRole === 'reader' || selectedRole === 'writer'
-        ? 'Predictions show here on the dashboard. At this level, the Data workspace opens only on the home network.'
-        : '';
+      : selectedRole === 'reader_plus'
+        ? 'Predictions and US stocks show here on the dashboard. At this level, the Data workspace opens only on the home network.'
+        : selectedRole === 'reader' || selectedRole === 'writer'
+          ? 'Predictions show here on the dashboard. At this level, the Data workspace opens only on the home network.'
+          : '';
 
   return (
     <section className={styles.section} aria-labelledby="profile-access-heading">

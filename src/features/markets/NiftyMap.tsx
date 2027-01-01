@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import type { Country } from '../../app/country/country';
 import { useCountry, useCountryPath } from '../../app/country/CountryContext';
 import { useBand } from '../../app/layout/bands';
 import button from '../../components/button.module.css';
@@ -47,11 +48,30 @@ interface MapSlice {
   asOf: string | null;
 }
 
-const selectMap = (o: MarketOverview): MapSlice => ({
-  rows: o.map,
-  hasReturns: hasReturnsMap(o.map),
-  asOf: o.as_of,
-});
+/**
+ * Keeps only tiles belonging to `indexId` when index membership is present on the response.
+ * While `maps` is null or absent on every tile (older server, or list not read yet), shows all tiles.
+ */
+function filterByIndex(rows: readonly MapTile[], indexId: Country['indexId']): readonly MapTile[] {
+  if (!rows.some((t) => Array.isArray(t.maps))) return rows;
+  return rows.filter((t) => Array.isArray(t.maps) && t.maps.includes(indexId));
+}
+
+function selectMapFor(indexId: Country['indexId']): (o: MarketOverview) => MapSlice {
+  return (o) => {
+    const rows = filterByIndex(o.map, indexId);
+    return {
+      rows,
+      hasReturns: hasReturnsMap(rows),
+      asOf: o.as_of,
+    };
+  };
+}
+
+const SELECT_MAP: Record<Country['indexId'], (o: MarketOverview) => MapSlice> = {
+  nifty50: selectMapFor('nifty50'),
+  sp500: selectMapFor('sp500'),
+};
 
 function toTreemapItems(rows: readonly MapTile[], range: MapRange, countryPath: (path: string) => string): TreemapItem[] {
   return rows.map((t) => {
@@ -119,9 +139,9 @@ function MapBody({
 }
 
 /**
- * Every Nifty 50 stock as a tile: sized by market cap, coloured by the chosen range's change, each a link to its page.
- * When more than 100 stocks are tracked, defaults to the 100 largest by market cap with a toggle to show all
- * (on a phone, a link to the full list).
+ * Every stock in the country's index as a tile: sized by market cap, coloured by the chosen range's change, each a link to its page.
+ * While `maps` is null or absent on the tiles, shows all tracked stocks. Filters before the 100-stock cap; when more than 100
+ * index stocks remain, defaults to the 100 largest by market cap with a toggle to show all (on a phone, a link to the full list).
  */
 export function NiftyMap() {
   const country = useCountry();
@@ -143,7 +163,7 @@ export function NiftyMap() {
       tileId="markets.map"
       tileLabel={`${country.indexName} map`}
       describedBy={noteId}
-      select={selectMap}
+      select={SELECT_MAP[country.indexId]}
       isEmpty={(slice) => slice.rows.length === 0}
       empty={<EmptyState title="No stocks to map yet">{`The map appears once the warehouse holds the ${country.indexName} stocks.`}</EmptyState>}
       skeleton={<MapSkeleton />}

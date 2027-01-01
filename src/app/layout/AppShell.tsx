@@ -14,6 +14,7 @@ import { useDocumentTitle } from './pageTitle';
 import { useFocusOnRouteChange } from './routeFocus';
 import { AppToaster } from './AppToaster';
 import { BottomBar } from './BottomBar';
+import { DataLoadingNotice } from './DataLoadingNotice';
 import { Dock } from './Dock';
 import { DockProvider } from './DockContext';
 import { PANEL_WIDTH_LIMITS, resolvePanelWidths, withPanelWidth, type PanelSide } from './panelWidths';
@@ -141,6 +142,7 @@ export function AppShell() {
           <ServiceBanner />
           <SampleRibbon />
           <SaveNotice />
+          <DataLoadingNotice />
         </div>
         <div
           className={styles.body}

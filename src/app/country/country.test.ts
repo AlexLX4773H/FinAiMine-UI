@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Me } from '../../data/contract';
-import { canSeeUs, normaliseMe } from '../../data/session';
+import { canSeePredictions, canSeeUs, normaliseMe, resolveWorkspaceLinks } from '../../data/session';
 import { normalisePrefs } from '../../lib/prefs/normalise';
 import { DEFAULTS } from '../../lib/prefs/schema';
 import { COUNTRIES, countryOf, isCountryId, pathFor, stripCountryPrefix, switchTarget } from './country';
@@ -146,7 +146,20 @@ describe('us_access session helpers', () => {
     expect(canSeeUs(null)).toBe(false);
     expect(canSeeUs({ username: 'a', role: 'admin', predictions: true } as Me)).toBe(false);
     expect(canSeeUs({ username: 'a', role: 'admin', predictions: true, us_access: false })).toBe(false);
+    expect(canSeeUs({ username: 'a', role: 'reader_plus', predictions: true, us_access: false })).toBe(false);
+    expect(canSeeUs({ username: 'a', role: 'reader_plus', predictions: true })).toBe(false);
+    expect(canSeeUs({ username: 'a', role: 'reader', predictions: true, us_access: true })).toBe(true);
     expect(canSeeUs({ username: 'a', role: 'writer', predictions: true, us_access: true })).toBe(true);
+  });
+
+  it('treats reader_plus like reader for predictions and workspace links', () => {
+    expect(normaliseMe({ username: 'a', role: 'reader_plus' }).predictions).toBe(true);
+    expect(canSeePredictions({ username: 'a', role: 'reader_plus', predictions: true })).toBe(true);
+    expect(canSeePredictions({ username: 'a', role: 'reader_plus', predictions: false })).toBe(false);
+    expect(resolveWorkspaceLinks({ username: 'a', role: 'reader_plus', predictions: true }, '')).toEqual({
+      homeUrl: '/workspace/',
+      wikiOrigin: '',
+    });
   });
 });
 

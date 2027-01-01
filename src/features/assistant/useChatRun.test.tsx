@@ -51,6 +51,7 @@ function wrapSource(inner: ChatSource, signals: AbortSignal[]): ChatSource {
       signals.push(signal);
       return inner.send(id, text, context, signal);
     },
+    suggestions: (sessionId, messageId, signal) => inner.suggestions(sessionId, messageId, signal),
   };
 }
 
@@ -442,6 +443,7 @@ describe('useChatRun', () => {
       renameSession: async () => awaySession,
       deleteSession: async () => undefined,
       send: delayedDone(),
+      suggestions: async () => [],
     };
     const client = createTestClient();
     client.setQueryData<ChatSessionDetail>(['chat', 'session', awaySession.id], {
@@ -479,6 +481,7 @@ describe('useChatRun', () => {
         await new Promise((resolve) => setTimeout(resolve, 200));
         yield { event: 'done', data: { message: makeMessage({ id: 'a1', role: 'assistant', text: 'Done.' }) } };
       },
+      suggestions: async () => [],
     };
     const client = createTestClient();
     client.setQueryData(['in', 'chat', 'sessions'], {
@@ -568,6 +571,7 @@ describe('useChatRun', () => {
       renameSession: async () => session,
       deleteSession: async () => undefined,
       send: throwingSend(new AuthError()),
+      suggestions: async () => [],
     };
     const client = createTestClient();
     client.setQueryData(['me'], { username: 'alex' });
@@ -607,6 +611,7 @@ describe('useChatRun', () => {
       renameSession: async () => session,
       deleteSession: async () => undefined,
       send: throwingSend(new BusyError('This chat is already answering.', 409)),
+      suggestions: async () => [],
     };
     await renderChat({ source, path: `/assistant/${session.id}` });
 

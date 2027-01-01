@@ -520,6 +520,7 @@ export function usOverview(world: UsWorld): MarketOverview {
         s.history.bars.map((b) => b.date),
         s.history.bars.map((b) => b.close),
       ),
+      maps: ['sp500'],
     })),
     sentiment: {
       last_session: {

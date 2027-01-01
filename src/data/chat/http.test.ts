@@ -325,4 +325,24 @@ describe('createHttpChatSource', () => {
     await expect(denied.listSessions(undefined, 'in')).rejects.toBeInstanceOf(UnavailableError);
     await expect(denied.createSession(null)).rejects.toBeInstanceOf(UnavailableError);
   });
+
+  it('requests next-question suggestions as an empty JSON POST and normalises the list', async () => {
+    const fetchFn = stub(json({ suggestions: ['  First? ', 'Second?', '', 'Third?', 'Fourth?'] }));
+    const source = createHttpChatSource(BASE, fetchFn);
+    await expect(source.suggestions('chat 1', 'msg/2')).resolves.toEqual(['First?', 'Second?', 'Third?']);
+
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(urlOf(url)).toBe(`${BASE}/api/chat/sessions/chat%201/messages/msg%2F2/suggestions`);
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('include');
+    const headers = new Headers(init?.headers);
+    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(headers.get('Accept')).toBe('application/json');
+    expect(init?.body).toBe('{}');
+
+    const badShape = createHttpChatSource(BASE, stub(json({ suggestions: 'nope' })));
+    await expect(badShape.suggestions('c1', 'm1')).resolves.toEqual([]);
+    const empty = createHttpChatSource(BASE, stub(json({ suggestions: [] })));
+    await expect(empty.suggestions('c1', 'm1')).resolves.toEqual([]);
+  });
 });

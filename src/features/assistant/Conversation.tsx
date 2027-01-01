@@ -22,6 +22,9 @@ interface ConversationProps {
   /** The last question asked in this chat: what *Try again* sends when the stream never said what the question was. */
   lastAsked: AskedQuestion | null;
   onRetry: (text: string, context: ChatContext | null) => void;
+  /** Optional next-question suggestions for the newest complete answer. */
+  suggestions?: readonly string[];
+  onPickSuggestion?: (prompt: string) => void;
 }
 
 /** A turn that has been asked but has not started: the session is still being made. */
@@ -47,7 +50,15 @@ function sendingView(at: number): TurnView {
  * The turns of a chat, oldest first. One source for each turn: while a run holds a turn (live or finished) the run draws it
  * and the saved copies of its two messages are skipped; every other turn comes from the saved messages.
  */
-export function Conversation({ messages, run, pending, lastAsked, onRetry }: ConversationProps) {
+export function Conversation({
+  messages,
+  run,
+  pending,
+  lastAsked,
+  onRetry,
+  suggestions,
+  onPickSuggestion,
+}: ConversationProps) {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const history = useMemo(() => {
@@ -75,7 +86,12 @@ export function Conversation({ messages, run, pending, lastAsked, onRetry }: Con
       : undefined;
 
   const turns = history.length + (live ? 2 : 0);
-  useFollowBottom(rootRef, `${run.text.length}|${run.steps.length}|${run.phases.length}|${run.phase}`, turns);
+  const suggestionCount = suggestions?.length ?? 0;
+  useFollowBottom(
+    rootRef,
+    `${run.text.length}|${run.steps.length}|${run.phases.length}|${run.phase}|${suggestionCount}`,
+    turns,
+  );
 
   return (
     <div className={styles.root} ref={rootRef}>
@@ -83,13 +99,24 @@ export function Conversation({ messages, run, pending, lastAsked, onRetry }: Con
         message.role === 'user' ? (
           <UserTurn key={message.id} text={message.text} context={message.context} />
         ) : (
-          <SavedAssistantTurn key={message.id} message={message} onRetry={message === last ? retrySaved : undefined} />
+          <SavedAssistantTurn
+            key={message.id}
+            message={message}
+            onRetry={message === last ? retrySaved : undefined}
+            suggestions={!live && message === last ? suggestions : undefined}
+            onPickSuggestion={!live && message === last ? onPickSuggestion : undefined}
+          />
         ),
       )}
       {live && (
         <>
           {heard && <UserTurn text={heard.text} context={heard.context} />}
-          <AssistantTurn view={liveView} onRetry={retryLive} />
+          <AssistantTurn
+            view={liveView}
+            onRetry={retryLive}
+            suggestions={run.phase === 'done' && pending === null ? suggestions : undefined}
+            onPickSuggestion={run.phase === 'done' && pending === null ? onPickSuggestion : undefined}
+          />
         </>
       )}
     </div>

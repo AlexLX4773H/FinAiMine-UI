@@ -5,7 +5,7 @@ import type { Me } from './contract';
 import { ActionError } from './errors';
 import { createHttpSource } from './http';
 import { createSampleSource } from './sample/generate';
-import { sampleRole } from './sample/role';
+import { sampleRole, sampleUsAccess } from './sample/role';
 import type { DataSource } from './types';
 
 export type { DataSource } from './types';
@@ -14,8 +14,9 @@ export const DEV_USER: Me = { username: 'dev', account_id: 'dev-account', role: 
 
 function sampleMe(): Me {
   const role = sampleRole();
-  if (role === 'admin') return { ...DEV_USER, us_access: true };
-  return { ...DEV_USER, role, predictions: role === 'reader', us_access: false };
+  const us_access = sampleUsAccess();
+  if (role === 'admin') return { ...DEV_USER, us_access };
+  return { ...DEV_USER, role, predictions: role !== 'viewer', us_access };
 }
 
 const DEV_ACCOUNT_DISABLED = 'Account changes are disabled in dev mode.';

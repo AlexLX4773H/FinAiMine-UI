@@ -54,6 +54,7 @@ export function sourceTableLabel(table: string): string {
 }
 export const REASONING = 'Reasoning';
 export const TRY_AGAIN = 'Try again';
+export const SUGGESTIONS_HEADING = 'Suggested next questions';
 /** A stored answer that failed, shown when the chat is reopened. */
 export const ANSWER_FAILED = "This answer didn't finish.";
 

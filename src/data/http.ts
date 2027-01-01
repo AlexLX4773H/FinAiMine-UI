@@ -21,6 +21,7 @@ import {
   ActionError,
   AuthError,
   BusyError,
+  DataLoadingError,
   NotFoundError,
   UnavailableError,
   UsAccessDeniedError,
@@ -38,8 +39,8 @@ export const EXPECTED_USER_HEADER = 'X-FinAiMine-Expected-User';
 export const EXPECTED_ACCOUNT_HEADER = 'X-FinAiMine-Expected-Account';
 export const UPDATE_DATA_MESSAGE = 'Update FinAiMine-Data to use portfolios.';
 
-const ROLES: readonly Role[] = ['viewer', 'reader', 'writer', 'contributor', 'admin'];
-const ACCESS_REQUEST_ROLES: readonly AccessRequestRole[] = ['reader', 'writer', 'contributor'];
+const ROLES: readonly Role[] = ['viewer', 'reader', 'reader_plus', 'writer', 'contributor', 'admin'];
+const ACCESS_REQUEST_ROLES: readonly AccessRequestRole[] = ['reader', 'reader_plus', 'writer', 'contributor'];
 const ACCESS_REQUEST_STATUSES: readonly AccessRequestStatus[] = [
   'pending',
   'approved',
@@ -161,15 +162,46 @@ function rangeQuery(range?: DateRange): string {
   ]);
 }
 
-/** The string `detail` of an error body, or null when the body has none (a proxy page, a wrong base URL). */
-export async function readDetail(res: Response): Promise<string | null> {
+const DEFAULT_RETRY_AFTER_MS = 5_000;
+const MAX_RETRY_AFTER_MS = 60_000;
+const DATA_LOADING_CODE = 'data_loading';
+
+/** Parses a `Retry-After` header (seconds or HTTP-date) into ms, clamped safely to [0, 60_000] with a 5 s fallback. */
+export function parseRetryAfterMs(header: string | null): number {
+  if (!header) return DEFAULT_RETRY_AFTER_MS;
+  const trimmed = header.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(MAX_RETRY_AFTER_MS, Math.round(seconds * 1000));
+    }
+  }
+  if (/^-\d/.test(trimmed)) return DEFAULT_RETRY_AFTER_MS;
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    if (delta >= 0) return Math.min(MAX_RETRY_AFTER_MS, delta);
+  }
+  return DEFAULT_RETRY_AFTER_MS;
+}
+
+/** Reads an error JSON body once, returning its `detail` and `code` string fields when present. */
+async function readErrorBody(res: Response): Promise<{ detail: string | null; code: string | null }> {
   try {
     const body: unknown = await res.json();
-    const detail = (body as { detail?: unknown } | null)?.detail;
-    return typeof detail === 'string' ? detail : null;
+    if (!isRecord(body)) return { detail: null, code: null };
+    return {
+      detail: typeof body.detail === 'string' ? body.detail : null,
+      code: typeof body.code === 'string' ? body.code : null,
+    };
   } catch {
-    return null;
+    return { detail: null, code: null };
   }
+}
+
+/** The string `detail` of an error body, or null when the body has none (a proxy page, a wrong base URL). */
+export async function readDetail(res: Response): Promise<string | null> {
+  return (await readErrorBody(res)).detail;
 }
 
 export async function sendRequest(fetchFn: typeof fetch, url: string, init: RequestInit): Promise<Response> {
@@ -184,12 +216,21 @@ export interface ErrorMapping {
   onNotFound?: (detail: string | null) => Error | null;
   onForbidden?: (detail: string | null) => Error | null;
   busy?: boolean;
+  /** When set, HTTP 503 with `{ code: "data_loading" }` throws `DataLoadingError` tagged with this country. */
+  dataLoadingCountry?: CountryId;
 }
 
 export async function assertOk(res: Response, mapping: ErrorMapping = {}): Promise<void> {
   if (res.ok) return;
   if (res.status === 401) throw new AuthError();
   if (res.status === 412) throw new AccountChangedError();
+  if (res.status === 503 && mapping.dataLoadingCountry) {
+    const { detail, code } = await readErrorBody(res);
+    if (code === DATA_LOADING_CODE) {
+      throw new DataLoadingError(detail, parseRetryAfterMs(res.headers.get('Retry-After')), mapping.dataLoadingCountry);
+    }
+    throw new UnavailableError(undefined, 503);
+  }
   if (res.status === 403 && mapping.onForbidden) {
     const detail = await readDetail(res);
     const err = mapping.onForbidden(detail);
@@ -240,6 +281,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
       headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
     });
     await assertOk(res, {
+      dataLoadingCountry: country,
       onForbidden: allowUsForbidden ? onUsForbidden : undefined,
       onNotFound: (detail) => (detail !== null && detail.startsWith(NOT_TRACKED) ? new NotFoundError(detail) : null),
     });
@@ -305,13 +347,21 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    if (res.status === 503) {
+      const { detail, code } = await readErrorBody(res);
+      if (code === DATA_LOADING_CODE) {
+        throw new DataLoadingError(detail, parseRetryAfterMs(res.headers.get('Retry-After')), country);
+      }
+      if (detail !== null && detail !== 'Not Found') throw new ActionError(detail, 503);
+      throw new UnavailableError(undefined, 503);
+    }
     if (PORTFOLIO_REFUSALS.has(res.status)) {
       const detail = await readDetail(res);
       if (res.status === 404 && detail === PORTFOLIO_GONE) throw new NotFoundError(detail);
       // Without a sentence of its own the answer came from something else (a proxy, or a Data too old for portfolios).
       if (detail !== null && detail !== 'Not Found') throw new ActionError(detail, res.status);
     }
-    await assertOk(res);
+    await assertOk(res, { dataLoadingCountry: country });
     return readJson<T>(res);
   }
 
@@ -345,6 +395,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
         { headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' } },
       );
       await assertOk(res, {
+        dataLoadingCountry: country,
         onForbidden: onUsForbidden,
         onNotFound: (detail) => (detail !== null && detail.startsWith(NOT_TRACKED) ? new NotFoundError(detail) : null),
       });
@@ -359,7 +410,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },
       });
       await handlePredictionForbidden(res);
-      await assertOk(res);
+      await assertOk(res, { dataLoadingCountry: country });
       return readJson(res);
     },
     predictionsLatest: async ({ model, horizon }) => {
@@ -369,7 +420,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
         { headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' } },
       );
       await handlePredictionForbidden(res);
-      await assertOk(res);
+      await assertOk(res, { dataLoadingCountry: country });
       return readJson(res);
     },
     predictionsStock: async (symbol, { model, horizon }) => {
@@ -380,6 +431,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
       );
       await handlePredictionForbidden(res);
       await assertOk(res, {
+        dataLoadingCountry: country,
         onNotFound: (detail) => (detail !== null && detail.startsWith(NOT_TRACKED) ? new NotFoundError(detail) : null),
       });
       return readJson(res);
@@ -406,7 +458,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
       const res = await sendRequest(fetchFn, `${root}/api/tracking/search${marketQuery([['q', q.trim()]])}`, {
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedUserHeaders(expectedUser, expectedAccountId) },
       });
-      await assertOk(res, { onForbidden: onUsForbidden });
+      await assertOk(res, { dataLoadingCountry: country, onForbidden: onUsForbidden });
       const body = await readJson<unknown>(res);
       if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
       return body as TrackingCandidate[];
@@ -415,7 +467,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
       const res = await sendRequest(fetchFn, `${root}/api/tracking/requests${marketQuery()}`, {
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui', ...expectedUserHeaders(expectedUser, expectedAccountId) },
       });
-      await assertOk(res, { onForbidden: onUsForbidden });
+      await assertOk(res, { dataLoadingCountry: country, onForbidden: onUsForbidden });
       const body = await readJson<unknown>(res);
       if (!Array.isArray(body)) throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
       return body as TrackingRequest[];
@@ -447,7 +499,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
         throw new ActionError("Couldn't request that symbol. Check the ticker and try again.", res.status);
       }
       if (res.status === 429) throw new ActionError('Too many requests. Try again in a moment.', 429);
-      await assertOk(res);
+      await assertOk(res, { dataLoadingCountry: country });
       const body = await readJson<unknown>(res);
       if (typeof body !== 'object' || body === null || Array.isArray(body)) {
         throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);

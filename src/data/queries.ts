@@ -10,7 +10,15 @@ import type {
   PredictionHorizonId,
   TrackingRequest,
 } from './contract';
-import { AccountChangedError, ActionError, AuthError, NotFoundError, UsAccessDeniedError } from './errors';
+import { getDataLoadingTracker } from './dataLoading';
+import {
+  AccountChangedError,
+  ActionError,
+  AuthError,
+  DataLoadingError,
+  NotFoundError,
+  UsAccessDeniedError,
+} from './errors';
 import { canSeeUs, captureSession, normaliseMe, reportAccountChanged, reportSessionExpired, reportUsAccessDenied } from './session';
 import { dataSource, useDataSource } from './source';
 
@@ -30,8 +38,13 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
   return failureCount < MAX_RETRIES;
 }
 
+export function retryDelay(failureCount: number, error: unknown): number {
+  if (error instanceof DataLoadingError) return error.retryAfterMs;
+  return Math.min(1000 * 2 ** failureCount, 30_000);
+}
+
 export const queryDefaults = {
-  queries: { staleTime: STALE_TIME_MS, retry: shouldRetry },
+  queries: { staleTime: STALE_TIME_MS, retry: shouldRetry, retryDelay },
 };
 
 /**
@@ -40,7 +53,18 @@ export const queryDefaults = {
  */
 export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
-    defaultOptions: queryDefaults,
+    defaultOptions: {
+      queries: {
+        ...queryDefaults.queries,
+        retry: (failureCount, error) => {
+          if (error instanceof DataLoadingError) {
+            return getDataLoadingTracker(client).shouldRetry(error);
+          }
+          return shouldRetry(failureCount, error);
+        },
+        retryDelay,
+      },
+    },
     queryCache: new QueryCache({
       onError: (error, query) => {
         if (error instanceof AuthError && query.queryKey[0] !== 'me') reportSessionExpired(client);
@@ -56,6 +80,7 @@ export function createQueryClient(): QueryClient {
       },
     }),
   });
+  getDataLoadingTracker(client);
   return client;
 }
 

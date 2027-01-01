@@ -79,6 +79,7 @@ export function overview(world: World): MarketOverview {
           stockBars.map((b) => b.date),
           stockBars.map((b) => b.close),
         ),
+        maps: ['nifty50'],
       };
     }),
     sentiment: {

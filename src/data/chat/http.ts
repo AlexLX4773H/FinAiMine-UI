@@ -137,6 +137,25 @@ export function createHttpChatSource(baseUrl: string, fetchFn: typeof fetch = fe
       await assertOk(res, sessionMapping);
     },
 
+    suggestions: async (sessionId, messageId, signal) => {
+      const body = await requestJson<unknown>(
+        `/api/chat/sessions/${id(sessionId)}/messages/${id(messageId)}/suggestions`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...expectedUserHeaders() },
+          body: '{}',
+          signal,
+        },
+        { hasSessionId: true },
+      );
+      if (!isPlainRecord(body) || !Array.isArray(body.suggestions)) return [];
+      return body.suggestions
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter((item) => item !== '')
+        .slice(0, 3);
+    },
+
     async *send(sessionId, text, context, signal) {
       if (signal.aborted) return;
 

@@ -11,6 +11,7 @@ import { isActive } from './runPhase';
 import type { RunState } from './runReducer';
 import { SourcesFooter } from './SourcesFooter';
 import { Steps } from './Steps';
+import { SuggestedQuestions } from './SuggestedQuestions';
 import { formatSeconds } from './useElapsed';
 
 /** What a turn shows, whether it comes from a live run or from a saved message. */
@@ -108,13 +109,16 @@ interface AssistantTurnProps {
   view: TurnView;
   /** Present on the last turn when it failed. */
   onRetry?: () => void;
+  /** Optional next-question suggestions, passed for the newest complete answer only. */
+  suggestions?: readonly string[];
+  onPickSuggestion?: (prompt: string) => void;
 }
 
 /**
  * One answer: the steps (live while it runs, folded to one line after), the reasoning if there is any, the answer as
  * markdown, and under it the sources and the advice line. Errors stay inside the turn.
  */
-export function AssistantTurn({ view, onRetry }: AssistantTurnProps) {
+export function AssistantTurn({ view, onRetry, suggestions, onPickSuggestion }: AssistantTurnProps) {
   const stepsId = useId();
   const reasoningId = useId();
   const { wikiOrigin } = resolveWorkspaceLinks(useMe().data, env.workspaceUrl);
@@ -178,18 +182,25 @@ export function AssistantTurn({ view, onRetry }: AssistantTurnProps) {
       {(view.phase === 'done' || view.phase === 'stopped') && (
         <SourcesFooter sources={view.sources} crossCountry={view.phase === 'done' && view.crossCountry} />
       )}
+      {view.phase === 'done' && suggestions && suggestions.length > 0 && onPickSuggestion && (
+        <SuggestedQuestions suggestions={suggestions} onPick={onPickSuggestion} />
+      )}
     </article>
   );
 }
 
-/** A saved answer: it never changes while the page is open, so it is drawn once. */
+/** A saved answer: it never changes while the page is open, so it is drawn once (apart from optional suggestions on the newest one). */
 export const SavedAssistantTurn = memo(function SavedAssistantTurn({
   message,
   onRetry,
+  suggestions,
+  onPickSuggestion,
 }: {
   message: ChatMessage;
   onRetry?: () => void;
+  suggestions?: readonly string[];
+  onPickSuggestion?: (prompt: string) => void;
 }) {
   const view = useMemo(() => turnFromMessage(message), [message]);
-  return <AssistantTurn view={view} onRetry={onRetry} />;
+  return <AssistantTurn view={view} onRetry={onRetry} suggestions={suggestions} onPickSuggestion={onPickSuggestion} />;
 });

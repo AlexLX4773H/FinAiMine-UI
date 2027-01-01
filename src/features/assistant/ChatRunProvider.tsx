@@ -34,6 +34,7 @@ import {
 import { ANSWER_READY_OPEN, BUSY_FALLBACK, SEND_FAILED, answerReadyToast } from './copy';
 import { savePendingDraft, type PendingChatDraft } from './pendingDraft';
 import { initialRun, runReducer, type RunState } from './runReducer';
+import { resetRequestedSuggestions } from './useSuggestions';
 
 type AbortReason = 'stop' | 'delete' | 'pagehide' | 'us_access_lost';
 
@@ -275,6 +276,7 @@ export function resetChatRuns(): void {
   unsentQuestions.clear();
   pendingCacheWrites.length = 0;
   pageUnloading = false;
+  resetRequestedSuggestions();
   notify();
 }
 

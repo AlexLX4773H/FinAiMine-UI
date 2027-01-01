@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fetchUiSignupEnabled } from '../app/auth/uiAuth';
 import { urlOf } from '../test/urlOf';
-import { AccountChangedError, ActionError, AuthError, NotFoundError, UnavailableError } from './errors';
-import { createHttpSource, EXPECTED_ACCOUNT_HEADER, EXPECTED_USER_HEADER, UI_SESSION_SCOPE_HEADER, UPDATE_DATA_MESSAGE } from './http';
+import { AccountChangedError, ActionError, AuthError, DataLoadingError, NotFoundError, UnavailableError } from './errors';
+import {
+  createHttpSource,
+  EXPECTED_ACCOUNT_HEADER,
+  EXPECTED_USER_HEADER,
+  parseRetryAfterMs,
+  UI_SESSION_SCOPE_HEADER,
+  UPDATE_DATA_MESSAGE,
+} from './http';
 import { normaliseMe, resolveWorkspaceLinks } from './session';
 
 const BASE = 'http://api.test';
@@ -501,5 +508,88 @@ describe('createHttpSource', () => {
     await createHttpSource(BASE, n).calculatorNav({ codes: ['120503'], start: '2025-01-01', end: '2025-12-31' });
     expect(calledUrl(n)).toBe(`${BASE}/api/funds/calculator/nav`);
     expect((n.mock.calls[0][1] as RequestInit).method).toBe('POST');
+  });
+
+  it('accepts reader_plus in profile role and pending access_request', async () => {
+    const profileBody = {
+      username: 'pat',
+      role: 'reader_plus',
+      email: 'pat@example.com',
+      access_request: {
+        id: '9',
+        requested_role: 'reader_plus',
+        reason: 'Want US stocks',
+        status: 'pending',
+        created_at: '2027-01-01T10:00:00Z',
+      },
+    };
+    const profileFn = stub(json(profileBody));
+    await expect(createHttpSource(BASE, profileFn).profile('pat')).resolves.toEqual(profileBody);
+  });
+
+  it('maps 503 with code data_loading to DataLoadingError with Retry-After and country, leaving other 503s unchanged', async () => {
+    const loadingRes = (detail: string, retryAfter?: string) =>
+      new Response(JSON.stringify({ detail, code: 'data_loading' }), {
+        status: 503,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(retryAfter !== undefined ? { 'Retry-After': retryAfter } : {}),
+        },
+      });
+
+    const usErr = await createHttpSource(BASE, stub(loadingRes('United States data is loading.', '5')), 'us')
+      .overview()
+      .catch((e: unknown) => e);
+    expect(usErr).toBeInstanceOf(DataLoadingError);
+    expect(usErr).not.toBeInstanceOf(UnavailableError);
+    expect((usErr as DataLoadingError).retryAfterMs).toBe(5000);
+    expect((usErr as DataLoadingError).country).toBe('us');
+    expect((usErr as DataLoadingError).detail).toBe('United States data is loading.');
+
+    const inErr = await createHttpSource(BASE, stub(loadingRes('India data is loading.', '7')), 'in')
+      .funds()
+      .catch((e: unknown) => e);
+    expect(inErr).toBeInstanceOf(DataLoadingError);
+    expect((inErr as DataLoadingError).retryAfterMs).toBe(7000);
+    expect((inErr as DataLoadingError).country).toBe('in');
+
+    // Portfolio endpoints also surface DataLoadingError instead of ActionError.
+    const portErr = await createHttpSource(BASE, stub(loadingRes('India data is loading.', '5')), 'in')
+      .portfolios('alice', 'acc-1')
+      .catch((e: unknown) => e);
+    expect(portErr).toBeInstanceOf(DataLoadingError);
+
+    // Other 503 on portfolio stays ActionError.
+    const instErr = await createHttpSource(
+      BASE,
+      stub(json({ detail: "The instrument lists aren't loaded yet." }, 503)),
+      'in',
+    )
+      .portfolios('alice', 'acc-1')
+      .catch((e: unknown) => e);
+    expect(instErr).toBeInstanceOf(ActionError);
+    expect((instErr as ActionError).status).toBe(503);
+
+    // Other 503 on regular endpoints stays UnavailableError.
+    const other503 = await createHttpSource(BASE, stub(json({ detail: 'maint', code: 'other' }, 503)), 'us')
+      .stocks()
+      .catch((e: unknown) => e);
+    expect(other503).toBeInstanceOf(UnavailableError);
+    expect((other503 as UnavailableError).status).toBe(503);
+
+    const html503 = await createHttpSource(BASE, stub(new Response('<html>503</html>', { status: 503 })), 'us')
+      .search('AA')
+      .catch((e: unknown) => e);
+    expect(html503).toBeInstanceOf(UnavailableError);
+  });
+
+  it('parses Retry-After header seconds with safe bounds and fallback', () => {
+    expect(parseRetryAfterMs('5')).toBe(5000);
+    expect(parseRetryAfterMs('12')).toBe(12_000);
+    expect(parseRetryAfterMs('0')).toBe(0);
+    expect(parseRetryAfterMs('999')).toBe(60_000);
+    expect(parseRetryAfterMs(null)).toBe(5000);
+    expect(parseRetryAfterMs('not-a-number')).toBe(5000);
+    expect(parseRetryAfterMs('-3')).toBe(5000);
   });
 });

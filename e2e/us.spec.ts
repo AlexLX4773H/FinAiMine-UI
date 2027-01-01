@@ -147,3 +147,17 @@ test('Reader finds no way to the US screen and /us links open India', async ({ p
 
   expect(errors).toEqual([]);
 });
+
+test('Reader+ sees the US screen and country dropdown in sample mode', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.addInitScript((key) => {
+    window.sessionStorage.setItem(key, 'reader_plus');
+  }, SAMPLE_ROLE_KEY);
+
+  await page.goto('/us');
+  await expect(page).toHaveURL(/\/us$/);
+  await expect(page.locator('[data-country-menu]')).toBeVisible();
+  await expect(page.getByText(DATA_NOTICE)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'S&P 500' }).first()).toBeVisible();
+  expect(errors).toEqual([]);
+});

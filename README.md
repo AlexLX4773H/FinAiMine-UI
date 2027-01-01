@@ -44,7 +44,7 @@ You can't place orders here, and nothing it shows is financial advice.
 
 ## India and United States
 
-Accounts with **Writer**, **Contributor** or **Admin** access get a country dropdown right after the search bar (**India** and **United States**). **Viewer** and **Reader** accounts see the India screen only: no dropdown, no US requests, and any `/us/…` address opens India. The server enforces this; the dashboard follows `us_access`.
+Accounts with **Reader+**, **Writer**, **Contributor** or **Admin** access get a country dropdown right after the search bar (**India** and **United States**). **Viewer** and **Reader** accounts see the India screen only: no dropdown, no US requests, and any `/us/…` address opens India. The server enforces this; the dashboard follows `us_access`.
 
 - **Separate screens and saved state:** US pages live under `/us/…` (dollars, New York time labelled ET, S&P 500, SEC filings and Ownership). Funds, the Funds Calculator and My Portfolio are India-only. Watchlists, chart layouts, drawings, recent searches, table columns and Assistant chats are kept per country.
 - **Cross-country Assistant disclaimer:** when an Assistant answer uses data from the other country, it shows both currencies as returned by the server and ends with: *"Comparing stocks between countries is experimental and can give mixed results."*
@@ -89,8 +89,8 @@ You need Git and Docker with Compose v2 (`docker compose version` should print a
 Accounts come from FinAiMine-Data, so deploy that first. Its admin creates users on the **Users** page, and the same username and password work here. If the admin enables self-sign-up (`JOBRUNNER_SIGNUP_ENABLED=true` on Data), the sign-in screen replaces the admin-only notice with a **Create an account** link that creates a `viewer` account.
 
 - **What Viewers can use:** markets, stocks, funds, news, watchlists, saved layouts, tracking requests and the Assistant. Predictions are hidden unless enabled by the admin, and Data workspace and wiki links are not shown.
-- **Account page (`/profile`):** available from the user menu for every role. Users can add or clear an optional unverified email (used only for access requests, not sign-in or recovery), change their password (signs out other devices and Data workspace sessions while keeping the current tab signed in), and request a strictly higher role (**Reader**, **Writer** or **Contributor**) or withdraw a pending request. Admin accounts are managed outside the dashboard.
-- **Access levels:** **Reader** adds predictions and read-only Data workspace access (tables, SQL and wiki); **Writer** adds running jobs. Both see predictions on a public dashboard, but can open the Data workspace only on the home network. **Contributor** is trusted access that adds editing settings and running notebooks and custom code on the server.
+- **Account page (`/profile`):** available from the user menu for every role. Users can add or clear an optional unverified email (used only for access requests, not sign-in or recovery), change their password (signs out other devices and Data workspace sessions while keeping the current tab signed in), and request a strictly higher role (**Reader**, **Reader+**, **Writer** or **Contributor**) or withdraw a pending request. Admin accounts are managed outside the dashboard.
+- **Access levels:** **Reader** adds predictions and read-only Data workspace access (tables, SQL and wiki); **Reader+** adds US stocks; **Writer** adds running jobs. All three see predictions on a public dashboard, but can open the Data workspace only on the home network. **Contributor** is trusted access that adds editing settings and running notebooks and custom code on the server.
 - **Separate sessions:** the dashboard and the Data workspace keep separate cookies (`finaimine_ui_session` and `finaimine_session`), so you can use a different account in each.
 
 > [!WARNING]

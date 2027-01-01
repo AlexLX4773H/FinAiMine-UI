@@ -1,3 +1,5 @@
+import type { CountryId } from '../app/country/country';
+
 // Errors the data layer throws. Nothing is swallowed: every failure reaches the UI as one of these.
 
 /** The user is not signed in (HTTP 401). */
@@ -18,6 +20,22 @@ export class UnavailableError extends Error {
     this.name = 'UnavailableError';
     this.status = status;
     this.cause = cause;
+  }
+}
+
+/** FinAiMine-Data is still loading startup data for a country (HTTP 503 with `code: "data_loading"`). */
+export class DataLoadingError extends Error {
+  readonly detail: string | null;
+  readonly retryAfterMs: number;
+  readonly country: CountryId;
+  readonly status = 503;
+
+  constructor(detail: string | null, retryAfterMs: number, country: CountryId) {
+    super(detail ?? 'Data is loading.');
+    this.name = 'DataLoadingError';
+    this.detail = detail;
+    this.retryAfterMs = retryAfterMs;
+    this.country = country;
   }
 }
 

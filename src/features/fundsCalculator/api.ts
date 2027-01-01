@@ -50,7 +50,7 @@ export function createCalculatorHttpSource(baseUrl: string, fetchFn: typeof fetc
         const detail = await readDetail(res);
         throw new ActionError(detail ?? fallbackMessage(res.status), res.status);
       }
-      await assertOk(res);
+      await assertOk(res, { dataLoadingCountry: 'in' });
       const parsed = await readJson<CalculatorSearchResponse>(res);
       if (!parsed || !Array.isArray(parsed.schemes)) {
         throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
@@ -77,7 +77,7 @@ export function createCalculatorHttpSource(baseUrl: string, fetchFn: typeof fetc
         const detail = await readDetail(res);
         throw new ActionError(detail ?? fallbackMessage(res.status), res.status);
       }
-      await assertOk(res);
+      await assertOk(res, { dataLoadingCountry: 'in' });
       const parsed = await readJson<CalculatorNavResponse>(res);
       if (!parsed || !Array.isArray(parsed.schemes)) {
         throw new UnavailableError('FinAiMine sent an unreadable answer.', res.status);
