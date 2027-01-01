@@ -1,7 +1,7 @@
 import { useCountry } from '../../app/country/CountryContext';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { FinancialPeriod } from '../../data/contract';
-import { num } from '../../lib/format';
+import { MONTHS, num } from '../../lib/format';
 import { useMoney } from '../../lib/money';
 import styles from './CompanyFinancials.module.css';
 
@@ -9,7 +9,6 @@ const CRORE = 1e7;
 const MILLION = 1e6;
 const PLOT_HEIGHT = 112;
 const LABEL_RESERVE = 18;
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 function formatCroreNumber(rupees: number | null): string {
   if (rupees === null || !Number.isFinite(rupees)) return '—';
@@ -41,11 +40,11 @@ export function formatPeriodShort(iso: string, mode: 'quarterly' | 'yearly', byE
   if (byEndDate) {
     // Subtract 7 days in UTC so a fiscal period ending 3 Jan 2026 labels as Dec '25.
     const d = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) - 7));
-    const month = SHORT_MONTHS[d.getUTCMonth()];
+    const month = MONTHS[d.getUTCMonth()];
     return month ? `${month} '${String(d.getUTCFullYear()).slice(2)}` : iso;
   }
   if (mode === 'yearly') return `FY '${match[1].slice(2)}`;
-  const month = SHORT_MONTHS[Number(match[2]) - 1];
+  const month = MONTHS[Number(match[2]) - 1];
   return month ? `${month} '${match[1].slice(2)}` : iso;
 }
 

@@ -4,13 +4,11 @@ import { Skeleton } from '../../components/Skeleton';
 import type { MagicFormulaSeries, PiotroskiCheckId, PiotroskiYear, StockDetail, StockScoresResponse } from '../../data/contract';
 import { NotFoundError, UnavailableError } from '../../data/errors';
 import { useStockScores } from '../../data/queries';
-import { fullDate } from '../../lib/format';
+import { fullDate, MONTHS } from '../../lib/format';
 import { useMoney } from '../../lib/money';
 import { Explain } from '../glossary/Explain';
 import { MAGIC_EXCLUDED, MAGIC_UNRANKED, NO_ANNUAL_FIGURES, PIOTROSKI_UNSCORED } from '../glossary/scoreNotes';
 import styles from './ScoresSection.module.css';
-
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 const ETF_PATTERN = /\betf\b/i;
 
@@ -53,7 +51,7 @@ export function isScoresUnavailableError(error: unknown): boolean {
 function yearToLabel(periodEnd: string): string {
   const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(periodEnd);
   if (!match) return `Year to ${periodEnd}`;
-  const month = SHORT_MONTHS[Number(match[2]) - 1];
+  const month = MONTHS[Number(match[2]) - 1];
   return month ? `Year to ${month} ${match[1]}` : `Year to ${periodEnd}`;
 }
 

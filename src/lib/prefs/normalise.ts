@@ -10,6 +10,7 @@
 import { isCountryId } from '../../app/country/country';
 import { normalisePanelWidth } from '../../app/layout/panelWidths';
 import { seriesSlot } from '../../features/chart/theme';
+import { isRecord, oneOf } from '../guards';
 import {
   DEFAULTS,
   US_DEFAULTS,
@@ -22,13 +23,6 @@ import {
   type WatchItem,
 } from './schema';
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-  return allowed.find((a) => a === value) ?? fallback;
-}
-
 // A record that must name every band, so a band added to the schema fails the compiler here until it is read.
 const BANDS = Object.keys({ wide: true, desktop: true, compact: true, mobile: true } satisfies Record<Band, true>) as Band[];
 
@@ -39,13 +33,15 @@ function perBand<T extends string>(raw: unknown, allowed: readonly T[], fallback
 
 const strings = (raw: unknown): string[] | null => (Array.isArray(raw) ? raw.filter((s): s is string => typeof s === 'string') : null);
 
-function recent(raw: unknown): WatchItem[] {
+/** A saved list of stocks and funds: well-formed items only, each once, in the saved order. Funds can be left out. */
+export function cleanWatchItems(raw: unknown, allowFunds = true): WatchItem[] {
   if (!Array.isArray(raw)) return [];
   const items: WatchItem[] = [];
   for (const entry of raw as unknown[]) {
     if (!isRecord(entry)) continue;
     const { kind, id } = entry;
     if ((kind !== 'stock' && kind !== 'fund') || typeof id !== 'string' || id === '') continue;
+    if (kind === 'fund' && !allowFunds) continue;
     if (!items.some((seen) => seen.kind === kind && seen.id === id)) items.push({ kind, id });
   }
   return items;
@@ -74,7 +70,7 @@ export function normalisePrefs(raw: unknown): PrefsState {
     dock: perBand(source.dock, ['auto', 'open', 'closed'], base.dock),
     explanations: typeof source.explanations === 'boolean' ? source.explanations : base.explanations,
     screenerColumns: strings(source.screenerColumns) ?? base.screenerColumns,
-    recent: recent(source.recent),
+    recent: cleanWatchItems(source.recent),
     sectionsClosed: strings(source.sectionsClosed) ?? [],
     tilesClosed: strings(source.tilesClosed) ?? [],
     ...(widths !== undefined ? { panelWidths: widths } : {}),
@@ -117,7 +113,7 @@ export function normaliseUsPrefs(raw: unknown): UsPrefsState {
   return {
     ...unknown,
     screenerColumns: strings(rawColumns) ?? base.screenerColumns,
-    recent: recent(rawRecent).filter((item) => item.kind === 'stock'),
+    recent: cleanWatchItems(rawRecent).filter((item) => item.kind === 'stock'),
   };
 }
 

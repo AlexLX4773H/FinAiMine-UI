@@ -2,10 +2,10 @@
 // Every number formatter returns MISSING for null, undefined, NaN and +/-Infinity.
 // Every negative figure uses U+2212, and a figure that rounds to zero shows no sign.
 
-const MISSING = '\u2014';
-const MINUS = '\u2212';
+export const MISSING = '\u2014';
+export const MINUS = '\u2212';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const;
 const LONG_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
@@ -22,7 +22,7 @@ const DEFAULT_TIME_LABEL = 'IST';
 
 const grouping = new Map<string, Intl.NumberFormat>();
 
-function grouped(dp: number, locale = DEFAULT_LOCALE): Intl.NumberFormat {
+export function grouped(dp: number, locale = DEFAULT_LOCALE): Intl.NumberFormat {
   const key = `${locale}:${dp}`;
   let f = grouping.get(key);
   if (!f) {
@@ -32,7 +32,7 @@ function grouped(dp: number, locale = DEFAULT_LOCALE): Intl.NumberFormat {
   return f;
 }
 
-function isMissing(v: number | null | undefined): v is null | undefined {
+export function isMissing(v: number | null | undefined): v is null | undefined {
   return v == null || !Number.isFinite(v);
 }
 
@@ -44,13 +44,13 @@ interface Shown {
   negative: boolean;
 }
 
-function show(v: number, dp: number, locale = DEFAULT_LOCALE): Shown {
+export function show(v: number, dp: number, locale = DEFAULT_LOCALE): Shown {
   const text = grouped(dp, locale).format(Math.abs(v));
   const nonZero = /[1-9]/.test(text);
   return { text, nonZero, negative: v < 0 && nonZero };
 }
 
-function sign(s: Shown, plus: boolean): string {
+export function sign(s: Shown, plus: boolean): string {
   if (s.negative) return MINUS;
   return plus && s.nonZero ? '+' : '';
 }

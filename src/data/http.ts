@@ -1,5 +1,6 @@
 import type { CountryId } from '../app/country/country';
 import { createCalculatorHttpSource } from '../features/fundsCalculator/api';
+import { isRecord } from '../lib/guards';
 import type {
   AccessRequest,
   AccessRequestRole,
@@ -48,10 +49,6 @@ const ACCESS_REQUEST_STATUSES: readonly AccessRequestStatus[] = [
   'withdrawn',
   'cancelled',
 ];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function parseAccessRequest(value: unknown, status: number): AccessRequest | null {
   if (value === null) return null;
