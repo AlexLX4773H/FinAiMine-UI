@@ -5,6 +5,7 @@
 // either side of that band, and `mapColour.test.ts` checks every step's label against the real token values.
 
 import { pct } from '../../lib/format';
+import { DAY_MS } from '../../lib/isoDate';
 import type { MapRange } from '../../lib/prefs/schema';
 
 type Pole = 'up' | 'down';
@@ -59,7 +60,6 @@ const YTD_CANDIDATES: ReadonlyArray<{ range: Exclude<MapRange, 'YTD'>; days: num
   { range: '1Y', days: 365.25 },
 ];
 
-const DAY_MS = 86_400_000;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** The step row from 1W to 1Y nearest to the time elapsed since 1 January at `asOf`. */

@@ -1,7 +1,8 @@
 // How old the data is. Pure module, no React.
 // "Today" is always the calendar date in India (IST), because that is the market the data describes.
 
-const DAY_MS = 86_400_000;
+import { DAY_MS } from './isoDate';
+
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const DEFAULT_TIME_ZONE = 'Asia/Kolkata';

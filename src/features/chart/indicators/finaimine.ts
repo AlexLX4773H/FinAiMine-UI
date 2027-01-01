@@ -3,7 +3,8 @@
 // no figure is a break in the line or no bar. It is never a zero, and never a value carried over from another day.
 import { registerIndicator, type IndicatorDrawParams, type KLineData } from 'klinecharts';
 import type { MagicPoint, PiotroskiYear, StockScoresResponse } from '../../../data/contract';
-import { toIso, toTimestamp } from '../kline.dates';
+import { DAY_MS, shiftMonths, toIso } from '../../../lib/isoDate';
+import { toTimestamp } from '../kline.dates';
 import { DELIVERY_WINDOW, lineColors } from './catalog';
 
 /** The figures a row carries beyond the open, high, low and close the library reads. */
@@ -211,21 +212,11 @@ export function obvCalc(rows: readonly FinaiFields[], period: number): ObvResult
   return obv.map((value, i) => ({ obv: value, average: windowMean(obv, i, period) }));
 }
 
-const DAY_MS = 86_400_000;
 const PIOTROSKI_MAX_MONTHS = 18;
 const MAGIC_MAX_DAYS = 45;
 const CROSS_OFFSET_PX = 8;
 const CROSS_HALF_PX = 5;
 const CROSS_SIZE_PX = 9;
-
-function addMonthsUtc(iso: string, months: number): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  const total = y * 12 + (m - 1) + months;
-  const year = Math.floor(total / 12);
-  const month = total % 12;
-  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  return toIso(Date.UTC(year, month, Math.min(d, daysInMonth)));
-}
 
 function daysBetweenUtc(fromIso: string, toIsoDate: string): number {
   return (toTimestamp(toIsoDate) - toTimestamp(fromIso)) / DAY_MS;
@@ -312,7 +303,7 @@ export function piotroskiCalc(
   );
   const prepared = ordered.map((y) => ({
     ...y,
-    expiry: addMonthsUtc(y.period_end, PIOTROSKI_MAX_MONTHS),
+    expiry: shiftMonths(y.period_end, PIOTROSKI_MAX_MONTHS),
     periodEndTs: toTimestamp(y.period_end),
   }));
   let cursor = -1;

@@ -2,7 +2,8 @@
 
 import type { DayCounts, NewsItem, NewsQuery, NewsResponse, SentimentLabel } from '../contract';
 import { istToday } from '../../lib/format';
-import { addDays, SAMPLE_AS_OF, toMs } from './dates';
+import { DAY_MS, toMs } from '../../lib/isoDate';
+import { addDays, SAMPLE_AS_OF } from './dates';
 import { byText, clamp, gaussian, pick, rngFor, round } from './rng';
 import { sha1 } from './sha1';
 import { SAMPLE_SOURCE, type Rand, type StockSeries, type World } from './types';
@@ -39,18 +40,18 @@ const SNIPPET_OPENERS = [
   'Sample text standing in for a real news story about this company.',
   'Placeholder copy written so lists, cards and truncation behave like real news.',
 ];
-const SNIPPET_BODY =
+export const SNIPPET_BODY =
   ' It says nothing about the real company or the real market, and every figure it implies is made up. ' +
   'It is long enough to be cut on a word boundary, the way a real article body would be shortened for a card.';
 
 /** At most 200 characters, ending on a word followed by an ellipsis. */
-function snippetFrom(raw: string): string {
+export function snippetFrom(raw: string): string {
   if (raw.length <= 200) return raw;
   const cut = raw.slice(0, 199);
   return `${cut.slice(0, cut.lastIndexOf(' ')).replace(/[\s.,;:]+$/, '')}…`;
 }
 
-function labelOf(compound: number | null): SentimentLabel | null {
+export function labelOf(compound: number | null): SentimentLabel | null {
   if (compound === null) return null;
   return compound >= 0.05 ? 'bullish' : compound <= -0.05 ? 'bearish' : 'neutral';
 }
@@ -173,8 +174,6 @@ function cursorStart(items: NewsItem[], cursor: string | undefined): number {
   const at = items.findIndex((a) => a.published_at_ist < published || (a.published_at_ist === published && a.id > id));
   return at < 0 ? items.length : at;
 }
-
-const DAY_MS = 86_400_000;
 
 /**
  * A page asks for "the last N days" as a `from` counted from today and no `to`, which the API ends today. The sample

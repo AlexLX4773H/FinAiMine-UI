@@ -20,7 +20,7 @@ import { pct } from '../../lib/format';
 import type { CompareReadout, CompareSeries } from './engine';
 import { alignToBars, firstVisibleIndex, pctChange, referenceIndex } from './compare';
 import { ticksClearOfLastPrice } from './kline.axisTicks';
-import { toIso } from './kline.dates';
+import { toIso } from '../../lib/isoDate';
 
 const COMPARE_INDICATOR = 'FINAI_COMPARE';
 const COMPARE_ID = 'finai_compare';

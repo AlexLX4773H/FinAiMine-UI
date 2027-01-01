@@ -23,7 +23,8 @@ import { registerFinAiMineIndicators, type FinaiFields, type FinaiStyle } from '
 import { formatIstDateTimeFromMs, formatIstShortDateFromMs, formatIstTimeFromMs, istDateFromEpochMs } from './intraday';
 import { FIXED_SCALE_GAP, fixedTicks, ticksClearOfLastPrice } from './kline.axisTicks';
 import { createCompare, registerCompare } from './kline.compare';
-import { barTimestamp, keyToTimestamp, toIso, toTimestamp } from './kline.dates';
+import { toIso } from '../../lib/isoDate';
+import { barTimestamp, keyToTimestamp, toTimestamp } from './kline.dates';
 import { createDrawings } from './kline.drawings';
 import { registerDrawingOverlays } from './overlays';
 import { candleColors, chartColors, chartStyles, hiddenCandle, withAlpha, BAR_ALPHA, type ChartColors } from './theme';

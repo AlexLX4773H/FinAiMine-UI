@@ -1,7 +1,8 @@
 // The contract's calendar-window return rules, applied to a generated series.
 
 import type { MapRange } from '../contract';
-import { addDays, addMonths } from './dates';
+import { shiftMonths } from '../../lib/isoDate';
+import { addDays } from './dates';
 import { r2 } from './rng';
 import type { Series } from './types';
 
@@ -26,7 +27,7 @@ export function valueOnOrBefore(dates: string[], vals: Series, target: string): 
 }
 
 function windowStart(date: string, w: Window): string {
-  return 'days' in w ? addDays(date, -w.days) : addMonths(date, -w.months);
+  return 'days' in w ? addDays(date, -w.days) : shiftMonths(date, -w.months);
 }
 
 export function windowReturn(dates: string[], vals: Series, w: Window): number | null {

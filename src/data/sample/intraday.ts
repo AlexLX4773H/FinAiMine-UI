@@ -1,6 +1,7 @@
 import type { IntradayBar, IntradaySessions, StockIntraday } from '../contract';
 import { NotFoundError } from '../errors';
-import { SAMPLE_AS_OF, toMs } from './dates';
+import { toMs } from '../../lib/isoDate';
+import { SAMPLE_AS_OF } from './dates';
 import { gaussian, r2, rngFor } from './rng';
 import { SAMPLE_SOURCE, type World } from './types';
 

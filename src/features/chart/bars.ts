@@ -1,7 +1,7 @@
 // Daily bars to weekly and monthly ones, and a range of them. Pure and free of the time zone: a bar's `date` is
 // an IST calendar date written `yyyy-mm-dd`, so every step here is integer arithmetic on that text, never a local `Date`.
 import type { Interval, RangeKey } from '../../lib/prefs/schema';
-import { shiftMonths } from '../markets/niftyRange';
+import { DAY_MS, dayNumber, shiftMonths, toIso } from '../../lib/isoDate';
 
 export interface Bar {
   date: string;
@@ -23,7 +23,6 @@ export function barKey(bar: Pick<Bar, 'date' | 't'>): string {
   return bar.t !== undefined ? String(bar.t) : bar.date;
 }
 
-const DAY_MS = 86_400_000;
 /** A range counts as covered when the history starts within this many days of where the range does (the same slack as the Nifty panel). */
 const SLACK_DAYS = 7;
 /** Week ranges use a tighter slack so a single bar cannot pass for a whole week. */
@@ -48,13 +47,8 @@ const RANGE_MONTHS: Partial<Record<RangeKey, number>> = {
   '10Y': 120,
 };
 
-function dayNumber(date: string): number {
-  const [y, m, d] = date.split('-').map(Number);
-  return Date.UTC(y, m - 1, d) / DAY_MS;
-}
-
 function shiftDays(iso: string, days: number): string {
-  return new Date((dayNumber(iso) + days) * DAY_MS).toISOString().slice(0, 10);
+  return toIso((dayNumber(iso) + days) * DAY_MS);
 }
 
 /** The day number of the Monday that starts this date's Monday-to-Sunday week (1 Jan 1970 was a Thursday). */

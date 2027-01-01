@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IndexBar } from '../../data/contract';
-import { RANGES, barsFor, isAvailable, shiftMonths } from './niftyRange';
+import { shiftMonths } from '../../lib/isoDate';
+import { RANGES, barsFor, isAvailable } from './niftyRange';
 
 /** One bar per weekday from `from` to `to`, inclusive. */
 function weekdays(from: string, to: string): IndexBar[] {

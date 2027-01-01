@@ -1,7 +1,8 @@
 // GET /api/market/overview.
 
 import type { IndexBar, MarketIndexOverview, MarketOverview, StockModel, StockRow, TopEstimate } from '../contract';
-import { addMonths, SAMPLE_AS_OF } from './dates';
+import { shiftMonths } from '../../lib/isoDate';
+import { SAMPLE_AS_OF } from './dates';
 import { byText, median, r2 } from './rng';
 import { dailyCounts, mostCovered } from './news';
 import { diff, previousReturn, returnsMap } from './returns';
@@ -60,7 +61,7 @@ function indexOverviewFromBars(id: string, name: string, bars: readonly IndexBar
     change: last && prev ? diff(last.close, prev.close) : null,
     change_pct: previousReturn(closes),
     date: last?.date ?? null,
-    bars_1y: last ? bars.filter((b) => b.date >= addMonths(last.date, -12)) : [],
+    bars_1y: last ? bars.filter((b) => b.date >= shiftMonths(last.date, -12)) : [],
   };
 }
 
@@ -119,7 +120,7 @@ export function overview(world: World): MarketOverview {
     change: diff(last.close, bars[bars.length - 2].close),
     change_pct: previousReturn(closes),
     date: last.date,
-    bars_1y: bars.filter((b) => b.date >= addMonths(last.date, -12)),
+    bars_1y: bars.filter((b) => b.date >= shiftMonths(last.date, -12)),
   };
 
   return {

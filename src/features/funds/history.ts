@@ -1,12 +1,7 @@
 // How long a fund's NAV history is, in the words a person uses. Dates are IST calendar dates written `yyyy-mm-dd`: every
 // step is integer arithmetic on that text, never a local `Date`.
 
-const DAY_MS = 86_400_000;
-
-function dayNumber(date: string): number {
-  const [y, m, d] = date.split('-').map(Number);
-  return Date.UTC(y, m - 1, d) / DAY_MS;
-}
+import { dayNumber } from '../../lib/isoDate';
 
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
