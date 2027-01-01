@@ -20,3 +20,14 @@ export function ticksClearOfLastPrice(chart: Chart): AxisCreateTicksCallback {
     return defaultTicks.filter((tick) => tick.coord < y - CHIP_ABOVE || tick.coord > y + CHIP_BELOW);
   };
 }
+
+/** Room kept above and below a fixed scale, in pixels before the pane is scaled to fit: one legend row fits above the top label. */
+export const FIXED_SCALE_GAP = { top: 44, bottom: 10 };
+
+/** The same labels whatever is on screen, for a scale that never changes (a score out of 9). */
+export function fixedTicks(values: readonly number[]): AxisCreateTicksCallback {
+  return ({ range, bounding, defaultTicks }) => {
+    if (range.range === 0) return defaultTicks;
+    return values.map((value) => ({ text: String(value), value, coord: (1 - (value - range.from) / range.range) * bounding.height }));
+  };
+}

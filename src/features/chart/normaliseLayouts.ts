@@ -11,8 +11,9 @@ import {
   type Interval,
   type LayoutsState,
 } from '../../lib/prefs/schema';
+import { normalizeName } from '../formula/editor';
 import { FUND_LAYOUT, isFundLayoutKey } from './fundLayout';
-import { catalogEntry, isFormulaKind } from './indicators/catalog';
+import { catalogEntry, formulaName, isFormulaKind } from './indicators/catalog';
 import { supersededSlot } from './supersededColours';
 import { seriesSlot } from './theme';
 
@@ -73,15 +74,26 @@ function paneHeights(raw: unknown): Record<string, number> {
   >;
 }
 
+function repeatKey(config: IndicatorConfig): string {
+  if (isFormulaKind(config.kind)) {
+    return `formula:${normalizeName(formulaName(config.kind)).toLowerCase()}`;
+  }
+  return `${config.kind}:${JSON.stringify(config.params)}`;
+}
+
 /** One layout, whole: every field is its own where it is valid and the fallback's (the built-in default's, for a stock) where it is not. */
 export function normaliseLayout(raw: unknown, fallback: ChartLayout = BUILT_IN): ChartLayout {
   if (!isRecord(raw)) return fallback;
   const taken = new Set<string>();
+  const seen = new Set<string>();
   const indicators = Array.isArray(raw.indicators)
     ? raw.indicators.flatMap((item) => {
         const config = indicator(item);
         if (!config || taken.has(config.id)) return [];
+        const key = repeatKey(config);
+        if (seen.has(key)) return [];
         taken.add(config.id);
+        seen.add(key);
         return [config];
       })
     : fallback.indicators;

@@ -5,10 +5,10 @@ import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { TermId } from '../../glossary/terms';
 import { seriesPalette } from '../theme';
 
-export type IndicatorGroup = 'Trend' | 'Momentum' | 'Volume' | 'Volatility' | 'FinAiMine' | 'More' | 'My formulas';
+export type IndicatorGroup = 'Trend' | 'Momentum' | 'Volume' | 'Volatility' | 'Fundamentals' | 'FinAiMine' | 'More' | 'My formulas';
 
 /** The menu's order. The user's own formulas come after these, from their saved list rather than from this table. */
-export const GROUPS: readonly IndicatorGroup[] = ['Trend', 'Momentum', 'Volume', 'Volatility', 'FinAiMine', 'More'];
+export const GROUPS: readonly IndicatorGroup[] = ['Trend', 'Momentum', 'Volume', 'Volatility', 'Fundamentals', 'FinAiMine', 'More'];
 
 export interface ParamBound {
   min: number;
@@ -41,6 +41,8 @@ export interface CatalogEntry {
   ordered: Array<[number, number]>;
   /** The glossary entry its legend name explains itself with, when the entry still describes these parameters. */
   term?: TermId;
+  /** The labels of a scale that never changes. Its pane keeps room above the top one, so a flat line is not under the legend. */
+  fixedTicks?: readonly number[];
   /** Other words someone might search for. */
   keywords: string[];
   /** Whether the user can choose its colour, and whether its line width means anything. */
@@ -59,6 +61,7 @@ interface Spec
     Pick<
       CatalogEntry,
       | 'bounds'
+      | 'fixedTicks'
       | 'warmup'
       | 'figureWarmup'
       | 'figureLabels'
@@ -106,6 +109,20 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['moving average', 'simple'], label: 'SMA', group: 'Trend', defaults: [20], paramLabels: ['Period'], pane: 'price', engineName: 'MA', term: 'sma' }),
   entry({ kind: 'ema',
     keywords: ['moving average', 'exponential'], label: 'EMA', group: 'Trend', defaults: [20], paramLabels: ['Period'], pane: 'price', engineName: 'EMA', term: 'ema' }),
+  entry({
+    kind: 'golden_cross',
+    keywords: ['crossover', 'death cross', '50 200', 'moving average'],
+    label: 'Golden Cross',
+    group: 'Trend',
+    defaults: [50, 200],
+    paramLabels: ['Fast', 'Slow'],
+    pane: 'price',
+    source: 'custom',
+    engineName: 'FINAI_GOLDEN_CROSS',
+    ordered: [[0, 1]],
+    figureLabels: { fast: 'Fast', slow: 'Slow' },
+    term: 'golden_cross',
+  }),
   entry({
     kind: 'bollinger',
     keywords: ['bands', 'volatility'],
@@ -231,6 +248,35 @@ export const CATALOG: readonly CatalogEntry[] = [
     // The first true range needs no earlier close, so the average of `period` of them is the `period`th bar's.
     warmup: ([period = 1]) => period,
     term: 'atr_14',
+  }),
+  // Fundamentals
+  entry({
+    kind: 'piotroski',
+    keywords: ['f-score', 'f score', 'fundamental', 'quality', 'annual'],
+    label: 'Piotroski F-score',
+    group: 'Fundamentals',
+    defaults: [],
+    paramLabels: [],
+    pane: 'own',
+    source: 'custom',
+    engineName: 'FINAI_PIOTROSKI',
+    fixedTicks: [1, 5, 9],
+    warmup: () => 1,
+    term: 'piotroski',
+  }),
+  entry({
+    kind: 'magic_formula',
+    keywords: ['greenblatt', 'rank', 'earnings yield', 'return on capital', 'fundamental'],
+    label: 'Magic Formula',
+    group: 'Fundamentals',
+    defaults: [],
+    paramLabels: [],
+    pane: 'own',
+    source: 'custom',
+    engineName: 'FINAI_MAGIC_FORMULA',
+    fixedTicks: [0, 50, 100],
+    warmup: () => 1,
+    term: 'magic_formula',
   }),
   // FinAiMine
   entry({

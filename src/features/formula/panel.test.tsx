@@ -461,7 +461,54 @@ describe('My formulas in the indicator menu', () => {
       formula: { expr: 'high - low', style: 'histogram' },
     });
     expect(within(group).getByRole('option', { name: /Range/ })).toHaveTextContent('On chart');
+    expect(within(group).getByRole('option', { name: /Range/ })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('button', { name: 'Undo' })).not.toHaveAttribute('aria-disabled');
+
+    // Clicking the saved formula again removes it in one undo step.
+    await user.click(within(group).getByRole('option', { name: /Range/ }));
+    expect(engine().removeIndicator).toHaveBeenCalledWith('formula');
+    expect(within(group).getByRole('option', { name: /^Range$/ })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText('Removed Range')).toBeInTheDocument();
+  });
+
+  it('replaces a same-named formula in place from the Formula panel, keeping its id, pane height and one undo step', async () => {
+    const user = userEvent.setup({ delay: null });
+    await mount({
+      initial: {
+        indicators: [
+          {
+            id: 'formula',
+            kind: 'formula:Gap',
+            params: [],
+            color: series[0],
+            width: 1,
+            visible: true,
+            pane: 'own',
+            formula: { expr: 'close - open', style: 'line' },
+          },
+        ],
+        paneHeights: { formula: 170 },
+      },
+    });
+    await write(user, 'high - low', 'Gap');
+    await user.click(screen.getByRole('button', { name: 'Apply once' }));
+    expect(engine().removeIndicator).not.toHaveBeenCalled();
+    expect(lastArg<IndicatorConfig>(engine().updateIndicator)).toEqual({
+      id: 'formula',
+      kind: 'formula:Gap',
+      params: [],
+      color: series[1],
+      width: 1,
+      visible: true,
+      pane: 'own',
+      formula: { expr: 'high - low', style: 'line' },
+    });
+    expect(store.controller.snapshot('layouts').value.perSymbol.RELIANCE.paneHeights).toEqual({ formula: 170 });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(lastArg<IndicatorConfig>(engine().updateIndicator)).toMatchObject({
+      id: 'formula',
+      formula: { expr: 'close - open', style: 'line' },
+    });
   });
 
   it('is found by the search box, and added with Enter', async () => {

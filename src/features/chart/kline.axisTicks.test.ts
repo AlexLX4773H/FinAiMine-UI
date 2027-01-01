@@ -1,6 +1,6 @@
 import type { AxisTick, Chart } from 'klinecharts';
 import { describe, expect, it } from 'vitest';
-import { CHIP_ABOVE, CHIP_BELOW, ticksClearOfLastPrice } from './kline.axisTicks';
+import { CHIP_ABOVE, CHIP_BELOW, fixedTicks, ticksClearOfLastPrice } from './kline.axisTicks';
 
 const chartWith = (closes: number[]) => ({ getDataList: () => closes.map((close) => ({ close })) }) as unknown as Chart;
 const tick = (coord: number): AxisTick => ({ coord, value: coord, text: `t${coord}` });
@@ -25,5 +25,19 @@ describe('ticksClearOfLastPrice', () => {
     expect(run([], all)).toEqual(all);
     expect(ticksClearOfLastPrice(chartWith([60]))({ range: { from: 5, range: 0 } as never, bounding, defaultTicks: all })).toEqual(all);
     expect(run([Number.NaN], all)).toEqual(all);
+  });
+});
+
+describe('fixedTicks', () => {
+  it('puts the same labels where their values are, whatever the library would have picked', () => {
+    expect(fixedTicks([0, 50, 100])({ range, bounding, defaultTicks: [tick(7)] })).toEqual([
+      { text: '0', value: 0, coord: 400 },
+      { text: '50', value: 50, coord: 200 },
+      { text: '100', value: 100, coord: 0 },
+    ]);
+  });
+
+  it('keeps the default labels while the axis has no height to its range', () => {
+    expect(fixedTicks([5])({ range: { from: 5, range: 0 } as never, bounding, defaultTicks: [tick(7)] })).toEqual([tick(7)]);
   });
 });

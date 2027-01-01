@@ -1,7 +1,6 @@
-import { useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Country } from '../../app/country/country';
-import { useCountry, useCountryPath } from '../../app/country/CountryContext';
+import { useCountryPath } from '../../app/country/CountryContext';
 import { useBand } from '../../app/layout/bands';
 import button from '../../components/button.module.css';
 import { EmptyState } from '../../components/EmptyState';
@@ -9,12 +8,16 @@ import type { MapTile, MarketOverview } from '../../data/contract';
 import { useMoney } from '../../lib/money';
 import type { MapRange } from '../../lib/prefs/schema';
 import { Explain } from '../glossary/Explain';
+import { IndexSwitch } from './IndexSwitch';
+import indexStyles from './IndexSwitch.module.css';
 import { hasReturnsMap, MAP_RANGE_LABELS, tileChange } from './mapColour';
 import { OverviewPanel } from './Panel';
 import { MapRangePicker, MapSkeleton, Treemap, type TreemapItem, type TreemapWords } from './Treemap';
 import styles from './Treemap.module.css';
+import { resolveMarketIndex, useMarketIndex, type ResolvedMarketIndex } from './useMarketIndex';
 
 const TOP_LIMIT = 100;
+const MAP_SEGMENTED_WITH_INDEX_MIN_WIDTH = 1400;
 
 const WORDS: TreemapWords = {
   size: 'Market cap',
@@ -43,6 +46,7 @@ function topByMarketCap(rows: readonly MapTile[], limit: number): readonly MapTi
 }
 
 interface MapSlice {
+  active: ResolvedMarketIndex;
   rows: readonly MapTile[];
   hasReturns: boolean;
   asOf: string | null;
@@ -50,28 +54,13 @@ interface MapSlice {
 
 /**
  * Keeps only tiles belonging to `indexId` when index membership is present on the response.
- * While `maps` is null or absent on every tile (older server, or list not read yet), shows all tiles.
+ * While `maps` is null or absent on every tile (older server, or list not read yet), shows all tiles
+ * only for the country's main index — never pretending they belong to a secondary index.
  */
-function filterByIndex(rows: readonly MapTile[], indexId: Country['indexId']): readonly MapTile[] {
-  if (!rows.some((t) => Array.isArray(t.maps))) return rows;
+function filterByIndex(rows: readonly MapTile[], indexId: string, mainIndexId: string): readonly MapTile[] {
+  if (!rows.some((t) => Array.isArray(t.maps))) return indexId === mainIndexId ? rows : [];
   return rows.filter((t) => Array.isArray(t.maps) && t.maps.includes(indexId));
 }
-
-function selectMapFor(indexId: Country['indexId']): (o: MarketOverview) => MapSlice {
-  return (o) => {
-    const rows = filterByIndex(o.map, indexId);
-    return {
-      rows,
-      hasReturns: hasReturnsMap(rows),
-      asOf: o.as_of,
-    };
-  };
-}
-
-const SELECT_MAP: Record<Country['indexId'], (o: MarketOverview) => MapSlice> = {
-  nifty50: selectMapFor('nifty50'),
-  sp500: selectMapFor('sp500'),
-};
 
 function toTreemapItems(rows: readonly MapTile[], range: MapRange, countryPath: (path: string) => string): TreemapItem[] {
   return rows.map((t) => {
@@ -139,35 +128,68 @@ function MapBody({
 }
 
 /**
- * Every stock in the country's index as a tile: sized by market cap, coloured by the chosen range's change, each a link to its page.
- * While `maps` is null or absent on the tiles, shows all tracked stocks. Filters before the 100-stock cap; when more than 100
- * index stocks remain, defaults to the 100 largest by market cap with a toggle to show all (on a phone, a link to the full list).
+ * Every stock in the chosen index as a tile: sized by market cap, coloured by the chosen range's change, each a link to its page.
+ * While `maps` is null or absent on the tiles, shows all tracked stocks for the country's main index. Filters before the 100-stock
+ * cap; when more than 100 index stocks remain, defaults to the 100 largest by market cap with a toggle to show all (on a phone, a
+ * link to the full list).
  */
 export function NiftyMap() {
-  const country = useCountry();
+  const { country, requestedId, resolved, setIndex } = useMarketIndex();
   const noteId = useId();
   const [range, setRange] = useState<MapRange>('1D');
   const [showAll, setShowAll] = useState(false);
   const rangeLabel = MAP_RANGE_LABELS[range];
+  const indexName = resolved?.name ?? country.indexName;
+  const select = useCallback(
+    (o: MarketOverview): MapSlice => {
+      const active = resolveMarketIndex(o, country, requestedId);
+      const rows = filterByIndex(o.map, active.id, country.indexId);
+      return {
+        active,
+        rows,
+        hasReturns: hasReturnsMap(rows),
+        asOf: o.as_of,
+      };
+    },
+    [country, requestedId],
+  );
   return (
     <OverviewPanel
       title={
         <>
-          {`${country.indexName} map \u00B7 size = `}
+          {`${indexName} map \u00B7 size = `}
           <Explain term="market_cap">market cap</Explain>
           {' \u00B7 colour = '}
           <span className={styles.nowrap}>{rangeLabel}</span>
         </>
       }
-      name={`${country.indexName} map`}
+      name={`${indexName} map`}
       tileId="markets.map"
-      tileLabel={`${country.indexName} map`}
+      tileLabel={`${indexName} map`}
       describedBy={noteId}
-      select={SELECT_MAP[country.indexId]}
+      select={select}
       isEmpty={(slice) => slice.rows.length === 0}
-      empty={<EmptyState title="No stocks to map yet">{`The map appears once the warehouse holds the ${country.indexName} stocks.`}</EmptyState>}
+      keepActionWhenEmpty
+      empty={<EmptyState title="No stocks to map yet">{`The map appears once the warehouse holds the ${indexName} stocks.`}</EmptyState>}
       skeleton={<MapSkeleton />}
-      action={(slice) => (slice.hasReturns ? <MapRangePicker value={range} onValueChange={setRange} /> : null)}
+      action={(slice, empty) => {
+        const showRange = !empty && slice.hasReturns;
+        if (!slice.active.hasChoice && !showRange) return null;
+        return (
+          <div className={indexStyles.controls}>
+            {slice.active.hasChoice && (
+              <IndexSwitch options={slice.active.options} value={slice.active.id} onValueChange={setIndex} />
+            )}
+            {showRange && (
+              <MapRangePicker
+                value={range}
+                onValueChange={setRange}
+                minFullWidth={slice.active.hasChoice ? MAP_SEGMENTED_WITH_INDEX_MIN_WIDTH : undefined}
+              />
+            )}
+          </div>
+        );
+      }}
     >
       {(slice) => (
         <MapBody

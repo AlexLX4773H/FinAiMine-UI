@@ -115,7 +115,7 @@ test('a drawing is selected and deleted from the keyboard: ] to select, Escape t
 test('a formula plots and shows in the legend', async ({ page }) => {
   const errors = watchErrors(page);
   await openStock(page);
-  await page.getByRole('button', { name: 'Formula' }).click();
+  await page.getByRole('button', { name: 'Formula', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Formula editor' });
   await expect(panel).toBeVisible();
   const expression = 'close - sma(close, 20)';

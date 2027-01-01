@@ -20,10 +20,13 @@ const EXPECTED_TERMS = [
   'rsi_14',
   'sma',
   'ema',
+  'golden_cross',
   'macd',
   'bollinger_bands',
   'atr_14',
   'volatility_20d',
+  'piotroski',
+  'magic_formula',
   'pe',
   'pb',
   'eps',
@@ -60,9 +63,9 @@ afterEach(() => {
 });
 
 describe('glossary terms', () => {
-  it('covers exactly the terms of section 8.8', () => {
+  it('covers exactly the terms of section 8.8 plus the new indicators', () => {
     expect(Object.keys(TERMS).sort()).toEqual([...EXPECTED_TERMS].sort());
-    expect(EXPECTED_TERMS).toHaveLength(28);
+    expect(EXPECTED_TERMS).toHaveLength(31);
   });
 
   it('every TermId has meaning under 200 chars', () => {

@@ -19,6 +19,7 @@ const source = vi.hoisted(() => ({
   news: vi.fn(),
   stockShareholding: vi.fn(),
   stockFinancialPerformance: vi.fn(),
+  stockScores: vi.fn(),
 }));
 vi.mock('../../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
@@ -31,6 +32,12 @@ beforeEach(() => {
     scope: null,
     quarters: [],
     years: [],
+  });
+  source.stockScores.mockReset().mockResolvedValue({
+    symbol: 'RELIANCE',
+    source: 'test',
+    piotroski: [],
+    magic: { reason: 'no_data', points: [] },
   });
 });
 
@@ -106,10 +113,10 @@ describe('the Details dock', () => {
     mount(<DetailsTab detail={d} bars={noBars} nifty={ready(noNifty)} range={null} />, store);
   const section = (name: RegExp) => screen.getByRole('region', { name });
 
-  it('keeps the eight sections in order, VS NIFTY 50 on top', async () => {
+  it('keeps the nine sections in order, VS NIFTY 50 on top and Scores after Fundamentals', async () => {
     await renderDetails(detail());
     const names = screen.getAllByRole('region').map((r) => r.getAttribute('aria-labelledby') && document.getElementById(r.getAttribute('aria-labelledby') ?? '')?.textContent);
-    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Model', 'Fundamentals', 'Financial performance', 'Shareholding', 'Sentiment · 7 days']);
+    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Model', 'Fundamentals', 'Scores', 'Financial performance', 'Shareholding', 'Sentiment · 7 days']);
   });
 
   it('the stock dock links to ask about it', async () => {
@@ -320,7 +327,7 @@ describe('the Details dock', () => {
     const names = screen
       .getAllByRole('region')
       .map((r) => r.getAttribute('aria-labelledby') && document.getElementById(r.getAttribute('aria-labelledby') ?? '')?.textContent);
-    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Fundamentals', 'Financial performance', 'Shareholding', 'Sentiment · 7 days']);
+    expect(names).toEqual(['VS NIFTY 50', 'Session', 'Technicals', 'Fundamentals', 'Scores', 'Financial performance', 'Shareholding', 'Sentiment · 7 days']);
     expect(screen.queryByText(/No estimate for this stock yet\./)).toBeNull();
     first.unmount();
 

@@ -158,8 +158,8 @@ describe('screener columns in the saved prefs', () => {
     for (const id of DEFAULTS.prefs.screenerColumns) expect(SCREENER_COLUMN_IDS).toContain(id);
   });
 
-  it('the optional columns are the seven the design names, off by default', () => {
+  it('the optional columns are the seven the design names and the two scores, off by default', () => {
     const optional = SCREENER_COLUMN_IDS.filter((id) => !DEFAULTS.prefs.screenerColumns.includes(id));
-    expect(optional).toEqual(['ret_1w_pct', 'sentiment_7d', 'model', 'pe', 'market_cap', 'volatility_20d_pct', 'pos_52w']);
+    expect(optional).toEqual(['ret_1w_pct', 'sentiment_7d', 'model', 'pe', 'market_cap', 'volatility_20d_pct', 'pos_52w', 'f_score', 'magic_rank']);
   });
 });

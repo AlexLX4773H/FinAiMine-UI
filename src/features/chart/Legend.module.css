@@ -189,3 +189,10 @@
   color: var(--silver-dim);
   font-style: italic;
 }
+
+/* On a phone these would wrap onto a second row and cover the line. The Scores section has them. */
+@media (max-width: 599px) {
+  .wideOnly {
+    display: none;
+  }
+}

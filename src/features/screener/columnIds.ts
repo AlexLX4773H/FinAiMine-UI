@@ -20,6 +20,8 @@ export const SCREENER_COLUMN_IDS = [
   'market_cap',
   'volatility_20d_pct',
   'pos_52w',
+  'f_score',
+  'magic_rank',
   'spark_30',
 ] as const;
 

@@ -6,17 +6,33 @@ import { useCountry } from '../../app/country/CountryContext';
 import { Tip } from '../../app/layout/Tip';
 import { Missing } from '../../components/Missing';
 import { SpikeMark } from '../../components/SpikeMark';
+import type { StockScoresResponse } from '../../data/contract';
 import { fullDate } from '../../lib/format';
 import type { IndicatorConfig } from '../../lib/prefs/schema';
 import { compile } from '../formula/compile';
 import { usesSeries } from '../formula/parse';
 import { Explain } from '../glossary/Explain';
+import { MAGIC_EXCLUDED, MAGIC_UNRANKED, NO_ANNUAL_FIGURES, PIOTROSKI_UNSCORED } from '../glossary/scoreNotes';
 import type { IndicatorReadouts, IndicatorValue } from './engine';
 import { IndicatorSettings } from './IndicatorSettings';
 import { FORMULA_PREVIEW_ID, indicatorTitle, isFormulaKind, lineColors, specFor, type CatalogEntry } from './indicators/catalog';
-import { DELIVERY_INDICATOR_KINDS, figureReadouts, indicatorDisplayLabel, spikeLine } from './indicators/readout';
+import {
+  DELIVERY_INDICATOR_KINDS,
+  figureReadouts,
+  goldenCrossLine,
+  indicatorDisplayLabel,
+  magicFormulaParts,
+  piotroskiParts,
+  spikeLine,
+} from './indicators/readout';
 import styles from './Legend.module.css';
 import type { LayoutAction } from './layoutReducer';
+
+export interface ScoresLegendState {
+  data: StockScoresResponse | null;
+  loading: boolean;
+  error: boolean;
+}
 
 interface PaneLegendProps {
   indicators: IndicatorConfig[];
@@ -25,6 +41,8 @@ interface PaneLegendProps {
   bars: number;
   /** The date a rebased line (vs Nifty) starts from: the first bar of the chosen range that has both closes. */
   rebasedAt: string | null;
+  /** Score series state for Piotroski F-score and Magic Formula legend messages. */
+  scores?: ScoresLegendState;
   /** Where tooltips and settings are drawn: the workspace root, so they show in fullscreen. */
   container: HTMLElement | null;
   dispatch: (action: LayoutAction, mergeKey?: string) => void;
@@ -33,6 +51,22 @@ interface PaneLegendProps {
 }
 
 const NO_VALUE = 'Not available for this session';
+
+function scoreEmptyMessage(kind: string, scores?: ScoresLegendState): string | null {
+  if (kind !== 'piotroski' && kind !== 'magic_formula') return null;
+  if (scores?.loading) return 'Loading scores…';
+  if (scores?.error) return "Couldn't load scores";
+  const data = scores?.data ?? null;
+  if (kind === 'piotroski') {
+    if (!data || data.piotroski.length === 0) return NO_ANNUAL_FIGURES;
+    if (data.piotroski.every((y) => y.score === null)) return PIOTROSKI_UNSCORED;
+    return null;
+  }
+  // A stock that was ranked before keeps its past ranks readable, whatever keeps it out today.
+  if (data && data.magic.points.length > 0) return null;
+  if (data?.magic.reason === 'sector') return MAGIC_EXCLUDED;
+  return data && data.piotroski.length > 0 ? MAGIC_UNRANKED : NO_ANNUAL_FIGURES;
+}
 
 function sameParams(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
@@ -63,9 +97,30 @@ function Values({
       </span>
     );
   }
+  if (config.kind === 'piotroski') {
+    const parts = piotroskiParts(values);
+    if (parts === null) return <Missing reason={NO_VALUE} focusable={false} container={container} />;
+    return (
+      <span>
+        {parts.score}
+        <span className={styles.wideOnly}> · {parts.year}</span>
+      </span>
+    );
+  }
+  if (config.kind === 'magic_formula') {
+    const parts = magicFormulaParts(values, country);
+    if (parts === null) return <Missing reason={NO_VALUE} focusable={false} container={container} />;
+    return (
+      <span>
+        {parts.rank}
+        <span className={styles.wideOnly}> · {parts.figures}</span>
+      </span>
+    );
+  }
   const figures = figureReadouts(config, spec, values, bars, country);
   const lines = figures.filter((f) => f.type === 'line');
-  const colors = spec.source === 'builtin' ? lineColors(config.color, lines.length) : [];
+  const colors = spec.source === 'builtin' || config.kind === 'golden_cross' ? lineColors(config.color, lines.length) : [];
+  const crossText = config.kind === 'golden_cross' ? goldenCrossLine(values) : null;
   return (
     <>
       {figures.map((f) => {
@@ -85,11 +140,12 @@ function Values({
           </span>
         );
       })}
+      {crossText !== null && <span className={styles.warm}>{crossText}</span>}
     </>
   );
 }
 
-interface RowProps extends Pick<PaneLegendProps, 'readouts' | 'bars' | 'rebasedAt' | 'container' | 'dispatch'> {
+interface RowProps extends Pick<PaneLegendProps, 'readouts' | 'bars' | 'rebasedAt' | 'scores' | 'container' | 'dispatch'> {
   config: IndicatorConfig;
 }
 
@@ -104,7 +160,7 @@ function formulaProblem(kind: string, expr: string | undefined, country: Country
   return null;
 }
 
-function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: RowProps) {
+function LegendRow({ config, readouts, bars, rebasedAt, scores, container, dispatch }: RowProps) {
   const country = useCountry();
   const spec = specFor(config);
   // A formula that no longer compiles (an old save, an edit) says so here and draws nothing. Checked only when it changes.
@@ -119,6 +175,7 @@ function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: R
   const needs = spec.warmup(config.params);
   const waiting = bars < needs;
   const values = readouts[config.id] ?? [];
+  const scoreNote = scoreEmptyMessage(config.kind, scores);
   const name = spec.term && sameParams(config.params, spec.defaults) ? <Explain term={spec.term} container={container}>{displayLabel}</Explain> : displayLabel;
 
   return (
@@ -138,6 +195,8 @@ function LegendRow({ config, readouts, bars, rebasedAt, container, dispatch }: R
         </span>
       ) : waiting ? (
         <span className={styles.warm}>needs {needs} sessions</span>
+      ) : config.visible && scoreNote !== null ? (
+        <span className={styles.warm}>{scoreNote}</span>
       ) : config.visible ? (
         <span className={styles.values}>
           <Values config={config} spec={spec} values={values} bars={bars} container={container} country={country} />

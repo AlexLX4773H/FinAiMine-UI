@@ -31,6 +31,7 @@ import type {
   StockDetail,
   StockHistory,
   StockIntraday,
+  StockScoresResponse,
   StocksResponse,
   TrackingCandidate,
   TrackingRequest,
@@ -52,6 +53,7 @@ export interface DataSource extends CalculatorSource {
   stockIntraday(symbol: string, sessions: IntradaySessions): Promise<StockIntraday>;
   stockShareholding(symbol: string, limit?: number): Promise<ShareholdingResponse>;
   stockFinancialPerformance(symbol: string): Promise<FinancialPerformanceResponse>;
+  stockScores(symbol: string): Promise<StockScoresResponse>;
   predictionsBoard(): Promise<PredictionBoard>;
   predictionsLatest(params: { model?: string; horizon?: PredictionHorizonId }): Promise<PredictionLatest>;
   predictionsStock(symbol: string, params: { model?: string; horizon?: PredictionHorizonId }): Promise<PredictionStockHistory>;

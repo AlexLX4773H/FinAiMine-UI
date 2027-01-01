@@ -7,6 +7,7 @@ import { Tip } from '../../app/layout/Tip';
 import { Missing } from '../../components/Missing';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndexBar } from '../../data/contract';
+import { useStockScores } from '../../data/queries';
 import { sessionDate, shortDate, weekdayDate } from '../../lib/format';
 import { isTypingTarget } from '../../lib/keys';
 import { moneyFor, type MoneyFormatters } from '../../lib/money';
@@ -38,7 +39,7 @@ import type {
 import { FUND_LAYOUT, fundDrawingsOwner, fundLayoutKey } from './fundLayout';
 import { IndicatorMenu } from './IndicatorMenu';
 import { catalogEntry, colorForNew, FORMULA_PREVIEW_ID, formulaKind, nextSeriesColor } from './indicators/catalog';
-import { announceIndicators, DELIVERY_INDICATOR_KINDS, indicatorCells, type TableCells, type TableColumn } from './indicators/readout';
+import { announceIndicators, DELIVERY_INDICATOR_KINDS, indicatorCells, SCORE_INDICATOR_KINDS, type TableCells, type TableColumn } from './indicators/readout';
 import { createKlineEngine, type KlineEngineOptions } from './kline';
 import {
   formatIntradayStatus,
@@ -53,7 +54,7 @@ import {
   sessionsForRange,
 } from './intraday';
 import { LayoutMenu } from './LayoutMenu';
-import { PaneLegend } from './Legend';
+import { PaneLegend, type ScoresLegendState } from './Legend';
 import { NoteEditor } from './NoteEditor';
 import { chartColors, seriesPalette } from './theme';
 import { Toolbar } from './Toolbar';
@@ -554,6 +555,20 @@ export function ChartWorkspace({
       ),
     [indicators, isIntradayView, country.hasDelivery],
   );
+  const wantsScores = !isFund && !isIntradayView && drawnIndicators.some((i) => SCORE_INDICATOR_KINDS.has(i.kind));
+  const scoresQuery = useStockScores(symbol, wantsScores);
+  const scoresLegend = useMemo<ScoresLegendState>(
+    () => ({
+      data: scoresQuery.data ?? null,
+      loading: wantsScores && scoresQuery.isPending,
+      error: wantsScores && scoresQuery.isError,
+    }),
+    [scoresQuery.data, scoresQuery.isPending, scoresQuery.isError, wantsScores],
+  );
+  useEffect(() => {
+    if (!engine || !wantsScores) return;
+    engine.setScores?.(scoresQuery.data ?? null);
+  }, [engine, wantsScores, scoresQuery.data]);
 
   // The chart follows the layout: what was added is created, what changed is updated, what is gone is removed.
   const syncedIndicators = useRef<{ engine: ChartEngine; byId: Map<string, IndicatorConfig> } | null>(null);
@@ -933,6 +948,7 @@ export function ChartWorkspace({
     const used = [...indicators.flatMap((i) => (i.color === null ? [] : [i.color])), ...compareColors.values()];
     dispatch({ type: 'addIndicator', kind, color: colorForNew(spec, used, seriesPalette()) });
   };
+  const removeKind = (kind: string) => dispatch({ type: 'removeKind', kind });
 
   return (
     <div className={styles.root} ref={setRootElement} onKeyDown={onRootKeyDown} data-formula-open={formulaOpen ? 'true' : undefined}>
@@ -961,6 +977,7 @@ export function ChartWorkspace({
           <IndicatorMenu
             indicators={indicators}
             onAdd={addIndicator}
+            onRemove={removeKind}
             formulas={library.items}
             onAddFormula={(formula) => addFormula(formula, false)}
             open={menuOpen}
@@ -1137,6 +1154,7 @@ export function ChartWorkspace({
                   readouts={readouts}
                   bars={all.length}
                   rebasedAt={rebasedAt}
+                  scores={scoresLegend}
                   container={root}
                   dispatch={dispatch}
                 />

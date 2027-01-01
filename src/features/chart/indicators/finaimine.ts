@@ -2,7 +2,9 @@
 // the adapter builds (`Row` in `kline.ts`), so it can be tested without a canvas. The rule they share: a session with
 // no figure is a break in the line or no bar. It is never a zero, and never a value carried over from another day.
 import { registerIndicator, type IndicatorDrawParams, type KLineData } from 'klinecharts';
-import { DELIVERY_WINDOW } from './catalog';
+import type { MagicPoint, PiotroskiYear, StockScoresResponse } from '../../../data/contract';
+import { toIso, toTimestamp } from '../kline.dates';
+import { DELIVERY_WINDOW, lineColors } from './catalog';
 
 /** The figures a row carries beyond the open, high, low and close the library reads. */
 export interface FinaiFields {
@@ -49,6 +51,12 @@ export interface FinaiStyle {
   /** The up and down colours at the opacity of a bar, so a histogram sits behind the lines. */
   upSoft: string;
   downSoft: string;
+  /** The series palette in order, so multi-line custom indicators match the legend dots. */
+  series?: string[];
+  /** Serialised `StockScoresResponse` (plain string avoids library deep-merge keeping stale entries). */
+  scoresJson?: string | null;
+  /** Monotonic version bumped whenever `scoresJson` changes, watched by `scoresShouldUpdate`. */
+  scoresVersion?: number;
 }
 
 const MIN_SHARE_OF_WINDOW = 0.5;
@@ -201,6 +209,260 @@ export function obvCalc(rows: readonly FinaiFields[], period: number): ObvResult
     return total;
   });
   return obv.map((value, i) => ({ obv: value, average: windowMean(obv, i, period) }));
+}
+
+const DAY_MS = 86_400_000;
+const PIOTROSKI_MAX_MONTHS = 18;
+const MAGIC_MAX_DAYS = 45;
+const CROSS_OFFSET_PX = 8;
+const CROSS_HALF_PX = 5;
+const CROSS_SIZE_PX = 9;
+
+function addMonthsUtc(iso: string, months: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const total = y * 12 + (m - 1) + months;
+  const year = Math.floor(total / 12);
+  const month = total % 12;
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return toIso(Date.UTC(year, month, Math.min(d, daysInMonth)));
+}
+
+function daysBetweenUtc(fromIso: string, toIsoDate: string): number {
+  return (toTimestamp(toIsoDate) - toTimestamp(fromIso)) / DAY_MS;
+}
+
+export interface GoldenCrossResult {
+  fast: Num;
+  slow: Num;
+  /** 1 for golden cross on this bar, -1 for death cross on this bar, null otherwise. */
+  cross: Num;
+  /** 1 or -1 for the latest cross up to and including this bar, null if none yet. */
+  lastCross: Num;
+  /** UTC timestamp ms of that latest cross, null if none yet. */
+  lastCrossTimestamp: Num;
+}
+
+/**
+ * Simple moving averages of existing closes for fast and slow windows, with golden/death cross detection.
+ * A session without a close has no value and resets neighbour contiguity so a cross is never inferred across a gap.
+ * Touching without crossing is not a cross.
+ */
+export function goldenCrossCalc(
+  rows: readonly (FinaiFields & Pick<KLineData, 'timestamp'>)[],
+  fastPeriod: number,
+  slowPeriod: number,
+): GoldenCrossResult[] {
+  const fastWindow: number[] = [];
+  const slowWindow: number[] = [];
+  let fastSum = 0;
+  let slowSum = 0;
+  let prevSign: number | null = null;
+  let lastCross: Num = null;
+  let lastCrossTimestamp: Num = null;
+
+  return rows.map((r) => {
+    if (r.gap || r.closeValue === null) {
+      prevSign = null;
+      return { fast: null, slow: null, cross: null, lastCross, lastCrossTimestamp };
+    }
+    const c = r.closeValue;
+    fastWindow.push(c);
+    fastSum += c;
+    if (fastWindow.length > fastPeriod) fastSum -= fastWindow.shift() as number;
+    slowWindow.push(c);
+    slowSum += c;
+    if (slowWindow.length > slowPeriod) slowSum -= slowWindow.shift() as number;
+
+    const fast = fastWindow.length === fastPeriod ? fastSum / fastPeriod : null;
+    const slow = slowWindow.length === slowPeriod ? slowSum / slowPeriod : null;
+    let cross: Num = null;
+
+    if (fast !== null && slow !== null) {
+      const sign = fast > slow ? 1 : fast < slow ? -1 : 0;
+      if (prevSign !== null && sign !== 0 && sign !== prevSign) {
+        cross = sign;
+        lastCross = sign;
+        lastCrossTimestamp = r.timestamp;
+      }
+      if (sign !== 0) prevSign = sign;
+    } else {
+      prevSign = null;
+    }
+
+    return { fast, slow, cross, lastCross, lastCrossTimestamp };
+  });
+}
+
+export interface PiotroskiResult {
+  score: Num;
+  periodEnd: Num;
+}
+
+/**
+ * Step series for Piotroski F-score (0..9). Each bar takes the newest year with `known_from <= barDate`,
+ * and drops it once `barDate` is more than 18 months past `period_end`. A newer year with `score: null`
+ * is never replaced by an older year's score.
+ */
+export function piotroskiCalc(
+  rows: readonly Pick<KLineData, 'timestamp'>[],
+  years: readonly PiotroskiYear[],
+): PiotroskiResult[] {
+  const ordered = [...years].sort((a, b) =>
+    a.known_from < b.known_from ? -1 : a.known_from > b.known_from ? 1 : a.period_end.localeCompare(b.period_end),
+  );
+  const prepared = ordered.map((y) => ({
+    ...y,
+    expiry: addMonthsUtc(y.period_end, PIOTROSKI_MAX_MONTHS),
+    periodEndTs: toTimestamp(y.period_end),
+  }));
+  let cursor = -1;
+  return rows.map((r) => {
+    const barDate = toIso(r.timestamp);
+    while (cursor + 1 < prepared.length && prepared[cursor + 1].known_from <= barDate) cursor += 1;
+    if (cursor < 0) return { score: null, periodEnd: null };
+    const latest = prepared[cursor];
+    if (barDate > latest.expiry || latest.score === null) return { score: null, periodEnd: null };
+    return { score: latest.score, periodEnd: latest.periodEndTs };
+  });
+}
+
+export interface MagicFormulaResult {
+  percentile: Num;
+  rank: Num;
+  ranked: Num;
+  earningsYield: Num;
+  returnOnCapital: Num;
+}
+
+/**
+ * Step series for Magic Formula percentile `(ranked - rank) / (ranked - 1) * 100` (0..100, higher is better).
+ * Each bar takes the newest ranking day on or before it, and drops it once over 45 days old.
+ */
+export function magicFormulaCalc(
+  rows: readonly Pick<KLineData, 'timestamp'>[],
+  points: readonly MagicPoint[],
+): MagicFormulaResult[] {
+  const ordered = [...points].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let cursor = -1;
+  return rows.map((r) => {
+    const barDate = toIso(r.timestamp);
+    while (cursor + 1 < ordered.length && ordered[cursor + 1].date <= barDate) cursor += 1;
+    if (cursor < 0) return { percentile: null, rank: null, ranked: null, earningsYield: null, returnOnCapital: null };
+    const p = ordered[cursor];
+    if (daysBetweenUtc(p.date, barDate) > MAGIC_MAX_DAYS || p.ranked <= 1 || p.rank < 1 || p.rank > p.ranked) {
+      return { percentile: null, rank: null, ranked: null, earningsYield: null, returnOnCapital: null };
+    }
+    return {
+      percentile: ((p.ranked - p.rank) / (p.ranked - 1)) * 100,
+      rank: p.rank,
+      ranked: p.ranked,
+      earningsYield: p.earnings_yield_pct,
+      returnOnCapital: p.return_on_capital_pct,
+    };
+  });
+}
+
+function parseScores(json: string | null | undefined): StockScoresResponse | null {
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as StockScoresResponse;
+  } catch {
+    return null;
+  }
+}
+
+export function scoresShouldUpdate(prev: UpdateCheck, current: UpdateCheck): { calc: boolean; draw: boolean } {
+  const was = (prev.extendData ?? {}) as Partial<FinaiStyle>;
+  const now = (current.extendData ?? {}) as Partial<FinaiStyle>;
+  const calc =
+    JSON.stringify(prev.calcParams) !== JSON.stringify(current.calcParams) ||
+    JSON.stringify(prev.figures) !== JSON.stringify(current.figures) ||
+    prev.calc !== current.calc ||
+    was.scoresVersion !== now.scoresVersion;
+  return { calc, draw: true };
+}
+
+function triangleUp(ctx: CanvasRenderingContext2D, x: number, tipY: number, half: number, height: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, tipY);
+  ctx.lineTo(x + half, tipY + height);
+  ctx.lineTo(x - half, tipY + height);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function triangleDown(ctx: CanvasRenderingContext2D, x: number, tipY: number, half: number, height: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, tipY);
+  ctx.lineTo(x + half, tipY - height);
+  ctx.lineTo(x - half, tipY - height);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawGoldenCross({ ctx, chart, indicator, bounding, xAxis, yAxis }: IndicatorDrawParams<GoldenCrossResult, number, FinaiStyle>): boolean {
+  const { from, to } = chart.getVisibleRange();
+  const s = style(indicator);
+  for (let i = Math.max(from, 0); i < Math.min(to, indicator.result.length); i += 1) {
+    const item = indicator.result[i];
+    if (!item || (item.cross !== 1 && item.cross !== -1) || item.slow === null) continue;
+    const x = xAxis.convertToPixel(i);
+    const baseY = yAxis.convertToPixel(item.slow);
+    if (item.cross === 1) {
+      // Golden cross: upward triangle below the crossing average.
+      ctx.fillStyle = s.up;
+      const tipY = Math.min(baseY + CROSS_OFFSET_PX, bounding.height - CROSS_SIZE_PX - 1);
+      triangleUp(ctx, x, tipY, CROSS_HALF_PX, CROSS_SIZE_PX);
+    } else {
+      // Death cross: downward triangle above the crossing average.
+      ctx.fillStyle = s.down;
+      const tipY = Math.max(baseY - CROSS_OFFSET_PX, CROSS_SIZE_PX + 1);
+      triangleDown(ctx, x, tipY, CROSS_HALF_PX, CROSS_SIZE_PX);
+    }
+  }
+  return false;
+}
+
+function drawStepLine<T>(
+  { ctx, chart, indicator, xAxis, yAxis }: IndicatorDrawParams<T, number, FinaiStyle>,
+  pick: (item: T) => Num,
+): boolean {
+  const { from, to } = chart.getVisibleRange();
+  const s = style(indicator);
+  const start = Math.max(from - 1, 0);
+  const end = Math.min(to, indicator.result.length - 1);
+  if (end < start) return true;
+  const fallbackColor = s.series?.[0] ?? s.platinum;
+  ctx.save();
+  ctx.strokeStyle = s.color ?? fallbackColor;
+  ctx.lineWidth = s.width;
+  let started = false;
+  let prevY = 0;
+  for (let i = start; i <= end; i += 1) {
+    const item = indicator.result[i];
+    const value = item === undefined ? null : pick(item);
+    if (value === null || value === undefined || !Number.isFinite(value)) {
+      if (started) {
+        ctx.stroke();
+        started = false;
+      }
+      continue;
+    }
+    const x = xAxis.convertToPixel(i);
+    const y = yAxis.convertToPixel(value);
+    if (!started) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      started = true;
+    } else {
+      ctx.lineTo(x, prevY);
+      ctx.lineTo(x, y);
+    }
+    prevY = y;
+  }
+  if (started) ctx.stroke();
+  ctx.restore();
+  return true;
 }
 
 const state = { done: false };
@@ -399,6 +661,62 @@ export function registerFinAiMineIndicators(): void {
       { key: 'average', title: 'Average: ', type: 'line', styles: lineStyle((s) => s.silverDim, () => 1) },
     ],
     calc: (list, indicator) => obvCalc(rowsOf(list), indicator.calcParams[0] ?? 30),
+  });
+
+  registerIndicator<GoldenCrossResult, number, FinaiStyle>({
+    name: 'FINAI_GOLDEN_CROSS',
+    shortName: 'Golden Cross',
+    series: 'price',
+    precision: 2,
+    calcParams: [50, 200],
+    figures: [
+      {
+        key: 'fast',
+        title: 'Fast: ',
+        type: 'line',
+        styles: lineStyle((s) => lineColors(s.color, 2, s.series ?? [s.platinum, s.silverDim])[0]),
+      },
+      {
+        key: 'slow',
+        title: 'Slow: ',
+        type: 'line',
+        styles: lineStyle((s) => lineColors(s.color, 2, s.series ?? [s.platinum, s.silverDim])[1]),
+      },
+    ],
+    calc: (list, indicator) => goldenCrossCalc(rowsOf(list), indicator.calcParams[0] ?? 50, indicator.calcParams[1] ?? 200),
+    draw: drawGoldenCross,
+  });
+
+  registerIndicator<PiotroskiResult, number, FinaiStyle>({
+    name: 'FINAI_PIOTROSKI',
+    shortName: 'Piotroski F-score',
+    series: 'normal',
+    precision: 0,
+    minValue: 0,
+    maxValue: 9,
+    figures: [{ key: 'score', title: 'F-score: ', type: 'line', styles: lineStyle((s) => s.color ?? s.series?.[0] ?? s.platinum) }],
+    shouldUpdate: scoresShouldUpdate,
+    calc: (list, indicator) => {
+      const data = parseScores((indicator.extendData as Partial<FinaiStyle> | undefined)?.scoresJson);
+      return piotroskiCalc(rowsOf(list), data?.piotroski ?? []);
+    },
+    draw: (params) => drawStepLine(params, (item) => item.score),
+  });
+
+  registerIndicator<MagicFormulaResult, number, FinaiStyle>({
+    name: 'FINAI_MAGIC_FORMULA',
+    shortName: 'Magic Formula',
+    series: 'normal',
+    precision: 0,
+    minValue: 0,
+    maxValue: 100,
+    figures: [{ key: 'percentile', title: 'Magic Formula: ', type: 'line', styles: lineStyle((s) => s.color ?? s.series?.[0] ?? s.platinum) }],
+    shouldUpdate: scoresShouldUpdate,
+    calc: (list, indicator) => {
+      const data = parseScores((indicator.extendData as Partial<FinaiStyle> | undefined)?.scoresJson);
+      return magicFormulaCalc(rowsOf(list), data?.magic.points ?? []);
+    },
+    draw: (params) => drawStepLine(params, (item) => item.percentile),
   });
 }
 

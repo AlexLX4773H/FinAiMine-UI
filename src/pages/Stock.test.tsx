@@ -7,7 +7,7 @@ import { renderApp, setWidth } from '../test/harness';
 import { detail } from '../test/stockFixtures';
 import Stock from './Stock';
 
-const source = vi.hoisted(() => ({ me: vi.fn(), stock: vi.fn(), stockHistory: vi.fn(), indexHistory: vi.fn(), news: vi.fn() }));
+const source = vi.hoisted(() => ({ me: vi.fn(), stock: vi.fn(), stockHistory: vi.fn(), stockScores: vi.fn(), indexHistory: vi.fn(), news: vi.fn() }));
 vi.mock('../data/source', () => ({ dataSource: source, dataSourceFor: () => source, useDataSource: () => source }));
 
 const recent = vi.hoisted(() => ({ record: vi.fn() }));
@@ -33,6 +33,7 @@ beforeEach(() => {
     bars: [{ date: '2026-12-09', open: 1, high: 2, low: 1, close: 2, volume: 10, delivery_pct: 50, delivery_spike: false, avg_sentiment: null, news_count: null }],
   }));
   source.indexHistory.mockReset().mockResolvedValue({ ...provenance, bars: [] });
+  source.stockScores.mockReset().mockResolvedValue({ symbol: 'TCS', source: 'test', piotroski: [], magic: { reason: 'no_data', points: [] } });
 });
 
 async function mount(path = '/stocks/tcs', palette?: { open: () => void }) {

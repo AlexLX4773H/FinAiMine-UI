@@ -1,0 +1,30 @@
+.wrap {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.wrap > div {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.wrap button {
+  white-space: nowrap;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+}
+
+@container (max-width: 480px) {
+  .controls {
+    justify-content: flex-start;
+  }
+}

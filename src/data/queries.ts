@@ -203,6 +203,15 @@ export function useStockFinancialPerformance(symbol: string, enabled = true) {
   });
 }
 
+export function useStockScores(symbol: string, enabled = true) {
+  const { country, source, allowed } = useMarketQueryScope();
+  return useQuery({
+    queryKey: [country.id, 'stock', symbol.toUpperCase(), 'scores'],
+    queryFn: () => source.stockScores(symbol),
+    enabled: allowed && enabled && Boolean(symbol),
+  });
+}
+
 export function usePredictionsBoard(enabled = true) {
   const { country, source, allowed } = useMarketQueryScope();
   return useQuery({

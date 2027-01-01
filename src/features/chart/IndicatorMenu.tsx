@@ -5,8 +5,9 @@ import { useCountry } from '../../app/country/CountryContext';
 import menu from '../../components/menu.module.css';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { IndicatorConfig, SavedFormula } from '../../lib/prefs/schema';
+import { normalizeName } from '../formula/editor';
 import styles from './IndicatorMenu.module.css';
-import { CATALOG, GROUPS, formulaKind, indicatorTitle, type CatalogEntry } from './indicators/catalog';
+import { CATALOG, GROUPS, formulaKind, formulaName, indicatorTitle, isFormulaKind, type CatalogEntry } from './indicators/catalog';
 import { DELIVERY_INDICATOR_KINDS, indicatorDisplayLabel } from './indicators/readout';
 import toolbar from './Toolbar.module.css';
 
@@ -14,6 +15,7 @@ interface IndicatorMenuProps {
   /** What is on the chart now: a kind that is already there shows how many times. */
   indicators: IndicatorConfig[];
   onAdd: (kind: string) => void;
+  onRemove: (kind: string) => void;
   /** The user's saved formulas, listed last under My formulas. */
   formulas: readonly SavedFormula[];
   onAddFormula: (formula: SavedFormula) => void;
@@ -44,9 +46,9 @@ interface Row {
   /** The parameters it starts with, shown dimly after the name. */
   params: string;
   count: number;
-  add: () => void;
-  /** What a screen reader hears when it is added. */
-  added: string;
+  toggle: () => void;
+  /** What a screen reader hears when it is added or removed. */
+  status: string;
 }
 
 interface Section {
@@ -61,6 +63,7 @@ const slug = (group: string) => group.replace(/\s+/g, '-');
 export function IndicatorMenu({
   indicators,
   onAdd,
+  onRemove,
   formulas,
   onAddFormula,
   open,
@@ -72,7 +75,7 @@ export function IndicatorMenu({
   const country = useCountry();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const [added, setAdded] = useState('');
+  const [status, setStatus] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   // Read when the library hands focus back after a close, which can be after the menu has been opened again.
   const openRef = useRef(open);
@@ -82,15 +85,21 @@ export function IndicatorMenu({
 
   const sections = useMemo((): Section[] => {
     const countOf = (kind: string) => indicators.filter((i) => i.kind === kind).length;
+    const countOfFormula = (name: string) => {
+      const normalized = normalizeName(name).toLowerCase();
+      return indicators.filter((i) => isFormulaKind(i.kind) && normalizeName(formulaName(i.kind)).toLowerCase() === normalized).length;
+    };
     const fromCatalog = (entry: CatalogEntry): Row => {
       const label = indicatorDisplayLabel(entry, country);
+      const count = countOf(entry.kind);
+      const title = indicatorTitle(label, entry.defaults);
       return {
         key: entry.kind,
         label,
         params: entry.defaults.join(', '),
-        count: countOf(entry.kind),
-        add: () => onAdd(entry.kind),
-        added: `Added ${indicatorTitle(label, entry.defaults)}`,
+        count,
+        toggle: () => (count > 0 ? onRemove(entry.kind) : onAdd(entry.kind)),
+        status: count > 0 ? (count > 1 ? `Removed ${count} ${label}` : `Removed ${title}`) : `Added ${title}`,
       };
     };
     const found = GROUPS.map((group) => ({
@@ -107,19 +116,23 @@ export function IndicatorMenu({
     }));
     const mine = formulas
       .filter((f) => matchesText([f.name, 'formula', FORMULAS_GROUP], query))
-      .map((f, i): Row => ({
-        key: `formula-${i}`,
-        label: f.name,
-        params: '',
-        count: countOf(formulaKind(f.name)),
-        add: () => onAddFormula(f),
-        added: `Added ${f.name}`,
-      }));
+      .map((f, i): Row => {
+        const count = countOfFormula(f.name);
+        const kind = formulaKind(f.name);
+        return {
+          key: `formula-${i}`,
+          label: f.name,
+          params: '',
+          count,
+          toggle: () => (count > 0 ? onRemove(kind) : onAddFormula(f)),
+          status: count > 0 ? `Removed ${f.name}` : `Added ${f.name}`,
+        };
+      });
     return [...found, { group: FORMULAS_GROUP, rows: mine }].filter(
       // With nothing saved, the group says how to make one, until a search has no use for it.
       (s) => s.rows.length > 0 || (s.group === FORMULAS_GROUP && formulas.length === 0 && query.trim() === ''),
     );
-  }, [query, indicators, formulas, onAdd, onAddFormula, country]);
+  }, [query, indicators, formulas, onAdd, onRemove, onAddFormula, country]);
   const flat = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
   const current = flat[Math.min(active, flat.length - 1)];
 
@@ -132,7 +145,7 @@ export function IndicatorMenu({
     if (!open) {
       setQuery('');
       setActive(0);
-      setAdded('');
+      setStatus('');
     }
   }, [open]);
 
@@ -140,9 +153,9 @@ export function IndicatorMenu({
     if (open && current) document.getElementById(optionId(current))?.scrollIntoView?.({ block: 'nearest' });
   }, [open, current, optionId]);
 
-  const add = (row: Row) => {
-    row.add();
-    setAdded(row.added);
+  const toggle = (row: Row) => {
+    row.toggle();
+    setStatus(row.status);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -170,7 +183,7 @@ export function IndicatorMenu({
         break;
       case 'Enter':
         event.preventDefault();
-        if (current) add(current);
+        if (current) toggle(current);
         break;
       default:
     }
@@ -240,12 +253,13 @@ export function IndicatorMenu({
                     id={optionId(row)}
                     role="option"
                     aria-selected={row === current}
+                    aria-checked={row.count > 0}
                     data-active={row === current ? 'true' : undefined}
                     className={`${menu.item} ${menu.spread} ${styles.option}`}
-                    // The search box keeps focus: a click adds, and focus stays where the keyboard is.
+                    // The search box keeps focus: a click toggles, and focus stays where the keyboard is.
                     onMouseDown={(event) => event.preventDefault()}
                     onMouseMove={() => setActive(flat.indexOf(row))}
-                    onClick={() => add(row)}
+                    onClick={() => toggle(row)}
                   >
                     <span className={styles.name}>
                       {row.label}
@@ -253,8 +267,13 @@ export function IndicatorMenu({
                     </span>
                     {row.count > 0 && (
                       <span className={styles.count}>
-                        <Check size={14} strokeWidth={1.5} aria-hidden />
-                        {row.count > 1 ? `${row.count} on chart` : 'On chart'}
+                        <span className={styles.countLabel}>
+                          <Check size={14} strokeWidth={1.5} aria-hidden />
+                          {row.count > 1 ? `${row.count} on chart` : 'On chart'}
+                        </span>
+                        <span className={styles.removeLabel} aria-hidden="true">
+                          Remove
+                        </span>
                       </span>
                     )}
                   </div>
@@ -265,7 +284,7 @@ export function IndicatorMenu({
             {flat.length === 0 && <p className={styles.empty}>No indicator matches &ldquo;{query.trim()}&rdquo;</p>}
           </div>
           <VisuallyHidden>
-            <span role="status">{added}</span>
+            <span role="status">{status}</span>
           </VisuallyHidden>
         </Popover.Content>
       </Popover.Portal>

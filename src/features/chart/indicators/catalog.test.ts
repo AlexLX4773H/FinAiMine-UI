@@ -38,6 +38,33 @@ describe('catalog', () => {
     expect(at('roc')).toMatchObject({ engineName: 'ROC', defaults: [12, 6] });
     // The library's average-price indicator needs a turnover the warehouse does not have, so it would draw at 0.
     expect(at('avp')).toBeUndefined();
+    expect(at('golden_cross')).toMatchObject({
+      engineName: 'FINAI_GOLDEN_CROSS',
+      group: 'Trend',
+      pane: 'price',
+      defaults: [50, 200],
+      ordered: [[0, 1]],
+      source: 'custom',
+      term: 'golden_cross',
+    });
+    expect(at('golden_cross')?.keywords).toEqual(expect.arrayContaining(['crossover', 'death cross', '50 200', 'moving average']));
+    expect(at('piotroski')).toMatchObject({
+      engineName: 'FINAI_PIOTROSKI',
+      group: 'Fundamentals',
+      pane: 'own',
+      defaults: [],
+      source: 'custom',
+      term: 'piotroski',
+    });
+    expect(at('magic_formula')).toMatchObject({
+      engineName: 'FINAI_MAGIC_FORMULA',
+      group: 'Fundamentals',
+      pane: 'own',
+      defaults: [],
+      source: 'custom',
+      term: 'magic_formula',
+    });
+    expect(GROUPS).toContain('Fundamentals');
     expect(at('delivery_spikes')?.pane).toBe('price');
     expect(at('delivery_pct')?.pane).toBe('own');
     expect(at('nope')).toBeUndefined();
@@ -60,6 +87,7 @@ describe('catalog', () => {
     expect(needs('emv', [14, 9])).toBe(15);
     expect(needs('cr', [26, 10, 20, 40, 60])).toBe(85);
     expect(needs('bollinger', [20, 2])).toBe(20);
+    expect(needs('golden_cross', [50, 200])).toBe(200);
     expect(needs('cci', [20])).toBe(20);
     expect(needs('wr', [6, 10, 14])).toBe(14);
   });
@@ -180,6 +208,7 @@ describe('paramErrors', () => {
   it('names the rule when the fast average is not shorter than the slow one', () => {
     expect(paramErrors(macd, [30, 26, 9])).toEqual(['Fast must be less than Slow (26)', null, null]);
     expect(paramErrors(macd, [26, 26, 9])[0]).toBe('Fast must be less than Slow (26)');
+    expect(paramErrors(catalogEntry('golden_cross')!, [200, 200])).toEqual(['Fast must be less than Slow (200)', null]);
     expect(paramErrors(catalogEntry('ao')!, [34, 5])).toEqual(['Short must be less than Long (5)', null]);
   });
 

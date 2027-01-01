@@ -1,16 +1,81 @@
 // What an indicator's figures say at a bar, as text. The legend shows it and the keyboard announcement speaks it, so
 // both read the same words from here.
 import { COUNTRIES, type Country } from '../../../app/country/country';
-import { num, signed } from '../../../lib/format';
+import { fullDate, num, signed } from '../../../lib/format';
 import { moneyFor } from '../../../lib/money';
 import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { IndicatorReadouts, IndicatorValue } from '../engine';
+import { toIso } from '../kline.dates';
 import { FORMULA_PREVIEW_ID, indicatorTitle, isFormulaKind, specFor, type CatalogEntry } from './catalog';
 
 const KEY_OF_SPIKE = 'spike';
 
 /** Indicator kinds that only exist for markets with delivery data. */
 export const DELIVERY_INDICATOR_KINDS: ReadonlySet<string> = new Set(['delivery_pct', 'delivery_spikes']);
+
+/** Indicator kinds whose data comes from `/api/stocks/{symbol}/scores`. */
+export const SCORE_INDICATOR_KINDS: ReadonlySet<string> = new Set(['piotroski', 'magic_formula']);
+
+const HIDDEN_EXTRAS: ReadonlySet<string> = new Set([
+  'cross',
+  'lastCross',
+  'lastCrossTimestamp',
+  'periodEnd',
+  'rank',
+  'ranked',
+  'earningsYield',
+  'returnOnCapital',
+]);
+
+function monthYearFromTimestamp(ts: number): string {
+  const parts = fullDate(toIso(ts)).split(' ');
+  return parts.length === 3 ? `${parts[1]} ${parts[2]}` : fullDate(toIso(ts));
+}
+
+function readoutValue(values: readonly IndicatorValue[], key: string): number | null {
+  return values.find((v) => v.key === key)?.value ?? null;
+}
+
+/** Latest Golden/Death cross label up to the current bar: e.g. `Golden cross 12 Nov 2026`. */
+export function goldenCrossLine(values: readonly IndicatorValue[]): string | null {
+  const kind = readoutValue(values, 'lastCross');
+  const ts = readoutValue(values, 'lastCrossTimestamp');
+  if ((kind !== 1 && kind !== -1) || ts === null) return null;
+  return `${kind === 1 ? 'Golden cross' : 'Death cross'} ${fullDate(toIso(ts))}`;
+}
+
+/** Piotroski F-score summary in two parts: `7 of 9`, and the year it is for, which a narrow legend leaves out. */
+export function piotroskiParts(values: readonly IndicatorValue[]): { score: string; year: string } | null {
+  const score = readoutValue(values, 'score');
+  const periodEnd = readoutValue(values, 'periodEnd');
+  if (score === null || periodEnd === null) return null;
+  return { score: `${score} of 9`, year: `year to ${monthYearFromTimestamp(periodEnd)}` };
+}
+
+/** The whole summary: e.g. `7 of 9 · year to Mar 2026`. */
+export function piotroskiLine(values: readonly IndicatorValue[]): string | null {
+  const parts = piotroskiParts(values);
+  return parts === null ? null : `${parts.score} · ${parts.year}`;
+}
+
+/** Magic Formula summary in two parts: `rank 12 of 48`, and the figures behind it, which a narrow legend leaves out. */
+export function magicFormulaParts(values: readonly IndicatorValue[], country: Country = COUNTRIES.in): { rank: string; figures: string } | null {
+  const rank = readoutValue(values, 'rank');
+  const ranked = readoutValue(values, 'ranked');
+  const ey = readoutValue(values, 'earningsYield');
+  const roc = readoutValue(values, 'returnOnCapital');
+  if (rank === null || ranked === null || ey === null || roc === null) return null;
+  return {
+    rank: `rank ${rank} of ${ranked}`,
+    figures: `earnings yield ${num(ey, 1, country.locale)}% · return on capital ${num(roc, 1, country.locale)}%`,
+  };
+}
+
+/** The whole summary: e.g. `rank 12 of 48 · earnings yield 6.1% · return on capital 34.0%`. */
+export function magicFormulaLine(values: readonly IndicatorValue[], country: Country = COUNTRIES.in): string | null {
+  const parts = magicFormulaParts(values, country);
+  return parts === null ? null : `${parts.rank} · ${parts.figures}`;
+}
 
 /** Display label for an indicator in the given country. */
 export function indicatorDisplayLabel(entry: Pick<CatalogEntry, 'kind' | 'label'>, country: Country = COUNTRIES.in): string {
@@ -63,16 +128,33 @@ export function figureReadouts(
   country: Country = COUNTRIES.in,
 ): FigureReadout[] {
   if (config.kind === 'delivery_spikes') return [];
-  const shown = values.filter((v) => v.type !== 'extra' || config.kind === 'news_sentiment');
+  if (config.kind === 'piotroski') {
+    const score = readoutValue(values, 'score');
+    return [{ key: 'score', type: 'line', label: null, text: score === null ? null : `${score} of 9`, needs: null }];
+  }
+  if (config.kind === 'magic_formula') {
+    const rank = readoutValue(values, 'rank');
+    const ranked = readoutValue(values, 'ranked');
+    return [{ key: 'percentile', type: 'line', label: null, text: rank === null || ranked === null ? null : `${rank} of ${ranked}`, needs: null }];
+  }
+  const shown = values.filter((v) => !HIDDEN_EXTRAS.has(v.key) && (v.type !== 'extra' || config.kind === 'news_sentiment'));
   const several = shown.filter((v) => v.type !== 'extra').length > 1;
   return shown.map((v) => {
     const needs = spec.figureWarmup[v.key]?.(config.params) ?? null;
     const waiting = needs !== null && bars < needs;
+    const goldenLabel =
+      config.kind === 'golden_cross'
+        ? v.key === 'fast'
+          ? `SMA ${config.params[0] ?? 50}`
+          : v.key === 'slow'
+            ? `SMA ${config.params[1] ?? 200}`
+            : null
+        : null;
     return {
       key: v.key,
       type: v.type,
       // The library's own names label the lines of a built-in that has several, so no figure is told apart by colour alone.
-      label: spec.figureLabels[v.key] ?? (spec.source === 'builtin' && several ? v.title : null),
+      label: goldenLabel ?? spec.figureLabels[v.key] ?? (spec.source === 'builtin' && several ? v.title : null),
       text: waiting || v.value === null ? null : formatFigure(config.kind, v.key, v.value, country),
       needs: waiting ? needs : null,
     };
@@ -112,10 +194,24 @@ export function announceIndicators(
       if (spike !== null) parts.push(`${title}: ${spike}`);
       return;
     }
+    if (config.kind === 'piotroski') {
+      const text = piotroskiLine(values);
+      parts.push(`${title} ${text ?? 'no value'}`);
+      return;
+    }
+    if (config.kind === 'magic_formula') {
+      const text = magicFormulaLine(values, country);
+      parts.push(`${title} ${text ?? 'no value'}`);
+      return;
+    }
     const figures = figureReadouts(config, spec, values, bars, country).map((f) => {
       const said = f.text ?? (f.needs === null ? 'no value' : `needs ${f.needs} sessions`);
       return f.label === null ? said : `${f.label} ${said}`;
     });
+    if (config.kind === 'golden_cross') {
+      const cross = goldenCrossLine(values);
+      if (cross !== null) figures.push(cross);
+    }
     if (figures.length > 0) parts.push(`${title} ${figures.join(', ')}`);
   });
   return parts.join('. ');

@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigationType } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MapTile, MarketOverview, StockRow } from '../../data/contract';
 import { createSampleSource } from '../../data/sample/generate';
@@ -39,7 +39,7 @@ function serve(patch: Partial<MarketOverview>) {
 
 beforeEach(() => {
   setWidth(1500);
-  source.me.mockReset().mockResolvedValue({ username: 'alex', role: 'reader', predictions: true });
+  source.me.mockReset().mockResolvedValue({ username: 'reader1', role: 'reader', predictions: true });
   serve({});
 });
 
@@ -386,7 +386,7 @@ describe('NiftyPanel', () => {
     serve({ nifty: { ...base.nifty, close: null, change: null, change_pct: null, bars_1y: [] } });
     await renderApp(<NiftyPanel />);
     expect(screen.getByText('No Nifty 50 data yet')).toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Range' })).not.toBeInTheDocument();
   });
 
   it('switches the range of the chart', async () => {
@@ -958,7 +958,7 @@ describe('NiftyMap index membership filtering (maps)', () => {
   });
 
   it('shows only tiles containing sp500 on /us when maps is present', async () => {
-    source.me.mockResolvedValue({ username: 'alex', role: 'reader_plus', predictions: true, us_access: true });
+    source.me.mockResolvedValue({ username: 'reader1', role: 'reader_plus', predictions: true, us_access: true });
     serve({
       map: [
         withMaps('AAPL', 3e12, 1.5, ['sp500']),
@@ -1021,7 +1021,7 @@ describe('NiftyMap index membership filtering (maps)', () => {
   });
 
   it('filters by maps before applying the TOP_LIMIT cut of 100', async () => {
-    source.me.mockResolvedValue({ username: 'alex', role: 'reader_plus', predictions: true, us_access: true });
+    source.me.mockResolvedValue({ username: 'reader1', role: 'reader_plus', predictions: true, us_access: true });
     const nonMembers = Array.from({ length: 30 }, (_, i) =>
       withMaps(`BIG${String(i + 1).padStart(2, '0')}`, (500 - i) * 1e10, 1.0, []),
     );
@@ -1065,5 +1065,212 @@ describe('NiftyMap index membership filtering (maps)', () => {
     expect(within(screen.getByRole('region', { name: 'Movers' })).getAllByRole('row').length).toBeGreaterThan(2);
     expect(screen.getByText('27 bullish · 15 bearish · 1 neutral')).toBeInTheDocument();
     expect(screen.getByText(/15 of 46 stocks beat the baseline/)).toBeInTheDocument();
+  });
+});
+
+describe('Markets index choice', () => {
+  function RouteProbe() {
+    const location = useLocation();
+    const type = useNavigationType();
+    return (
+      <output data-testid="route" data-type={type}>
+        {location.pathname + location.search}
+      </output>
+    );
+  }
+
+  const bankBars = [
+    { date: '2026-09-09', close: 50000 },
+    { date: '2026-11-09', close: 51000 },
+    { date: '2026-12-08', close: 52000 },
+    { date: '2026-12-09', close: 52500 },
+  ];
+  const sensexBars = [
+    { date: '2026-09-09', close: 80000 },
+    { date: '2026-11-09', close: 81000 },
+    { date: '2026-12-08', close: 82000 },
+    { date: '2026-12-09', close: 81500 },
+  ];
+
+  const threeIndexes = [
+    { id: 'nifty50', name: 'Nifty 50', ...({} as object) },
+    { id: 'niftybank', name: 'Bank Nifty', close: 52500, change: 500, change_pct: 0.96, date: '2026-12-09', bars_1y: bankBars },
+    { id: 'sensex', name: 'SENSEX', close: 81500, change: -500, change_pct: -0.61, date: '2026-12-09', bars_1y: sensexBars },
+  ];
+
+  const withThreeIndexes = (patch: Partial<MarketOverview> = {}) => {
+    serve({
+      indexes: [
+        { id: 'nifty50', name: 'Nifty 50', ...base.nifty },
+        threeIndexes[1] as NonNullable<MarketOverview['indexes']>[number],
+        threeIndexes[2] as NonNullable<MarketOverview['indexes']>[number],
+      ],
+      map: [
+        { symbol: 'HDFCBANK', name: 'HDFC Bank', market_cap: 1.4e13, ret_1d_pct: 1.1, maps: ['nifty50', 'niftybank', 'sensex'] },
+        { symbol: 'RELIANCE', name: 'Reliance Industries', market_cap: 1.8e13, ret_1d_pct: 0.5, maps: ['nifty50', 'sensex'] },
+        { symbol: 'AUBANK', name: 'AU Small Finance Bank', market_cap: 5e11, ret_1d_pct: 2.3, maps: ['niftybank'] },
+        { symbol: 'TCS', name: 'TCS', market_cap: 1.2e13, ret_1d_pct: -0.4, maps: ['nifty50'] },
+      ],
+      ...patch,
+    });
+  };
+
+  it('shows the segmented index control in both panel and map heads and synchronises both via ?index=', async () => {
+    const user = userEvent.setup();
+    withThreeIndexes();
+    await renderApp(
+      <>
+        <Markets />
+        <RouteProbe />
+      </>,
+      { path: '/' },
+    );
+
+    const niftyPanel = screen.getByRole('region', { name: 'Nifty 50' });
+    const niftyMap = screen.getByRole('region', { name: /Nifty 50 map/ });
+    const panelSwitch = within(niftyPanel).getByRole('radiogroup', { name: 'Index' });
+    const mapSwitch = within(niftyMap).getByRole('radiogroup', { name: 'Index' });
+    expect(within(panelSwitch).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Nifty 50', 'Bank Nifty', 'SENSEX']);
+    expect(within(mapSwitch).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Nifty 50', 'Bank Nifty', 'SENSEX']);
+    expect(within(panelSwitch).getByRole('radio', { name: 'Nifty 50' })).toBeChecked();
+    expect(within(mapSwitch).getByRole('radio', { name: 'Nifty 50' })).toBeChecked();
+    expect(screen.getByTestId('route')).toHaveTextContent(/^\/$/);
+
+    // Switch from the index panel to Bank Nifty.
+    await user.click(within(panelSwitch).getByRole('radio', { name: 'Bank Nifty' }));
+    expect(screen.getByTestId('route')).toHaveTextContent(/^\/\?index=niftybank$/);
+    expect(screen.getByTestId('route')).toHaveAttribute('data-type', 'REPLACE');
+
+    const bankPanel = screen.getByRole('region', { name: 'Bank Nifty' });
+    const bankMap = screen.getByRole('region', { name: /Bank Nifty map/ });
+    expect(within(bankPanel).getByText('52,500.00')).toBeInTheDocument();
+    expect(within(bankPanel).getByText('+500.00')).toBeInTheDocument();
+    expect(within(bankPanel).getByRole('img', { name: /^Bank Nifty close, / })).toBeInTheDocument();
+    expect(within(within(bankMap).getByRole('radiogroup', { name: 'Index' })).getByRole('radio', { name: 'Bank Nifty' })).toBeChecked();
+    const bankSymbols = within(bankMap)
+      .getAllByRole('link')
+      .map((l) => l.getAttribute('aria-label')?.split(/[ ,]/)[0]);
+    expect(bankSymbols).toEqual(['HDFCBANK', 'AUBANK']);
+
+    // Other panels stay on the market-wide Nifty 50 overview.
+    expect(screen.getByText('36 up · 12 down · 1 unchanged')).toBeInTheDocument();
+    expect(screen.getByText('27 bullish · 15 bearish · 1 neutral')).toBeInTheDocument();
+
+    // Switch from the map head to SENSEX, then back to Nifty 50 (removes ?index=).
+    await user.click(within(within(bankMap).getByRole('radiogroup', { name: 'Index' })).getByRole('radio', { name: 'SENSEX' }));
+    expect(screen.getByTestId('route')).toHaveTextContent(/^\/\?index=sensex$/);
+    expect(screen.getByTestId('route')).toHaveAttribute('data-type', 'REPLACE');
+    const sensexPanel = screen.getByRole('region', { name: 'SENSEX' });
+    const sensexMap = screen.getByRole('region', { name: /SENSEX map/ });
+    expect(within(sensexPanel).getByText('81,500.00')).toBeInTheDocument();
+    expect(
+      within(sensexMap)
+        .getAllByRole('link')
+        .map((l) => l.getAttribute('aria-label')?.split(/[ ,]/)[0]),
+    ).toEqual(['RELIANCE', 'HDFCBANK']);
+
+    await user.click(within(within(sensexPanel).getByRole('radiogroup', { name: 'Index' })).getByRole('radio', { name: 'Nifty 50' }));
+    expect(screen.getByTestId('route')).toHaveTextContent(/^\/$/);
+    expect(screen.getByTestId('route')).toHaveAttribute('data-type', 'REPLACE');
+  });
+
+  it('supports keyboard navigation across index options', async () => {
+    const user = userEvent.setup();
+    withThreeIndexes();
+    await renderApp(<Markets />, { path: '/' });
+    const panelSwitch = within(screen.getByRole('region', { name: 'Nifty 50' })).getByRole('radiogroup', { name: 'Index' });
+    const niftyBtn = within(panelSwitch).getByRole('radio', { name: 'Nifty 50' });
+    niftyBtn.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(within(panelSwitch).getByRole('radio', { name: 'Bank Nifty' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('region', { name: 'Bank Nifty' })).toBeInTheDocument();
+  });
+
+  it('falls back to the main index for an unknown ?index= value', async () => {
+    withThreeIndexes();
+    await renderApp(<Markets />, { path: '/?index=nonexistent' });
+    expect(screen.getByRole('region', { name: 'Nifty 50' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Nifty 50 map/ })).toBeInTheDocument();
+  });
+
+  it('hides the index control when overview has no indexes or only one index', async () => {
+    const { indexes: _absent, ...withoutIndexes } = base;
+    source.overview.mockReset().mockResolvedValue(withoutIndexes);
+    const oldView = await renderApp(<Markets />, { path: '/?index=niftybank' });
+    expect(screen.queryByRole('radiogroup', { name: 'Index' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Nifty 50' })).toBeInTheDocument();
+    oldView.unmount();
+
+    source.me.mockResolvedValue({ username: 'reader1', role: 'reader_plus', predictions: true, us_access: true });
+    serve({ indexes: [{ id: 'sp500', name: 'S&P 500', ...base.nifty }] });
+    await renderApp(<Markets />, { path: '/us' });
+    expect(screen.queryByRole('radiogroup', { name: 'Index' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'S&P 500' })).toBeInTheDocument();
+  });
+
+  it('says when a chosen index has stocks but no prices yet, keeps the index switch, and still draws its map', async () => {
+    const user = userEvent.setup();
+    withThreeIndexes({
+      indexes: [
+        { id: 'nifty50', name: 'Nifty 50', ...base.nifty },
+        { id: 'niftybank', name: 'Bank Nifty', close: null, change: null, change_pct: null, date: null, bars_1y: [] },
+        threeIndexes[2] as NonNullable<MarketOverview['indexes']>[number],
+      ],
+    });
+    await renderApp(<Markets />, { path: '/?index=niftybank' });
+    const bankPanel = screen.getByRole('region', { name: 'Bank Nifty' });
+    expect(within(bankPanel).getByText('No Bank Nifty prices yet')).toBeInTheDocument();
+    expect(within(bankPanel).getByText(/map below still shows its stocks/i)).toBeInTheDocument();
+    expect(within(bankPanel).queryByRole('radiogroup', { name: 'Range' })).toBeNull();
+    // Switch stays available so the user can return to Nifty 50.
+    const sw = within(bankPanel).getByRole('radiogroup', { name: 'Index' });
+    expect(within(sw).getByRole('radio', { name: 'Bank Nifty' })).toBeChecked();
+    // Map still renders Bank Nifty stocks.
+    const bankMap = screen.getByRole('region', { name: /Bank Nifty map/ });
+    expect(within(bankMap).getAllByRole('link')).toHaveLength(2);
+    await user.click(within(sw).getByRole('radio', { name: 'Nifty 50' }));
+    expect(screen.getByRole('region', { name: 'Nifty 50' })).toBeInTheDocument();
+  });
+
+  it('does not show all Nifty stocks when a non-main index is chosen and tiles have no maps array', async () => {
+    withThreeIndexes({
+      map: [
+        { symbol: 'RELIANCE', name: 'Reliance Industries', market_cap: 1.8e13, ret_1d_pct: 0.5 },
+        { symbol: 'TCS', name: 'TCS', market_cap: 1.2e13, ret_1d_pct: -0.4 },
+      ],
+    });
+    await renderApp(<Markets />, { path: '/?index=niftybank' });
+    expect(screen.getByText('No stocks to map yet')).toBeInTheDocument();
+  });
+
+  it('provides nifty50, niftybank and sensex in sample overview and search in the expected order', async () => {
+    const sample = createSampleSource();
+    const ov = await sample.overview();
+    expect(ov.indexes?.map((i) => [i.id, i.name])).toEqual([
+      ['nifty50', 'Nifty 50'],
+      ['niftybank', 'Bank Nifty'],
+      ['sensex', 'SENSEX'],
+    ]);
+    expect(ov.indexes?.[0]).toEqual({ id: 'nifty50', name: 'Nifty 50', ...ov.nifty });
+    expect(ov.map.some((t) => t.maps?.includes('niftybank'))).toBe(true);
+    expect(ov.map.some((t) => t.maps?.includes('sensex'))).toBe(true);
+
+    const niftySearch = await sample.search('nifty');
+    expect(niftySearch.results.filter((r) => r.kind === 'index').map((r) => r.id)).toEqual(['nifty50', 'niftybank']);
+    for (const q of ['bank nifty', 'nifty bank', 'banknifty']) {
+      const res = await sample.search(q);
+      expect(res.results.filter((r) => r.kind === 'index').map((r) => r.id), q).toEqual(['niftybank']);
+    }
+    for (const q of ['sensex', 'bse sensex']) {
+      const res = await sample.search(q);
+      expect(res.results.filter((r) => r.kind === 'index').map((r) => r.id), q).toEqual(['sensex']);
+    }
+    const bank = await sample.search('bank');
+    expect(bank.results[0]).toMatchObject({ kind: 'index', id: 'niftybank', name: 'Bank Nifty' });
+    expect(bank.results.some((r) => r.kind === 'stock' && r.id === 'HDFCBANK')).toBe(true);
+
+    const usOv = await createSampleSource(undefined, 'us').overview();
+    expect(usOv.indexes?.map((i) => i.id)).toEqual(['sp500']);
   });
 });

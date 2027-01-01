@@ -22,6 +22,8 @@ const NOT_YET = 'Not in the warehouse yet';
 const NO_MODEL = 'No model estimate for this stock yet';
 const NOT_BEATING = "Model doesn't beat its baseline";
 const NO_NEWS = 'No scored news in the last 7 days';
+const NO_F_SCORE = 'No Piotroski F-score available for this stock';
+const NO_MAGIC_RANK = 'Not ranked by the Magic Formula';
 
 /** What the column chooser calls each column. The star and the symbol are not a choice, so they are not here. */
 export const CHOOSABLE_LABELS: Partial<Record<ScreenerColumnId, string>> = {
@@ -40,6 +42,8 @@ export const CHOOSABLE_LABELS: Partial<Record<ScreenerColumnId, string>> = {
   market_cap: 'Market cap',
   volatility_20d_pct: 'Volatility 20D',
   pos_52w: '52-week position',
+  f_score: 'F-score',
+  magic_rank: 'Magic rank',
   spark_30: '30 sessions',
 };
 
@@ -278,6 +282,25 @@ function definition(id: ScreenerColumnId, nifty: Spark, country: Country, money:
       return figure(id, 'Volatility 20D', 'volatility_20d', (r) => r.volatility_20d_pct, (v) => `${money.num(v, 1)}%`, NOT_THERE);
     case 'pos_52w':
       return figure(id, '52-week position', 'range_52w', (r) => r.pos_52w, (v) => `${money.num(v * 100, 0)}%`, NOT_THERE);
+    case 'f_score':
+      return figure(id, 'F-score', 'piotroski', (r) => r.f_score ?? null, (v) => `${money.num(v, 0)} of 9`, NO_F_SCORE);
+    case 'magic_rank':
+      return {
+        id,
+        header: 'Magic rank',
+        term: 'magic_formula',
+        align: 'right',
+        cell: (r) => {
+          if (r.magic_rank == null) return <Missing reason={NO_MAGIC_RANK} />;
+          return r.magic_ranked != null ? `${money.num(r.magic_rank, 0)} of ${money.num(r.magic_ranked, 0)}` : money.num(r.magic_rank, 0);
+        },
+        sortValue: (r) => r.magic_rank ?? null,
+        firstSort: 'asc',
+        sizingValue: (r) => {
+          if (r.magic_rank == null) return '';
+          return r.magic_ranked != null ? `${money.num(r.magic_rank, 0)} of ${money.num(r.magic_ranked, 0)}` : money.num(r.magic_rank, 0);
+        },
+      };
     case 'spark_30':
       return {
         id,

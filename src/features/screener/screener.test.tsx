@@ -494,11 +494,50 @@ describe('Stocks page: columns', () => {
       'Market cap',
       'Volatility 20D',
       '52-week position',
+      'F-score',
+      'Magic rank',
       '30 sessions',
     ]);
     expect(within(menu).getByRole('menuitemcheckbox', { name: 'Close' })).toHaveAttribute('aria-checked', 'true');
     expect(within(menu).getByRole('menuitemcheckbox', { name: '1W' })).toHaveAttribute('aria-checked', 'false');
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'F-score' })).toHaveAttribute('aria-checked', 'false');
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Magic rank' })).toHaveAttribute('aria-checked', 'false');
     expect(within(menu).queryByRole('menuitemcheckbox', { name: 'Symbol' })).not.toBeInTheDocument();
+  });
+
+  it('shows F-score and Magic rank when chosen, displays missing dashes, and sorts empty ones last', async () => {
+    serve([
+      stock({ symbol: 'ALPHA', name: 'Alpha Co', f_score: 8, magic_rank: 5, magic_ranked: 40 }),
+      stock({ symbol: 'BETA', name: 'Beta Co', f_score: null, magic_rank: null, magic_ranked: null }),
+      stock({ symbol: 'GAMMA', name: 'Gamma Co', f_score: 4, magic_rank: 12, magic_ranked: 40 }),
+      stock({ symbol: 'DELTA', name: 'Delta Co', f_score: undefined, magic_rank: undefined, magic_ranked: undefined }),
+    ]);
+    const { user } = await mount();
+    expect(within(table()).queryByRole('columnheader', { name: /F-score/ })).not.toBeInTheDocument();
+    expect(within(table()).queryByRole('columnheader', { name: /Magic rank/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'F-score' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Magic rank' }));
+    await closeMenu(user);
+
+    expect(header('F-score')).toBeInTheDocument();
+    expect(header('Magic rank')).toBeInTheDocument();
+    expect(within(bodyRows()[0]).getByText('8 of 9')).toBeInTheDocument();
+    expect(within(bodyRows()[0]).getByText('5 of 40')).toBeInTheDocument();
+    expect(within(bodyRows()[1]).getAllByText(/Not available/).length).toBeGreaterThanOrEqual(2);
+
+    // Sort F-score desc then asc: empty ones stay last both ways.
+    await user.click(within(header('F-score')).getByRole('button', { name: 'Sort by F-score' }));
+    expect(symbols()).toEqual(['ALPHA', 'GAMMA', 'BETA', 'DELTA']);
+    await user.click(within(header('F-score')).getByRole('button', { name: 'Sort by F-score' }));
+    expect(symbols()).toEqual(['GAMMA', 'ALPHA', 'BETA', 'DELTA']);
+
+    // Sort Magic rank best (lowest) first, then the other way: empty ones stay last both ways.
+    await user.click(within(header('Magic rank')).getByRole('button', { name: 'Sort by Magic rank' }));
+    expect(symbols()).toEqual(['ALPHA', 'GAMMA', 'BETA', 'DELTA']);
+    await user.click(within(header('Magic rank')).getByRole('button', { name: 'Sort by Magic rank' }));
+    expect(symbols()).toEqual(['GAMMA', 'ALPHA', 'BETA', 'DELTA']);
   });
 
   it('adds an optional column, keeps the menu open, and saves the choice in table order', async () => {

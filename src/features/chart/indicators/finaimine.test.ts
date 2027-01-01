@@ -4,8 +4,12 @@ import { CATALOG } from './catalog';
 import {
   atrCalc,
   deliveryCalc,
+  goldenCrossCalc,
+  magicFormulaCalc,
   obvCalc,
+  piotroskiCalc,
   registerFinAiMineIndicators,
+  scoresShouldUpdate,
   sentimentCalc,
   spikesCalc,
   versusNiftyCalc,
@@ -345,5 +349,141 @@ describe('versusNiftyShouldUpdate', () => {
     expect(versusNiftyShouldUpdate(prev, { ...prev, calcParams: [5] }).calc).toBe(true);
     expect(versusNiftyShouldUpdate(prev, { ...prev, calc: () => [] }).calc).toBe(true);
     expect(versusNiftyShouldUpdate(prev, { ...prev, extendData: { anchor: 1, niftyVersion: 1, color: 'x' } })).toEqual({ calc: false, draw: true });
+  });
+});
+
+describe('goldenCrossCalc', () => {
+  const DAY = 86_400_000;
+  const fromCloses = (closes: Array<number | null>) =>
+    closes.map((c, i) =>
+      c === null
+        ? gap({ timestamp: i * DAY })
+        : row({ timestamp: i * DAY, close: c, closeValue: c }),
+    );
+
+  it('computes fast and slow simple averages of existing closes and leaves a gap null', () => {
+    const rows = fromCloses([10, 20, null, 30, 40]);
+    const out = goldenCrossCalc(rows, 2, 3);
+    expect(out.map((r) => r.fast)).toEqual([null, 15, null, 25, 35]);
+    expect(out.map((r) => r.slow)).toEqual([null, null, null, 20, 30]);
+  });
+
+  it('marks golden and death crosses and tracks the latest cross up to each bar', () => {
+    // fast=2, slow=3
+    // closes: 10,10,10, 20,20, 5,5
+    // i=2: f=10, s=10
+    // i=3: f=15, s=13.33 -> above (was equal, no prior sign -> no cross)
+    // wait: start below first!
+    const rows = fromCloses([30, 20, 10, 10, 20, 30, 30, 10, 5]);
+    const out = goldenCrossCalc(rows, 2, 3);
+    const goldenIdx = out.findIndex((r) => r.cross === 1);
+    const deathIdx = out.findIndex((r) => r.cross === -1);
+    expect(goldenIdx).toBeGreaterThan(2);
+    expect(deathIdx).toBeGreaterThan(goldenIdx);
+    // Before golden cross: no last cross
+    expect(out[goldenIdx - 1].lastCross).toBeNull();
+    // From golden cross until before death cross: golden cross
+    expect(out[goldenIdx].lastCross).toBe(1);
+    expect(out[goldenIdx].lastCrossTimestamp).toBe(rows[goldenIdx].timestamp);
+    expect(out[deathIdx - 1].lastCross).toBe(1);
+    // From death cross on: death cross
+    expect(out[deathIdx].lastCross).toBe(-1);
+    expect(out[deathIdx].lastCrossTimestamp).toBe(rows[deathIdx].timestamp);
+  });
+
+  it('does not treat touching without crossing or jumping across a gap as a cross', () => {
+    // Touching from below: below -> equal -> below
+    // fast=2, slow=3: [30, 10, 10] -> f=10, s=16.67 (below); next=20 -> f=15, s=13.33 (wait); pick exact numbers:
+    // [20, 10, 10] -> i=2: f=10, s=40/3=13.33 (below)
+    // next 10 -> i=3: f=10, s=10 (equal!)
+    // next 0 -> i=4: f=5, s=20/3=6.67 (below!)
+    const touch = goldenCrossCalc(fromCloses([20, 10, 10, 10, 0]), 2, 3);
+    expect(touch[2].fast!).toBeLessThan(touch[2].slow!);
+    expect(touch[3].fast!).toBeCloseTo(touch[3].slow!, 9);
+    expect(touch[4].fast!).toBeLessThan(touch[4].slow!);
+    expect(touch.every((r) => r.cross === null)).toBe(true);
+
+    // Gap between below and above: no cross because neighbours don't both have both averages.
+    const acrossGap = goldenCrossCalc(fromCloses([20, 10, 10, null, 30]), 2, 3);
+    expect(acrossGap[2].fast!).toBeLessThan(acrossGap[2].slow!);
+    expect(acrossGap[3].fast).toBeNull();
+    expect(acrossGap[4].fast!).toBeGreaterThan(acrossGap[4].slow!);
+    expect(acrossGap.every((r) => r.cross === null)).toBe(true);
+  });
+});
+
+describe('piotroskiCalc', () => {
+  const ts = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+  const blankChecks = {
+    profit: true,
+    cash_flow: true,
+    roa_up: true,
+    cash_over_profit: true,
+    debt_down: true,
+    liquidity_up: true,
+    no_new_shares: true,
+    margin_up: false,
+    turnover_up: false,
+  };
+  const years = [
+    { period_end: '2024-03-31', known_from: '2024-05-20', known_from_estimated: false, score: 5, checks: blankChecks },
+    { period_end: '2025-03-31', known_from: '2025-05-15', known_from_estimated: false, score: 7, checks: blankChecks },
+  ];
+
+  it('never shows a score before known_from and drops it over 18 months past period_end', () => {
+    const dates = ['2024-05-19', '2024-05-20', '2025-05-14', '2025-05-15', '2026-09-30', '2026-10-01'];
+    const rows = dates.map((d) => row({ timestamp: ts(d) }));
+    const out = piotroskiCalc(rows, years);
+    expect(out.map((r) => r.score)).toEqual([null, 5, 5, 7, 7, null]);
+    expect(out[1].periodEnd).toBe(ts('2024-03-31'));
+    expect(out[3].periodEnd).toBe(ts('2025-03-31'));
+    expect(out[5].periodEnd).toBeNull();
+  });
+
+  it('does not fall back to an older year when the newest known year has score null', () => {
+    const rows = [row({ timestamp: ts('2026-06-01') })];
+    const out = piotroskiCalc(rows, [
+      ...years,
+      { period_end: '2026-03-31', known_from: '2026-05-20', known_from_estimated: false, score: null, checks: blankChecks },
+    ]);
+    expect(out[0].score).toBeNull();
+  });
+});
+
+describe('magicFormulaCalc', () => {
+  const ts = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+  const points = [
+    { date: '2026-10-30', rank: 12, ranked: 48, earnings_yield_pct: 6.1, return_on_capital_pct: 34.0 },
+    { date: '2026-12-31', rank: 1, ranked: 48, earnings_yield_pct: 9.2, return_on_capital_pct: 51.0 },
+  ];
+
+  it('computes (ranked - rank) / (ranked - 1) * 100 and expires points older than 45 days', () => {
+    const dates = ['2026-10-29', '2026-10-30', '2026-12-14', '2026-12-15', '2026-12-31'];
+    const rows = dates.map((d) => row({ timestamp: ts(d) }));
+    const out = magicFormulaCalc(rows, points);
+    expect(out[0].percentile).toBeNull();
+    expect(out[1].percentile).toBeCloseTo(((48 - 12) / 47) * 100, 6);
+    expect(out[1].rank).toBe(12);
+    expect(out[1].ranked).toBe(48);
+    expect(out[2].percentile).toBeCloseTo(((48 - 12) / 47) * 100, 6); // 45 days after 2026-10-30
+    expect(out[3].percentile).toBeNull(); // 46 days after 2026-10-30
+    expect(out[4].percentile).toBe(100);
+  });
+
+  it('returns null when ranked <= 1', () => {
+    const out = magicFormulaCalc([row({ timestamp: ts('2026-12-31') })], [
+      { date: '2026-12-31', rank: 1, ranked: 1, earnings_yield_pct: 5, return_on_capital_pct: 10 },
+    ]);
+    expect(out[0].percentile).toBeNull();
+  });
+});
+
+describe('scoresShouldUpdate', () => {
+  const base = { calcParams: [], figures: [{ key: 'score' }], calc: () => [] };
+
+  it('recalculates when scoresVersion changes and only redraws on paint changes', () => {
+    const prev = { ...base, extendData: { scoresVersion: 1, color: 'a', width: 1 } };
+    expect(scoresShouldUpdate(prev, { ...prev, extendData: { scoresVersion: 2, color: 'a', width: 1 } })).toEqual({ calc: true, draw: true });
+    expect(scoresShouldUpdate(prev, { ...prev, extendData: { scoresVersion: 1, color: 'b', width: 2 } })).toEqual({ calc: false, draw: true });
   });
 });

@@ -1,6 +1,7 @@
 // The KLineChart adapter: the only module that imports the library. See KLINE_NOTES.md for why each call is what it is.
 import { dispose, init, registerIndicator, type Chart, type Crosshair, type KLineData, type Period } from 'klinecharts';
 import { COUNTRIES, type Country } from '../../app/country/country';
+import type { StockScoresResponse } from '../../data/contract';
 import type { ChartType, IndicatorConfig, Interval, SavedFormula } from '../../lib/prefs/schema';
 import { sessionDate, shortDate } from '../../lib/format';
 import { moneyFor } from '../../lib/money';
@@ -20,7 +21,7 @@ import type {
 import { FORMULA_PREVIEW_ID, formulaKind, isFormulaKind, lineColors, specFor } from './indicators/catalog';
 import { registerFinAiMineIndicators, type FinaiFields, type FinaiStyle } from './indicators/finaimine';
 import { formatIstDateTimeFromMs, formatIstShortDateFromMs, formatIstTimeFromMs, istDateFromEpochMs } from './intraday';
-import { ticksClearOfLastPrice } from './kline.axisTicks';
+import { FIXED_SCALE_GAP, fixedTicks, ticksClearOfLastPrice } from './kline.axisTicks';
 import { createCompare, registerCompare } from './kline.compare';
 import { barTimestamp, keyToTimestamp, toIso, toTimestamp } from './kline.dates';
 import { createDrawings } from './kline.drawings';
@@ -170,6 +171,8 @@ function finaiStyle(
   anchor: number | null,
   nifty: Readonly<Record<number, number | null>>,
   niftyVersion: number,
+  scoresJson: string | null,
+  scoresVersion: number,
 ): FinaiStyle {
   return {
     // An indicator with no colour of its own to choose ignores one a saved layout may still hold.
@@ -177,6 +180,9 @@ function finaiStyle(
     anchor,
     nifty,
     niftyVersion,
+    scoresJson,
+    scoresVersion,
+    series: colors.series,
     width: cfg.width,
     up: colors.up,
     down: colors.down,
@@ -298,6 +304,10 @@ export function createKlineEngine(container: HTMLElement, options: KlineEngineOp
   // The Nifty 50's closes by session timestamp, for the indicators that compare with it.
   let niftyCloses: Readonly<Record<number, number | null>> = {};
   let niftyVersion = 0;
+  // Fundamental score series sent beside the bars so arrival never resets zoom or pan.
+  let scores: StockScoresResponse | null = null;
+  let scoresJson: string | null = null;
+  let scoresVersion = 0;
 
   const crosshairListeners = new Set<(p: CrosshairPoint | null) => void>();
   const rangeListeners = new Set<(r: VisibleRange) => void>();
@@ -676,13 +686,22 @@ export function createKlineEngine(container: HTMLElement, options: KlineEngineOp
   const styleOf = (cfg: IndicatorConfig): FinaiStyle | FormulaStyle =>
     isFormulaKind(cfg.kind)
       ? { expr: cfg.formula?.expr ?? '', color: cfg.color ?? colors.series[0], width: cfg.width, nifty: niftyCloses, niftyVersion }
-      : finaiStyle(cfg, colors, anchor(), niftyCloses, niftyVersion);
+      : finaiStyle(cfg, colors, anchor(), niftyCloses, niftyVersion, scoresJson, scoresVersion);
   /** What a `vs Nifty` line is calculated from changed: it is recalculated in place, and the view is not touched. */
   const refreshNiftyLines = () => {
     // The lines that read the index: `vs Nifty`, and every formula (it is cheap to be sure whether or not one names `nifty`).
     [...added.values(), ...(preview ? [preview] : [])].forEach((cfg) => {
       const spec = specFor(cfg);
       if (spec && (spec.kind === 'vs_nifty' || isFormulaKind(spec.kind))) {
+        chart.overrideIndicator({ name: spec.engineName, id: cfg.id, extendData: styleOf(cfg) });
+      }
+    });
+    settleLayout();
+  };
+  const refreshScoreLines = () => {
+    [...added.values()].forEach((cfg) => {
+      const spec = specFor(cfg);
+      if (spec && (spec.kind === 'piotroski' || spec.kind === 'magic_formula')) {
         chart.overrideIndicator({ name: spec.engineName, id: cfg.id, extendData: styleOf(cfg) });
       }
     });
@@ -826,6 +845,14 @@ export function createKlineEngine(container: HTMLElement, options: KlineEngineOp
       refreshNiftyLines();
     },
 
+    setScores(next) {
+      if (next === scores) return;
+      scores = next;
+      scoresJson = next ? JSON.stringify(next) : null;
+      scoresVersion += 1;
+      refreshScoreLines();
+    },
+
     setType(type: ChartType) {
       switch (type) {
         case 'candles':
@@ -855,7 +882,7 @@ export function createKlineEngine(container: HTMLElement, options: KlineEngineOp
       added.set(cfg.id, cfg);
       const own = spec.pane === 'price' ? { paneId: PRICE_PANE } : {};
       const params = cfg.params.length > 0 ? { calcParams: cfg.params } : {};
-      changeLayout(() =>
+      changeLayout(() => {
         chart.createIndicator(
           spec.source === 'custom'
             ? { name: spec.engineName, id: cfg.id, visible: cfg.visible, extendData: styleOf(cfg), ...params, ...own }
@@ -869,8 +896,10 @@ export function createKlineEngine(container: HTMLElement, options: KlineEngineOp
                 ...own,
               },
           spec.pane === 'price',
-        ),
-      );
+        );
+        const paneId = spec.fixedTicks && paneIdOf(cfg.id);
+        if (spec.fixedTicks && paneId) chart.overrideYAxis({ paneId, gap: FIXED_SCALE_GAP, createTicks: fixedTicks(spec.fixedTicks) });
+      });
     },
 
     updateIndicator(cfg: IndicatorConfig) {

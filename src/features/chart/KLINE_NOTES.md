@@ -140,6 +140,7 @@ The label is the library's axis chip (`candle.priceMark.last.text`), whose width
 
 ## Other things the screen showed
 
+- **A scale that never changes** (`fixedTicks` in the catalogue: Piotroski, Magic Formula) gets `overrideYAxis({ paneId, gap, createTicks })` right after `createIndicator`, once the library has given it a pane. A `gap` of 1 or more is pixels, added to the range before it is scaled to the pane, so it takes a little less room than it says.
 - Library defaults that are not on our palette and had to be restyled: overlay text labels (the Fibonacci levels) are blue boxes (`styles.overlay.text`), indicator lines are black unless `indicator.lines` or the indicator's own `styles.lines` carries a colour, and indicator `precision` is 4 (RSI axis read `64.0000`), so the adapter passes `precision: 2`.
 - An indicator's own `styles.lines` array replaces the chart-level one, so a per-indicator style must carry a colour for every line.
 - Candle outlines are crisp only on whole-pixel bar spaces, so the adapter floors the fitted `setBarSpace`. Limits: 1 to 50 by default; the adapter lowers the minimum to 0.4 so five years of daily bars can fit.

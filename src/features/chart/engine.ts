@@ -1,5 +1,6 @@
 // The one seam between the app and the chart library. Everything outside `kline.ts` talks to this, so the
 // workspace and the toolbar can be tested against a fake and the library could be swapped without touching them.
+import type { StockScoresResponse } from '../../data/contract';
 import type { ChartType, IndicatorConfig, Interval, SavedFormula } from '../../lib/prefs/schema';
 import type { Bar } from './bars';
 
@@ -145,6 +146,11 @@ export interface ChartEngine {
    * for is simply absent: nothing is carried over. It is not part of the bars, so it arriving never refits the chart.
    */
   setNifty(closes: ReadonlyMap<string, number>): void;
+  /**
+   * Fundamental score series (Piotroski F-score and Magic Formula) for the current stock.
+   * Sent beside the bars like the Nifty closes so their arrival never resets zoom or pan.
+   */
+  setScores?(scores: StockScoresResponse | null): void;
   setType(t: ChartType): void;
 
   addIndicator(cfg: IndicatorConfig): void;

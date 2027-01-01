@@ -24,9 +24,16 @@ describe('normaliseLayout', () => {
 
   it('moves a colour the palette used to have to the colour that took its place, so it counts as used', () => {
     const palette = seriesPalette();
-    const saved = (id: string, color: string) => ({ ...RSI, id, kind: 'sma', params: [50], pane: 'price', color });
+    const saved = (id: string, color: string, period: number) => ({ ...RSI, id, kind: 'sma', params: [period], pane: 'price', color });
     const out = normaliseLayout({
-      indicators: [saved('a', '#6E9BD1'), saved('b', '#c97b4e'), saved('c', '#8FC1CF'), saved('d', '#3FB290'), saved('e', '#336699'), saved('f', '#689bd8')],
+      indicators: [
+        saved('a', '#6E9BD1', 10),
+        saved('b', '#c97b4e', 20),
+        saved('c', '#8FC1CF', 30),
+        saved('d', '#3FB290', 50),
+        saved('e', '#336699', 100),
+        saved('f', '#689bd8', 200),
+      ],
     });
     expect(out.indicators.map((i) => i.color)).toEqual([palette[0], palette[1], palette[3], palette[3], '#336699', palette[0]]);
     // The moved colours are used, so the next one handed out is the free slot.
@@ -78,6 +85,21 @@ describe('normaliseLayout', () => {
       ],
     });
     expect(out.indicators).toEqual([RSI, { id: 'sma', kind: 'sma', params: [20], color: null, width: 1, visible: true, pane: 'price' }]);
+  });
+
+  it('collapses exact repeats (same kind and params, or same formula name) to the first while keeping different params', () => {
+    const out = normaliseLayout({
+      indicators: [
+        { id: 'sma_20_a', kind: 'sma', params: [20], color: '#111111', width: 1, visible: true, pane: 'price' },
+        { id: 'sma_20_b', kind: 'sma', params: [20], color: '#222222', width: 2, visible: true, pane: 'price' },
+        { id: 'sma_50', kind: 'sma', params: [50], color: '#333333', width: 1, visible: true, pane: 'price' },
+        { id: 'f1', kind: 'formula:My Signal', params: [], color: '#111111', width: 1, visible: true, pane: 'own', formula: { expr: 'close', style: 'line' } },
+        { id: 'f2', kind: 'formula:my  signal', params: [], color: '#222222', width: 2, visible: true, pane: 'price', formula: { expr: 'open', style: 'histogram' } },
+      ],
+    });
+    expect(out.indicators.map((i) => i.id)).toEqual(['sma_20_a', 'sma_50', 'f1']);
+    expect(out.indicators[0]).toMatchObject({ color: '#111111', params: [20] });
+    expect(out.indicators[2]).toMatchObject({ kind: 'formula:My Signal', formula: { expr: 'close', style: 'line' } });
   });
 });
 

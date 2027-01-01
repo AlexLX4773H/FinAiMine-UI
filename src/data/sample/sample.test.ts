@@ -439,6 +439,58 @@ describe('createSampleSource', () => {
     expect(nav.schemes[0].nav.length).toBeGreaterThan(0);
   });
 
+  it('serves deterministic Piotroski and Magic Formula scores matching stock rows', async () => {
+    const { stocks } = await source.stocks();
+    const relRow = rowOf(stocks, 'RELIANCE');
+    const relScores = await source.stockScores('RELIANCE');
+    expect(relScores.symbol).toBe('RELIANCE');
+    expect(relScores.source).toBe('sample');
+    expect(relScores.piotroski.length).toBeGreaterThanOrEqual(3);
+    const latestPio = [...relScores.piotroski].reverse().find((y) => y.known_from <= ANCHOR);
+    expect(relRow.f_score).toBe(latestPio?.score ?? null);
+    for (const y of relScores.piotroski) {
+      const values = Object.values(y.checks);
+      expect(values).toHaveLength(9);
+      if (values.every((v) => v !== null)) {
+        expect(y.score).toBe(values.filter(Boolean).length);
+      } else {
+        expect(y.score).toBeNull();
+      }
+    }
+    expect(relScores.magic.reason).toBeNull();
+    expect(relScores.magic.points.length).toBeGreaterThan(6);
+    const lastMagic = relScores.magic.points[relScores.magic.points.length - 1];
+    expect(relRow.magic_rank).toBe(lastMagic.rank);
+    expect(relRow.magic_ranked).toBe(lastMagic.ranked);
+    expect(lastMagic.rank).toBeGreaterThanOrEqual(1);
+    expect(lastMagic.rank).toBeLessThanOrEqual(lastMagic.ranked);
+
+    const bankScores = await source.stockScores('HDFCBANK');
+    expect(bankScores.piotroski.every((y) => y.score === null)).toBe(true);
+    expect(bankScores.magic).toEqual({ reason: 'sector', points: [] });
+    expect(rowOf(stocks, 'HDFCBANK').f_score).toBeNull();
+    expect(rowOf(stocks, 'HDFCBANK').magic_rank).toBeNull();
+    expect(rowOf(stocks, 'HDFCBANK').magic_ranked).toBeNull();
+
+    const powerScores = await source.stockScores('NTPC');
+    expect(powerScores.magic).toEqual({ reason: 'sector', points: [] });
+    expect(rowOf(stocks, 'NTPC').magic_rank).toBeNull();
+
+    const noFilingsScores = await source.stockScores(SAMPLE_EDGE.noFilings);
+    expect(noFilingsScores.piotroski).toEqual([]);
+    expect(noFilingsScores.magic).toEqual({ reason: 'no_data', points: [] });
+
+    await expect(source.stockScores('NOPE')).rejects.toBeInstanceOf(NotFoundError);
+
+    const us = createSampleSource(20261209, 'us');
+    const aapl = await us.stockScores('AAPL');
+    expect(aapl.symbol).toBe('AAPL');
+    expect(aapl.piotroski.length).toBeGreaterThanOrEqual(3);
+    expect(aapl.magic.reason).toBeNull();
+    expect((await us.stockScores('JPM')).magic).toEqual({ reason: 'sector', points: [] });
+    expect((await us.stockScores('NEE')).magic).toEqual({ reason: 'sector', points: [] });
+  });
+
   it('expands US sample to 503 stocks only when sessionStorage finaimine:sample-us-stocks is 503', async () => {
     sessionStorage.removeItem('finaimine:sample-us-stocks');
     const baseUs = await createSampleSource(20261209, 'us').stocks();

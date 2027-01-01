@@ -13,18 +13,32 @@ function add(state: ChartLayout, kind: string, color: string | null = series[0])
 }
 
 describe('layoutReducer', () => {
-  it('addIndicator gives the colour it is handed and a unique id', () => {
+  it('addIndicator ignores a kind that is already on the chart', () => {
     const a = add(BASE, 'sma', series[0]);
-    const b = add(a, 'sma', series[1]);
-    const c = add(b, 'rsi', series[2]);
-    const added = c.indicators.slice(BASE.indicators.length);
-    expect(added.map((i) => i.color)).toEqual([series[0], series[1], series[2]]);
-    const ids = c.indicators.map((i) => i.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(added[0]).toEqual({ id: 'sma', kind: 'sma', params: [20], color: series[0], width: 1, visible: true, pane: 'price' });
-    expect(added[2]).toMatchObject({ kind: 'rsi', params: [14], pane: 'own' });
+    expect(a.indicators[2]).toEqual({ id: 'sma', kind: 'sma', params: [20], color: series[0], width: 1, visible: true, pane: 'price' });
+    // Adding a kind that is already there changes nothing (same reference, no undo step).
+    expect(add(a, 'sma', series[1])).toBe(a);
+    const b = add(a, 'rsi', series[2]);
+    expect(b.indicators.slice(BASE.indicators.length)).toHaveLength(2);
+    expect(b.indicators[3]).toMatchObject({ kind: 'rsi', params: [14], pane: 'own', color: series[2] });
     // The default layout is never changed in place.
     expect(BASE.indicators).toHaveLength(2);
+  });
+
+  it('removeKind removes every indicator of that kind and their pane heights in one step', () => {
+    const legacy: ChartLayout = {
+      ...BASE,
+      indicators: [
+        { id: 'sma', kind: 'sma', params: [20], color: series[0], width: 1, visible: true, pane: 'price' },
+        { id: 'sma_2', kind: 'sma', params: [50], color: series[1], width: 1, visible: true, pane: 'price' },
+        { id: 'rsi', kind: 'rsi', params: [14], color: series[2], width: 1, visible: true, pane: 'own' },
+      ],
+      paneHeights: { sma: 100, rsi: 140 },
+    };
+    const next = layoutReducer(legacy, { type: 'removeKind', kind: 'sma' });
+    expect(next.indicators.map((i) => i.id)).toEqual(['rsi']);
+    expect(next.paneHeights).toEqual({ rsi: 140 });
+    expect(layoutReducer(next, { type: 'removeKind', kind: 'sma' })).toBe(next);
   });
 
   it('copies the catalog defaults, so editing one indicator never edits the catalog', () => {
@@ -53,10 +67,13 @@ describe('layoutReducer', () => {
     expect(layoutReducer(gone, { type: 'removeIndicator', id: 'x' })).toBe(gone);
   });
 
-  it('addFormula keeps the whole formula in the layout, in its own pane unless it was told the price one', () => {
+  it('addFormula keeps the whole formula in the layout and replaces a same-named formula in place', () => {
     const formula = { name: 'Gap to average', expr: '(close - sma(close,50)) / atr(14)', plotIn: 'own', color: series[1], width: 2, style: 'histogram' } as const;
-    const a = layoutReducer(BASE, { type: 'addFormula', kind: 'formula:Gap to average', formula });
-    expect(a.indicators[a.indicators.length - 1]).toEqual({
+    const withRsi = add(BASE, 'rsi', series[0]);
+    const a = layoutReducer(withRsi, { type: 'addFormula', kind: 'formula:Gap to average', formula });
+    const withHeights = layoutReducer(a, { type: 'setPaneHeights', heights: { formula: 165 } });
+    const withMacd = add(withHeights, 'macd', series[2]);
+    expect(withMacd.indicators[3]).toEqual({
       id: 'formula',
       kind: 'formula:Gap to average',
       params: [],
@@ -66,10 +83,32 @@ describe('layoutReducer', () => {
       pane: 'own',
       formula: { expr: '(close - sma(close,50)) / atr(14)', style: 'histogram' },
     });
-    const b = layoutReducer(a, { type: 'addFormula', kind: 'formula:Gap to average', formula: { ...formula, plotIn: 'price', style: 'line' } });
-    expect(b.indicators.slice(-2).map((i) => [i.id, i.pane])).toEqual([['formula', 'own'], ['formula_2', 'price']]);
+    // Plotting the same name (ignoring case/extra spaces) replaces it in place: same id, same index, same pane height.
+    const replaced = layoutReducer(withMacd, {
+      type: 'addFormula',
+      kind: 'formula:gap  to average',
+      formula: { ...formula, name: 'gap  to average', expr: 'close - sma(close, 20)', plotIn: 'price', style: 'line', color: series[0], width: 1 },
+    });
+    expect(replaced.indicators).toHaveLength(withMacd.indicators.length);
+    expect(replaced.indicators[3]).toEqual({
+      id: 'formula',
+      kind: 'formula:gap  to average',
+      params: [],
+      color: series[0],
+      width: 1,
+      visible: true,
+      pane: 'price',
+      formula: { expr: 'close - sma(close, 20)', style: 'line' },
+    });
+    expect(replaced.paneHeights).toEqual({ formula: 165 });
+    // Exact same formula again is not a change (no empty undo step).
+    expect(layoutReducer(replaced, {
+      type: 'addFormula',
+      kind: 'formula:gap  to average',
+      formula: { ...formula, name: 'gap  to average', expr: 'close - sma(close, 20)', plotIn: 'price', style: 'line', color: series[0], width: 1 },
+    })).toBe(replaced);
     // It goes like any indicator: removed by id, with its pane's height.
-    expect(layoutReducer(b, { type: 'removeIndicator', id: 'formula_2' }).indicators).toHaveLength(a.indicators.length);
+    expect(layoutReducer(replaced, { type: 'removeIndicator', id: 'formula' }).paneHeights).toEqual({});
   });
 
   it('takes the height of an indicator\u2019s pane away with the indicator, and leaves the others', () => {
@@ -80,15 +119,17 @@ describe('layoutReducer', () => {
   });
 
   it('does not read the design tokens: the colour is the caller\u2019s', () => {
-    expect(add(BASE, 'sma', 'any-colour').indicators[2].color).toBe('any-colour');
-    expect(add(BASE, 'delivery_spikes', null).indicators[2].color).toBeNull();
+    const empty: ChartLayout = { ...BASE, indicators: [] };
+    expect(add(empty, 'sma', 'any-colour').indicators[0].color).toBe('any-colour');
+    expect(add(empty, 'delivery_spikes', null).indicators[0].color).toBeNull();
   });
 
   it('reuses the id of a removed indicator, so undo and redo agree on ids', () => {
     const one = add(BASE, 'sma');
     const none = layoutReducer(one, { type: 'removeIndicator', id: 'sma' });
     expect(add(none, 'sma').indicators[2].id).toBe('sma');
-    expect(add(one, 'sma').indicators[3].id).toBe('sma_2');
+    // Adding a second of the same kind is a no-op.
+    expect(add(one, 'sma')).toBe(one);
   });
 
   it('sets the type, range, interval, compare symbols and pane heights', () => {

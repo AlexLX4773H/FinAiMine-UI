@@ -197,7 +197,7 @@ describe('US wording guard (forbidden words)', () => {
     await screen.findByText(/NYSE \/ Nasdaq/);
     await flushTurns(5);
 
-    const formulaBtn = screen.getByRole('button', { name: /Formula/i });
+    const formulaBtn = screen.getByRole('button', { name: 'Formula' });
     await user.click(formulaBtn);
     await flushTurns(3);
     expect(findForbiddenWords(document.body, document.title)).toEqual([]);

@@ -86,12 +86,37 @@
 }
 
 .count {
-  display: inline-flex;
+  display: grid;
+  flex: none;
   align-items: center;
-  gap: var(--space-1);
   color: var(--silver-dim);
   font-size: var(--t-sm);
   line-height: var(--t-sm-lh);
+}
+
+.countLabel,
+.removeLabel {
+  grid-area: 1 / 1;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.removeLabel {
+  opacity: 0;
+  color: var(--platinum);
+}
+
+.option:hover .countLabel,
+.option[data-active='true'] .countLabel {
+  opacity: 0;
+}
+
+.option:hover .removeLabel,
+.option[data-active='true'] .removeLabel {
+  opacity: 1;
 }
 
 .empty {

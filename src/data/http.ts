@@ -405,6 +405,7 @@ export function createHttpSource(baseUrl: string, fetchFn: typeof fetch = fetch,
       get(`/api/stocks/${id(symbol)}/shareholding${marketQuery([['limit', limit]])}`, true),
     stockFinancialPerformance: (symbol) =>
       get(`/api/stocks/${id(symbol)}/financial-performance${marketQuery()}`, true),
+    stockScores: (symbol) => get(`/api/stocks/${id(symbol)}/scores${marketQuery()}`, true),
     predictionsBoard: async () => {
       const res = await sendRequest(fetchFn, `${root}/api/predictions/board${marketQuery()}`, {
         headers: { Accept: 'application/json', [UI_SESSION_SCOPE_HEADER]: 'ui' },

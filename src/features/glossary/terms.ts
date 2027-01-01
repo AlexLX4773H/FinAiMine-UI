@@ -13,10 +13,13 @@ export const TERM_IDS = [
   'rsi_14',
   'sma',
   'ema',
+  'golden_cross',
   'macd',
   'bollinger_bands',
   'atr_14',
   'volatility_20d',
+  'piotroski',
+  'magic_formula',
   'pe',
   'pb',
   'eps',
@@ -143,6 +146,11 @@ export const TERMS: Record<TermId, Term> = {
     meaning:
       'Exponential moving average: an average of recent closes that counts the latest sessions more, so it reacts faster than an SMA.',
   },
+  golden_cross: {
+    label: 'Golden Cross',
+    meaning:
+      'Two simple moving averages (often 50 and 200 sessions). A golden cross is when the shorter crosses above the longer; a death cross is when it crosses below.',
+  },
   macd: {
     label: 'MACD',
     meaning:
@@ -159,6 +167,16 @@ export const TERMS: Record<TermId, Term> = {
   volatility_20d: {
     label: 'Volatility 20D',
     meaning: 'How much the price has swung over the last 20 sessions, shown as a yearly percent. A higher number means larger swings up and down.',
+  },
+  piotroski: {
+    label: 'Piotroski F-score',
+    meaning:
+      'A 0 to 9 yearly count of accounting checks on profit, cash flow, debt, liquidity, shares and efficiency. Higher means more checks passed.',
+  },
+  magic_formula: {
+    label: 'Magic Formula',
+    meaning:
+      'Ranks companies by earnings yield and return on capital together, excluding financials and utilities. The chart shows the share of ranked stocks beaten (0 to 100).',
   },
   pe: {
     label: 'P/E',

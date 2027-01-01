@@ -33,6 +33,8 @@ export interface Column<Row> {
   cell: (row: Row) => ReactNode;
   /** Makes the column sortable. A null sorts last in both directions. */
   sortValue?: (row: Row) => number | string | null;
+  /** The way its first click sorts, where that isn't the usual one: a rank's best is its lowest. */
+  firstSort?: SortDirection;
   align?: 'left' | 'right';
   /** Sizes the column and caps its cells: longer content is cut with an ellipsis, not wrapped. */
   width?: string;
@@ -175,6 +177,7 @@ function sortRows<Row>(rows: ReadonlyArray<Row>, column: Column<Row> | undefined
 
 /** Figures start with the largest, text starts at A. */
 function firstDirection<Row>(column: Column<Row>, rows: ReadonlyArray<Row>): SortDirection {
+  if (column.firstSort) return column.firstSort;
   for (const row of rows) {
     const v = column.sortValue?.(row);
     if (usable(v)) return typeof v === 'number' ? 'desc' : 'asc';

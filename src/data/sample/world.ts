@@ -5,6 +5,7 @@ import { sessionDates } from './dates';
 import { buildFund } from './funds';
 import { buildNews } from './news';
 import { byText, gaussian, rngFor, walk } from './rng';
+import { buildSampleScoresMap, indiaScoreTargets } from './scores';
 import { buildSeries, buildStock } from './stocks';
 import type { World } from './types';
 import { SAMPLE_FUNDS, SAMPLE_STOCKS } from './universe';
@@ -20,9 +21,14 @@ export function buildWorld(seed: number): World {
 
   const stockDates = allDates.slice(-STOCK_SESSIONS);
   const series = SAMPLE_STOCKS.map((info) => buildSeries(seed, info, stockDates, niftyLog));
+  const scoresBySymbol = buildSampleScoresMap(
+    seed,
+    'in',
+    indiaScoreTargets(SAMPLE_STOCKS.map((info) => info.symbol)),
+  );
   const news = buildNews(seed, series);
   const stocks = series
-    .map((s) => buildStock(seed, s, news, allDates, niftyClose))
+    .map((s) => buildStock(seed, s, news, allDates, niftyClose, scoresBySymbol.get(s.info.symbol)!))
     .sort((a, b) => byText(a.row.symbol, b.row.symbol));
   const funds = SAMPLE_FUNDS.map((f) => buildFund(seed, f, allDates, niftyLog)).sort((a, b) =>
     byText(a.row.name, b.row.name),

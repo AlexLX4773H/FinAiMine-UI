@@ -1,11 +1,12 @@
 // Builds one stock's series, then its row, detail and history from that series.
 
-import type { NewsItem, SentimentDay, StockBar, StockDetail, StockModel, StockRow } from '../contract';
+import type { NewsItem, SentimentDay, StockBar, StockDetail, StockModel, StockRow, StockScoresResponse } from '../contract';
 import { sampleFundamentals } from './companyFinancials';
 import { addDays, addMonths, SAMPLE_AS_OF } from './dates';
 import { addToDay, average, NEWS_DAYS, type DayStat } from './news';
 import { clamp, gaussian, mean, r2, rngFor, round, sum, walk } from './rng';
 import { diff, previousReturn, windowReturn } from './returns';
+import { summariseSampleScores } from './scores';
 import { atr14, ema, rsi14, sma, volatility20 } from './technicals';
 import { SAMPLE_SOURCE, SPARK_LEN, type Series, type StockData, type StockSeries } from './types';
 import { SAMPLE_EDGE, type UniverseStock } from './universe';
@@ -99,6 +100,7 @@ export function buildStock(
   news: NewsItem[],
   niftyDates: string[],
   niftyClose: Series,
+  scores: StockScoresResponse,
 ): StockData {
   const { info, dates } = s;
   const last = dates.length - 1;
@@ -233,6 +235,7 @@ export function buildStock(
     volatility_20d_pct: technicals.volatility_20d_pct,
     pos_52w: pos52w,
     above_sma_200: close !== null && sma200 !== null ? close > sma200 : null,
+    ...summariseSampleScores(scores),
     spark_30: s.close.slice(-SPARK_LEN),
   };
 
@@ -272,6 +275,7 @@ export function buildStock(
     row,
     detail,
     history: { as_of: SAMPLE_AS_OF, source: SAMPLE_SOURCE, symbol: info.symbol, bars },
+    scores,
     lastSessionNews: byDay.get(SAMPLE_AS_OF)?.count ?? 0,
   };
 }

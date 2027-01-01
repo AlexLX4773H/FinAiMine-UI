@@ -115,18 +115,49 @@ describe('the indicator menu', () => {
     expect(lastArg<IndicatorConfig>(engine().addIndicator).kind).toBe('ema');
   });
 
-  it('adds with a click, and again for a second copy with its own id and colour', async () => {
+  it('toggles on click: adds when off the chart, removes when on, and marks aria-checked', async () => {
     mount();
     await userEvent.click(screen.getByRole('button', { name: 'Indicators' }));
-    await userEvent.click(screen.getByRole('option', { name: /^SMA/ }));
-    await userEvent.click(screen.getByRole('option', { name: /^SMA/ }));
-    const added = calls(engine().addIndicator).slice(2).map(([c]) => c as IndicatorConfig);
-    expect(added.map((c) => [c.id, c.color])).toEqual([
-      ['sma', series[0]],
-      ['sma_2', series[1]],
-    ]);
-    expect(screen.getAllByRole('group', { name: /^SMA 20/ })).toHaveLength(2);
-    expect(screen.getByRole('option', { name: /SMA.*2 on chart/ })).toBeInTheDocument();
+    const smaOption = () => screen.getByRole('option', { name: /^SMA/ });
+    expect(smaOption()).toHaveAttribute('aria-checked', 'false');
+    await userEvent.click(smaOption());
+    expect(lastArg<IndicatorConfig>(engine().addIndicator)).toMatchObject({ id: 'sma', kind: 'sma', color: series[0] });
+    expect(smaOption()).toHaveAttribute('aria-checked', 'true');
+    expect(smaOption()).toHaveTextContent('On chart');
+    expect(screen.getByText('Added SMA 20')).toBeInTheDocument();
+
+    // Clicking again removes it in one undo step.
+    await userEvent.click(smaOption());
+    expect(engine().removeIndicator).toHaveBeenCalledWith('sma');
+    expect(screen.queryByRole('group', { name: /^SMA 20/ })).toBeNull();
+    expect(smaOption()).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText('Removed SMA 20')).toBeInTheDocument();
+
+    // One undo puts it back.
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('group', { name: /^SMA 20/ })).toBeInTheDocument();
+  });
+
+  it('shows "2 on chart" for legacy different-parameter copies and removes both on one click (one undo step)', async () => {
+    mount({
+      initial: {
+        indicators: [
+          config({ id: 'sma', kind: 'sma', params: [20], color: series[0] }),
+          config({ id: 'sma_2', kind: 'sma', params: [50], color: series[1] }),
+        ],
+      },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Indicators' }));
+    const opt = screen.getByRole('option', { name: /SMA.*2 on chart/ });
+    expect(opt).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(opt);
+    expect(screen.queryByRole('group', { name: /^SMA / })).toBeNull();
+    expect(engine().removeIndicator).toHaveBeenCalledWith('sma');
+    expect(engine().removeIndicator).toHaveBeenCalledWith('sma_2');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getAllByRole('group', { name: /^SMA / })).toHaveLength(2);
   });
 
   it('says so when nothing matches', async () => {

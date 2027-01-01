@@ -6,7 +6,7 @@ import { Change } from '../../components/Change';
 import { Missing } from '../../components/Missing';
 import { SpikeMark } from '../../components/SpikeMark';
 import type { SentimentDay, StockBar, StockDetail, StockForecast, StockFundamentals, StockModel, StockQuote, StockTechnicals } from '../../data/contract';
-import { useMe } from '../../data/queries';
+import { useMe, useStockScores } from '../../data/queries';
 import { canSeePredictions } from '../../data/session';
 import { dateSeenFrom, fullDate } from '../../lib/format';
 import { useMoney, type MoneyFormatters } from '../../lib/money';
@@ -17,6 +17,7 @@ import { counts, Strip } from '../markets/SentimentPanel';
 import { guessWord } from '../predictions/helpers';
 import styles from './DetailsTab.module.css';
 import { FinancialPerformanceSection } from './FinancialPerformanceSection';
+import { hasNothingToScore, isEtfDetail, isScoresUnavailableError, ScoresSection } from './ScoresSection';
 import { Section } from './Section';
 import { ShareholdingSection } from './ShareholdingSection';
 import { useSections } from './useSections';
@@ -27,7 +28,7 @@ const NOT_ADVICE = 'Not financial advice.';
 const NOT_YET = 'Not in the warehouse yet';
 const NO_SESSION = 'Not in the warehouse for this session';
 
-type SectionId = 'vs_nifty' | 'session' | 'technicals' | 'model' | 'fundamentals' | 'financial_performance' | 'shareholding' | 'sentiment';
+type SectionId = 'vs_nifty' | 'session' | 'technicals' | 'model' | 'fundamentals' | 'scores' | 'financial_performance' | 'shareholding' | 'sentiment';
 
 interface RowProps {
   label: ReactNode;
@@ -447,7 +448,7 @@ interface DetailsTabProps {
   range: VisibleRange | null;
 }
 
-/** The dock's Details: up to eight sections, each folds away, and which are folded is saved. */
+/** The dock's Details: up to nine sections, each folds away, and which are folded is saved. */
 export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
   const country = useCountry();
   const countryPath = useCountryPath();
@@ -455,6 +456,10 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
   const { isOpen, toggle } = useSections<SectionId>();
   const { aiUnavailable, dataUnavailable } = useServiceStatus();
   const askDisabled = aiUnavailable || dataUnavailable;
+  const etf = isEtfDetail(detail);
+  const scoresOpen = isOpen('scores');
+  const scoresQuery = useStockScores(detail.symbol, !etf && scoresOpen);
+  const hideScores = etf || hasNothingToScore(detail, scoresQuery.data) || (scoresQuery.isError && isScoresUnavailableError(scoresQuery.error));
   const section = (id: SectionId, title: string, body: ReactNode) => (
     <Section key={id} title={title} open={isOpen(id)} onToggle={() => toggle(id)}>
       {body}
@@ -489,6 +494,7 @@ export function DetailsTab({ detail, bars, nifty, range }: DetailsTabProps) {
           <ModelBody symbol={detail.symbol} model={detail.model} forecasts={detail.forecasts} />,
         )}
       {section('fundamentals', 'Fundamentals', <FundamentalsBody f={detail.fundamentals} />)}
+      {!hideScores && section('scores', 'Scores', <ScoresSection detail={detail} enabled={!etf && scoresOpen} />)}
       {section('financial_performance', 'Financial performance', <FinancialPerformanceSection symbol={detail.symbol} enabled={isOpen('financial_performance')} />)}
       {section('shareholding', country.ownershipTitle, <ShareholdingSection symbol={detail.symbol} enabled={isOpen('shareholding')} />)}
       {section('sentiment', 'Sentiment · 7 days', <SentimentBody symbol={detail.symbol} days={detail.sentiment_daily} />)}

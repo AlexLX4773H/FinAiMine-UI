@@ -29,8 +29,10 @@ interface PanelProps<T> {
   empty: ReactNode;
   /** The panel's final layout in grey, shown while the overview loads. */
   skeleton: ReactNode;
-  /** A control for the panel's top right (a range switch). Shown only when there is something to draw. */
-  action?: (slice: T) => ReactNode;
+  /** A control for the panel's top right (a range switch). Shown only when there is something to draw unless `keepActionWhenEmpty` is true. */
+  action?: (slice: T, empty: boolean) => ReactNode;
+  /** Keep rendering `action` when `isEmpty` is true (so an index switcher can navigate away from an empty index). */
+  keepActionWhenEmpty?: boolean;
   className?: string;
   /** The id of a note the panel is described by. */
   describedBy?: string;
@@ -239,6 +241,7 @@ export function OverviewPanel<T>({
   empty,
   skeleton,
   action,
+  keepActionWhenEmpty = false,
   className,
   describedBy,
   children,
@@ -256,7 +259,16 @@ export function OverviewPanel<T>({
     }
   }, [data, select, name]);
   const retry = () => void query.refetch();
-  const showAction = selected?.ok && action && !isEmpty?.(selected.value);
+  const renderedAction = useMemo(() => {
+    if (!selected?.ok || !action) return undefined;
+    try {
+      const emptySlice = Boolean(isEmpty?.(selected.value));
+      return !emptySlice || keepActionWhenEmpty ? action(selected.value, emptySlice) : undefined;
+    } catch (error) {
+      reportFailure(name, error);
+      return undefined;
+    }
+  }, [selected, action, isEmpty, keepActionWhenEmpty, name]);
   return (
     <PanelFrame
       name={name}
@@ -265,7 +277,7 @@ export function OverviewPanel<T>({
       tileLabel={tileLabel}
       className={className}
       describedBy={describedBy}
-      action={showAction ? action(selected.value) : undefined}
+      action={renderedAction}
       onRetry={retry}
     >
       <Body

@@ -172,6 +172,7 @@ describe('createHttpSource', () => {
       ['/api/market/overview', (s) => s.overview()],
       ['/api/stocks', (s) => s.stocks()],
       ['/api/stocks/RELIANCE', (s) => s.stock('RELIANCE')],
+      ['/api/stocks/RELIANCE/scores', (s) => s.stockScores('RELIANCE')],
       ['/api/index/nifty50/history?from=2026-01-01&to=2026-02-01', (s) => s.indexHistory({ from: '2026-01-01', to: '2026-02-01' })],
       ['/api/funds', (s) => s.funds()],
       ['/api/funds/120503', (s) => s.fund('120503')],
@@ -183,6 +184,29 @@ describe('createHttpSource', () => {
       await call(createHttpSource(BASE, fetchFn));
       expect(calledUrl(fetchFn)).toBe(`${BASE}${path}`);
     }
+  });
+
+  it('calls stockScores with market=us for US and maps missing-stock 404 vs older-server 404', async () => {
+    const body = {
+      symbol: 'AAPL',
+      source: 'gold_piotroski_scores,gold_magic_formula_ranks',
+      piotroski: [],
+      magic: { reason: 'no_data', points: [] },
+    };
+    const usFn = stub(json(body));
+    await expect(createHttpSource(BASE, usFn, 'us').stockScores('AAPL')).resolves.toEqual(body);
+    expect(calledUrl(usFn)).toBe(`${BASE}/api/stocks/AAPL/scores?market=us`);
+
+    const notTracked = await createHttpSource(BASE, stub(json({ detail: "FinAiMine doesn't track NOPE." }, 404)))
+      .stockScores('NOPE')
+      .catch((e: unknown) => e);
+    expect(notTracked).toBeInstanceOf(NotFoundError);
+
+    const oldServer = await createHttpSource(BASE, stub(json({ detail: 'Not Found' }, 404)))
+      .stockScores('AAPL')
+      .catch((e: unknown) => e);
+    expect(oldServer).toBeInstanceOf(UnavailableError);
+    expect((oldServer as UnavailableError).status).toBe(404);
   });
 
   it('calls tracking search and requests with credentials and exact query/header contract', async () => {

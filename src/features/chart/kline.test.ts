@@ -685,6 +685,33 @@ describe('createKlineEngine range window', () => {
     engine.setRange('2026-02-01');
     expect(library.overrideIndicator).not.toHaveBeenCalled();
   });
+
+  it('hands scores to score indicators via extendData without touching bars or zoom', async () => {
+    const engine = createKlineEngine(document.createElement('div'));
+    engine.setBars(history(30));
+    engine.addIndicator(config({ id: 'piotroski', kind: 'piotroski', params: [], pane: 'own' }));
+    engine.addIndicator(config({ id: 'sma', kind: 'sma', params: [20], pane: 'price' }));
+    library.resetData.mockClear();
+    library.setBarSpace.mockClear();
+    library.overrideIndicator.mockClear();
+    const payload = {
+      symbol: 'ABC',
+      source: 'sample',
+      piotroski: [],
+      magic: { reason: 'no_data' as const, points: [] },
+    };
+    engine.setScores?.(payload);
+    await settled();
+    expect(library.resetData).not.toHaveBeenCalled();
+    expect(library.setBarSpace).not.toHaveBeenCalled();
+    expect(library.overrideIndicator).toHaveBeenCalledTimes(1);
+    const [override] = library.overrideIndicator.mock.calls[0];
+    expect(override).toMatchObject({
+      name: 'FINAI_PIOTROSKI',
+      id: 'piotroski',
+      extendData: { scoresJson: JSON.stringify(payload), scoresVersion: 1 },
+    });
+  });
 });
 
 describe('createKlineEngine visible range', () => {

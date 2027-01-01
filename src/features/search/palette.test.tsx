@@ -70,7 +70,8 @@ function storeWith(watch: WatchItem[], recent: WatchItem[]): PrefsStore {
 }
 
 function Where() {
-  return <output aria-label="Location">{useLocation().pathname}</output>;
+  const { pathname, search } = useLocation();
+  return <output aria-label="Location">{pathname + search}</output>;
 }
 
 interface MountOptions {
@@ -283,6 +284,27 @@ describe('searching and going', () => {
     expect(row).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{Enter}');
     expect(pathname()).toBe('/');
+  });
+
+  it('a non-main Index result opens Markets with ?index=<id>', async () => {
+    source.search.mockResolvedValue({
+      results: [
+        { kind: 'index', id: 'niftybank', name: 'Bank Nifty', last: 52500, ret_1d_pct: 0.96 },
+        { kind: 'index', id: 'sensex', name: 'SENSEX', last: 81500, ret_1d_pct: -0.61 },
+      ],
+    } satisfies SearchResponse);
+    const { user } = await mount({ path: '/news' });
+    await openWithKeys(user);
+    await user.keyboard('bank nifty');
+    const bankRow = await option(/Bank Nifty/);
+    expect(bankRow).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Enter}');
+    expect(pathname()).toBe('/?index=niftybank');
+
+    await openWithKeys(user);
+    await user.keyboard('sensex');
+    await user.click(await option(/SENSEX/));
+    expect(pathname()).toBe('/?index=sensex');
   });
 
   it('lists the pages that match, Assistant among them', async () => {
@@ -656,6 +678,11 @@ describe('watchlist from the palette', () => {
     await openWithKeys(user);
     await user.keyboard('nif');
     await option(/^NIFTY 50Index/);
+    await ctrlEnter(user);
+    expect(saved()).toEqual([]);
+
+    await user.keyboard('{ArrowDown}');
+    expect(await option(/^Bank NiftyIndex/)).toHaveAttribute('aria-selected', 'true');
     await ctrlEnter(user);
     expect(saved()).toEqual([]);
 

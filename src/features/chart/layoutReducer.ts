@@ -10,9 +10,10 @@ import {
   type RangeKey,
   type SavedFormula,
 } from '../../lib/prefs/schema';
+import { normalizeName } from '../formula/editor';
 import { sanitizeCompare } from './compare';
 import { sameDrawings } from './drawings';
-import { catalogEntry, newConfig } from './indicators/catalog';
+import { catalogEntry, formulaName, isFormulaKind, newConfig } from './indicators/catalog';
 
 /** How many steps back the user can go. */
 export const HISTORY_LIMIT = 50;
@@ -30,6 +31,7 @@ export type LayoutAction =
   | { type: 'addFormula'; kind: string; formula: SavedFormula }
   | { type: 'updateIndicator'; id: string; patch: IndicatorPatch }
   | { type: 'removeIndicator'; id: string }
+  | { type: 'removeKind'; kind: string }
   /** The ids of the series compared with the stock (`"nifty50"`, a symbol, or `fund:<code>`), in the order they were added. */
   | { type: 'setCompare'; symbols: string[] }
   /** The heights of the panes a drag changed, by the id of the indicator that owns each. */
@@ -66,6 +68,13 @@ export function sameLayout(a: ChartLayout, b: ChartLayout): boolean {
   return a === b || stable(a) === stable(b);
 }
 
+function matchesKindOrFormula(existingKind: string, targetKind: string): boolean {
+  if (isFormulaKind(existingKind) && isFormulaKind(targetKind)) {
+    return normalizeName(formulaName(existingKind)).toLowerCase() === normalizeName(formulaName(targetKind)).toLowerCase();
+  }
+  return existingKind === targetKind;
+}
+
 /** Returns the very same layout when an action changes nothing, so the history never records an empty step. */
 export function layoutReducer(state: ChartLayout, a: LayoutAction): ChartLayout {
   switch (a.type) {
@@ -78,11 +87,30 @@ export function layoutReducer(state: ChartLayout, a: LayoutAction): ChartLayout 
     case 'addIndicator': {
       const spec = catalogEntry(a.kind);
       if (!spec) return state;
+      if (state.indicators.some((i) => i.kind === a.kind)) return state;
       const id = freeId(a.kind, new Set(state.indicators.map((i) => i.id)));
       return { ...state, indicators: [...state.indicators, newConfig(spec, id, a.color)] };
     }
     case 'addFormula': {
       const { formula } = a;
+      const existingIndex = state.indicators.findIndex((i) => matchesKindOrFormula(i.kind, a.kind));
+      if (existingIndex >= 0) {
+        const current = state.indicators[existingIndex];
+        const next: IndicatorConfig = {
+          ...current,
+          kind: a.kind,
+          params: [],
+          color: formula.color,
+          width: formula.width,
+          visible: true,
+          pane: formula.plotIn,
+          formula: { expr: formula.expr, style: formula.style },
+        };
+        if (stable(current) === stable(next)) return state;
+        const indicators = state.indicators.slice();
+        indicators[existingIndex] = next;
+        return { ...state, indicators };
+      }
       const id = freeId('formula', new Set(state.indicators.map((i) => i.id)));
       const config: IndicatorConfig = {
         id,
@@ -113,6 +141,13 @@ export function layoutReducer(state: ChartLayout, a: LayoutAction): ChartLayout 
       // Its pane goes with it, and so does the height it was given.
       const { [a.id]: _gone, ...paneHeights } = state.paneHeights;
       return { ...state, indicators: state.indicators.filter((i) => i.id !== a.id), paneHeights };
+    }
+    case 'removeKind': {
+      const removed = state.indicators.filter((i) => matchesKindOrFormula(i.kind, a.kind));
+      if (removed.length === 0) return state;
+      const removedIds = new Set(removed.map((i) => i.id));
+      const paneHeights = Object.fromEntries(Object.entries(state.paneHeights).filter(([id]) => !removedIds.has(id)));
+      return { ...state, indicators: state.indicators.filter((i) => !removedIds.has(i.id)), paneHeights };
     }
     case 'setCompare': {
       // At most four, with no repeat: a fifth is refused, so the chart never holds more than it can show.

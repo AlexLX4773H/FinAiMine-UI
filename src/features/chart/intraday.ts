@@ -18,6 +18,8 @@ export const NO_INTRADAY_KINDS: ReadonlySet<string> = new Set([
   'delivery_pct',
   'delivery_spikes',
   'news_sentiment',
+  'piotroski',
+  'magic_formula',
 ]);
 
 export function sessionsForRange(range: RangeKey): IntradaySessions | null {

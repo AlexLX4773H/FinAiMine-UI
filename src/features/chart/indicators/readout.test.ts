@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IndicatorConfig } from '../../../lib/prefs/schema';
 import type { IndicatorReadouts, IndicatorValue } from '../engine';
 import { catalogEntry } from './catalog';
-import { announceIndicators, figureReadouts, indicatorCells, spikeLine, spikeText } from './readout';
+import { announceIndicators, figureReadouts, goldenCrossLine, indicatorCells, magicFormulaLine, piotroskiLine, spikeLine, spikeText } from './readout';
 
 function config(kind: string, params: number[], over: Partial<IndicatorConfig> = {}): IndicatorConfig {
   return { id: kind, kind, params, color: null, width: 1, visible: true, pane: 'own', ...over };
@@ -111,5 +111,58 @@ describe('indicatorCells', () => {
   it('leaves out what the table already has as a column: the delivery % and its spikes', () => {
     const configs = [config('delivery_pct', []), config('delivery_spikes', [], { pane: 'price' })];
     expect(indicatorCells(configs, { delivery_pct: [v('delivery', 'line', 50)], delivery_spikes: [] }, 500)).toEqual([]);
+  });
+
+  it('formats Golden Cross, Piotroski and Magic Formula legends and table cells', () => {
+    const mar2026 = Date.UTC(2026, 2, 31);
+    const nov12 = Date.UTC(2026, 10, 12);
+    expect(goldenCrossLine([v('lastCross', 'extra', 1), v('lastCrossTimestamp', 'extra', nov12)])).toBe('Golden cross 12 Nov 2026');
+    expect(goldenCrossLine([v('lastCross', 'extra', -1), v('lastCrossTimestamp', 'extra', nov12)])).toBe('Death cross 12 Nov 2026');
+    expect(goldenCrossLine([v('lastCross', 'extra', null), v('lastCrossTimestamp', 'extra', null)])).toBeNull();
+
+    expect(piotroskiLine([v('score', 'line', 7), v('periodEnd', 'extra', mar2026)])).toBe('7 of 9 · year to Mar 2026');
+    expect(piotroskiLine([v('score', 'line', null), v('periodEnd', 'extra', null)])).toBeNull();
+
+    expect(
+      magicFormulaLine([
+        v('percentile', 'line', 76.6),
+        v('rank', 'extra', 12),
+        v('ranked', 'extra', 48),
+        v('earningsYield', 'extra', 6.1),
+        v('returnOnCapital', 'extra', 34.0),
+      ]),
+    ).toBe('rank 12 of 48 · earnings yield 6.1% · return on capital 34.0%');
+
+    const cells = indicatorCells(
+      [
+        config('golden_cross', [50, 200], { pane: 'price' }),
+        config('piotroski', []),
+        config('magic_formula', []),
+      ],
+      {
+        golden_cross: [
+          v('fast', 'line', 1234.5),
+          v('slow', 'line', 1200.2),
+          v('cross', 'extra', 1),
+          v('lastCross', 'extra', 1),
+          v('lastCrossTimestamp', 'extra', nov12),
+        ],
+        piotroski: [v('score', 'line', 7), v('periodEnd', 'extra', mar2026)],
+        magic_formula: [
+          v('percentile', 'line', 76.6),
+          v('rank', 'extra', 12),
+          v('ranked', 'extra', 48),
+          v('earningsYield', 'extra', 6.1),
+          v('returnOnCapital', 'extra', 34.0),
+        ],
+      },
+      500,
+    );
+    expect(cells).toEqual([
+      { id: 'golden_cross:fast', label: 'Golden Cross 50, 200 SMA 50', text: '1,234.50' },
+      { id: 'golden_cross:slow', label: 'Golden Cross 50, 200 SMA 200', text: '1,200.20' },
+      { id: 'piotroski:score', label: 'Piotroski F-score', text: '7 of 9' },
+      { id: 'magic_formula:percentile', label: 'Magic Formula', text: '12 of 48' },
+    ]);
   });
 });

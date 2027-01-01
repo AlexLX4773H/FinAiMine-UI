@@ -140,6 +140,7 @@ function createUsSampleSource(seed: number, currentMe: Me): DataSource {
       assertUsAccess();
       return usFinancialPerformance(seed, getUs(), symbol);
     },
+    stockScores: async (symbol) => usStockOf(symbol).scores,
     predictionsBoard: async () => {
       assertUsAccess();
       return usPredictionsBoard(seed, getUs());
@@ -294,6 +295,7 @@ export function createSampleSource(
     stockIntraday: async (symbol, sessions) => buildSampleIntraday(seed, get(), symbol, sessions),
     stockShareholding: async (symbol, limit) => buildSampleShareholding(seed, get(), symbol, limit),
     stockFinancialPerformance: async (symbol) => buildSampleFinancialPerformance(seed, get(), symbol),
+    stockScores: async (symbol) => stockOf(symbol).scores,
     predictionsBoard: async () => buildSampleBoard(seed, get()),
     predictionsLatest: async ({ model, horizon }) => buildSampleLatest(seed, get(), model, horizon),
     predictionsStock: async (symbol, { model, horizon }) => buildSampleStockPredictions(seed, get(), symbol, model, horizon),

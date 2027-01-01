@@ -32,6 +32,7 @@ import type {
   StockIntraday,
   StockModel,
   StockRow,
+  StockScoresResponse,
   TopEstimate,
   UsShareholdingResponse,
 } from '../contract';
@@ -41,6 +42,7 @@ import { addToDay, average, dailyCounts, mostCovered, NEWS_DAYS, type DayStat } 
 import { buildSampleForecasts, SAMPLE_HORIZONS } from './predictions';
 import { diff, previousReturn, returnsMap, windowReturn } from './returns';
 import { byText, clamp, gaussian, median, pick, r2, rngFor, round, sum, walk } from './rng';
+import { buildSampleScoresMap, summariseSampleScores, usScoreTargets } from './scores';
 import { sha1 } from './sha1';
 import { atr14, ema, rsi14, sma, volatility20 } from './technicals';
 import { SAMPLE_SOURCE, SPARK_LEN, type Rand, type Series } from './types';
@@ -158,6 +160,7 @@ export interface UsStockData {
   row: StockRow;
   detail: StockDetail;
   history: { as_of: string; source: string; symbol: string; bars: StockBar[] };
+  scores: StockScoresResponse;
   lastSessionNews: number;
 }
 
@@ -269,6 +272,7 @@ export function buildUsWorld(seed: number, targetCount?: number): UsWorld {
   const stockDates = allDates.slice(-STOCK_SESSIONS);
   const universe = usSampleUniverse(targetCount);
   const series = universe.map((info) => buildUsSeries(seed, info, stockDates, indexLog));
+  const scoresBySymbol = buildSampleScoresMap(seed, 'us', usScoreTargets(universe));
   const news = buildUsNews(seed, series);
 
   const stocks: UsStockData[] = series
@@ -415,6 +419,7 @@ export function buildUsWorld(seed: number, targetCount?: number): UsWorld {
         volatility_20d_pct: info.missingTech ? null : technicals.volatility_20d_pct,
         pos_52w: info.missingTech ? null : pos52w,
         above_sma_200: sma200 !== null ? close > sma200 : null,
+        ...summariseSampleScores(scoresBySymbol.get(info.symbol)),
         spark_30: s.close.slice(-SPARK_LEN),
       };
 
@@ -455,6 +460,7 @@ export function buildUsWorld(seed: number, targetCount?: number): UsWorld {
         row,
         detail,
         history: { as_of: SAMPLE_AS_OF, source: SAMPLE_SOURCE, symbol: info.symbol, bars },
+        scores: scoresBySymbol.get(info.symbol)!,
         lastSessionNews: byDay.get(SAMPLE_AS_OF)?.count ?? 0,
       };
     })
@@ -484,16 +490,19 @@ export function usOverview(world: UsWorld): MarketOverview {
     implied_close: x.model.implied_close,
   });
 
+  const nifty = {
+    close: last.close,
+    change: diff(last.close, bars[bars.length - 2].close),
+    change_pct: previousReturn(closes),
+    date: last.date,
+    bars_1y: bars.filter((b) => b.date >= addMonths(last.date, -12)),
+  };
+
   return {
     as_of: SAMPLE_AS_OF,
     source: SAMPLE_SOURCE,
-    nifty: {
-      close: last.close,
-      change: diff(last.close, bars[bars.length - 2].close),
-      change_pct: previousReturn(closes),
-      date: last.date,
-      bars_1y: bars.filter((b) => b.date >= addMonths(last.date, -12)),
-    },
+    nifty,
+    indexes: [{ id: 'sp500', name: 'S&P 500', ...nifty }],
     breadth: {
       up: rows.filter((r) => (r.ret_1d_pct ?? 0) > 0).length,
       down: rows.filter((r) => (r.ret_1d_pct ?? 0) < 0).length,

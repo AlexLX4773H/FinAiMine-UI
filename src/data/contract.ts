@@ -87,6 +87,12 @@ export interface StockRow {
   /** 0..1, where close sits in the 52-week range. */
   pos_52w: number | null;
   above_sma_200: boolean | null;
+  /** Latest Piotroski F-score (0..9), null when unavailable; absent on older Data servers. */
+  f_score?: number | null;
+  /** Latest Magic Formula rank (1 = best), null when unranked; absent on older Data servers. */
+  magic_rank?: number | null;
+  /** Number of stocks ranked in the latest Magic Formula run; absent on older Data servers. */
+  magic_ranked?: number | null;
   spark_30: Spark;
 }
 
@@ -176,6 +182,11 @@ export interface NiftyOverview {
   bars_1y: IndexBar[];
 }
 
+export interface MarketIndexOverview extends NiftyOverview {
+  id: string;
+  name: string;
+}
+
 export interface Breadth {
   up: number;
   down: number;
@@ -215,7 +226,7 @@ export interface MapTile {
   ret_1d_pct: number | null;
   /** Absent on older Data servers. New servers send all 15 keys; null means history is too short. */
   returns_pct?: Partial<Record<MapRange, number | null>>;
-  /** Ids of indexes this stock belongs to (`nifty50`, `sp500`). Absent on older servers; null while no list has been read. */
+  /** Ids of indexes this stock belongs to (`nifty50`, `niftybank`, `sensex`, `sp500`). Absent on older servers; null while no list has been read. */
   maps?: string[] | null;
 }
 
@@ -253,6 +264,8 @@ export interface OverviewModel {
 
 export interface MarketOverview extends Provenance {
   nifty: NiftyOverview;
+  /** Registry indexes available for the country, in display order. Absent on older Data servers. */
+  indexes?: MarketIndexOverview[];
   breadth: Breadth;
   movers: Movers;
   map: MapTile[];
@@ -399,6 +412,51 @@ export interface FinancialPerformanceResponse {
   scope: 'consolidated' | 'standalone' | null;
   quarters: FinancialPeriod[];
   years: FinancialPeriod[];
+}
+
+// GET /api/stocks/{symbol}/scores
+export type PiotroskiCheckId =
+  | 'profit'
+  | 'cash_flow'
+  | 'roa_up'
+  | 'cash_over_profit'
+  | 'debt_down'
+  | 'liquidity_up'
+  | 'no_new_shares'
+  | 'margin_up'
+  | 'turnover_up';
+
+export type PiotroskiChecks = Record<PiotroskiCheckId, boolean | null>;
+
+export interface PiotroskiYear {
+  period_end: string;
+  known_from: string;
+  known_from_estimated: boolean;
+  /** 0..9, null unless all nine checks are known. */
+  score: number | null;
+  checks: PiotroskiChecks;
+}
+
+export type MagicReason = null | 'sector' | 'no_data';
+
+export interface MagicPoint {
+  date: string;
+  rank: number;
+  ranked: number;
+  earnings_yield_pct: number;
+  return_on_capital_pct: number;
+}
+
+export interface MagicFormulaSeries {
+  reason: MagicReason;
+  points: MagicPoint[];
+}
+
+export interface StockScoresResponse {
+  symbol: string;
+  source: string;
+  piotroski: PiotroskiYear[];
+  magic: MagicFormulaSeries;
 }
 
 export type SentimentDay = DayCounts & { avg: number | null };

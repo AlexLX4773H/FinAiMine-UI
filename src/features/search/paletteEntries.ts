@@ -55,8 +55,13 @@ export const fundRoute = (code: string) => `/funds/${encodeURIComponent(code)}`;
 export function instrumentFromResult(result: SearchResult, country: Country = COUNTRIES.in): Instrument {
   const base = { id: result.id, name: result.name, last: result.last, change: result.ret_1d_pct, known: true };
   switch (result.kind) {
-    case 'index':
-      return { ...base, type: 'index', value: `index:${result.id}`, to: pathFor(country.id, INDEX_ROUTE) };
+    case 'index': {
+      const route =
+        result.id && result.id !== country.indexId
+          ? `${INDEX_ROUTE}?index=${encodeURIComponent(result.id)}`
+          : INDEX_ROUTE;
+      return { ...base, type: 'index', value: `index:${result.id}`, to: pathFor(country.id, route) };
+    }
     case 'stock':
       return { ...base, type: 'stock', value: `stock:${result.id}`, to: pathFor(country.id, stockRoute(result.id)) };
     case 'fund':

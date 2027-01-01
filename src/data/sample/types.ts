@@ -1,6 +1,6 @@
 // Shared shapes of the sample world, so the modules that build it don't import each other.
 
-import type { FundDetail, FundNav, FundRow, IndexBar, NewsItem, StockDetail, StockHistory, StockRow } from '../contract';
+import type { FundDetail, FundNav, FundRow, IndexBar, NewsItem, StockDetail, StockHistory, StockRow, StockScoresResponse } from '../contract';
 import type { UniverseStock } from './universe';
 
 export const SAMPLE_SOURCE = 'sample';
@@ -28,6 +28,7 @@ export interface StockData {
   row: StockRow;
   detail: StockDetail;
   history: StockHistory;
+  scores: StockScoresResponse;
   lastSessionNews: number;
 }
 
