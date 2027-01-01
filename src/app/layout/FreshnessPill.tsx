@@ -10,7 +10,7 @@ import { useServiceStatus } from '../services/serviceStatus';
 import styles from './FreshnessPill.module.css';
 import { Tip } from './Tip';
 
-export type Freshness = 'fresh' | 'stale' | 'loading' | 'unknown';
+type Freshness = 'fresh' | 'stale' | 'loading' | 'unknown';
 
 const CHECK_EVERY_MS = 60_000;
 

@@ -10,7 +10,7 @@ import type { DataSource } from './types';
 
 export type { DataSource } from './types';
 
-export const DEV_USER: Me = { username: 'dev', account_id: 'dev-account', role: 'admin', predictions: true, workspace_url: null };
+const DEV_USER: Me = { username: 'dev', account_id: 'dev-account', role: 'admin', predictions: true, workspace_url: null };
 
 function sampleMe(): Me {
   const role = sampleRole();
@@ -22,7 +22,7 @@ function sampleMe(): Me {
 const DEV_ACCOUNT_DISABLED = 'Account changes are disabled in dev mode.';
 
 /** In dev auth mode there is no sign-in or real account backend, whichever source serves the data. */
-export function withDevAuth(source: DataSource): DataSource {
+function withDevAuth(source: DataSource): DataSource {
   return {
     ...source,
     me: async () => (SAMPLE_BUILD ? sampleMe() : DEV_USER),

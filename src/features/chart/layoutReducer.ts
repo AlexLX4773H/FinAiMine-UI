@@ -19,7 +19,7 @@ import { catalogEntry, formulaName, isFormulaKind, newConfig } from './indicator
 export const HISTORY_LIMIT = 50;
 
 /** What an indicator's settings can change. Its kind and pane are what it is. */
-export type IndicatorPatch = Partial<Pick<IndicatorConfig, 'params' | 'color' | 'width' | 'visible'>>;
+type IndicatorPatch = Partial<Pick<IndicatorConfig, 'params' | 'color' | 'width' | 'visible'>>;
 
 export type LayoutAction =
   | { type: 'setType'; value: ChartType }

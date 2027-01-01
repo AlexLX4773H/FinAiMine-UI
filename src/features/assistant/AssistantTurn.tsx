@@ -66,7 +66,7 @@ export function turnFromRun(run: RunState): TurnView {
   };
 }
 
-export function turnFromMessage(message: ChatMessage): TurnView {
+function turnFromMessage(message: ChatMessage): TurnView {
   const phase: RunState['phase'] =
     message.status === 'complete' ? 'done' : message.status === 'stopped' ? 'stopped' : 'failed';
   return {

@@ -21,7 +21,7 @@ export type ChartType = 'candles' | 'line' | 'area';
 export type Interval = 'D' | 'W' | 'M';
 
 /** What a formula on the chart is, so a layout holds it whole: the saved ones and the ones applied once. */
-export interface FormulaPlot {
+interface FormulaPlot {
   expr: string;
   style: 'line' | 'histogram';
 }
@@ -113,16 +113,16 @@ export interface UsPrefsState {
 }
 
 /** Drawing overlays are KLineChart's own objects; the chart module owns their shape. */
-export interface DrawingsState {
+interface DrawingsState {
   overlays: unknown[];
 }
 
-export const US_PREFIX = 'us:';
+const US_PREFIX = 'us:';
 
 export type FixedKey = 'watchlist' | 'layouts' | 'formulas' | 'prefs';
 export type UsFixedKey = 'us:watchlist' | 'us:layouts' | 'us:prefs';
 export type DrawingsKey = `drawings:${string}`;
-export type UsDrawingsKey = `us:drawings:${string}`;
+type UsDrawingsKey = `us:drawings:${string}`;
 export type AnyDrawingsKey = DrawingsKey | UsDrawingsKey;
 export type CountryPrefKey = 'watchlist' | 'layouts' | 'prefs' | DrawingsKey;
 export type StateKey = FixedKey | UsFixedKey | AnyDrawingsKey;

@@ -1,6 +1,6 @@
 import { FormulaError } from './errors';
 
-export type TokenType = 'number' | 'ident' | 'op' | 'eof';
+type TokenType = 'number' | 'ident' | 'op' | 'eof';
 
 export interface Token {
   type: TokenType;

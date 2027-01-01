@@ -1,9 +1,9 @@
 import { useMoney } from '../../lib/money';
 import styles from './StackedBar.module.css';
 
-export type Segment = 'up' | 'down' | 'neutral';
+type Segment = 'up' | 'down' | 'neutral';
 
-export interface BarSegment {
+interface BarSegment {
   key: string;
   tone: Segment;
   count: number;

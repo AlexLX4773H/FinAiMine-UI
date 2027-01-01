@@ -21,7 +21,7 @@ export interface FinaiFields {
   news_count: number | null;
 }
 
-export type FinaiRow = KLineData & FinaiFields;
+type FinaiRow = KLineData & FinaiFields;
 
 /** How an indicator is painted. The adapter builds it from the saved settings and the design tokens. */
 export interface FinaiStyle {
@@ -497,7 +497,7 @@ function style(indicator: { extendData: unknown }): FinaiStyle {
 }
 
 /** The level the "vs Nifty" line is rebased to, and where its reference line is drawn. */
-export const REBASE_LEVEL = 100;
+const REBASE_LEVEL = 100;
 
 function lineStyle(colour: (s: FinaiStyle) => string, size?: (s: FinaiStyle) => number) {
   return ({ indicator }: { indicator: { extendData: unknown } }) => {

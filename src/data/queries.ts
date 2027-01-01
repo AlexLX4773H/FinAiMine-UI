@@ -38,12 +38,12 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
   return failureCount < MAX_RETRIES;
 }
 
-export function retryDelay(failureCount: number, error: unknown): number {
+function retryDelay(failureCount: number, error: unknown): number {
   if (error instanceof DataLoadingError) return error.retryAfterMs;
   return Math.min(1000 * 2 ** failureCount, 30_000);
 }
 
-export const queryDefaults = {
+const queryDefaults = {
   queries: { staleTime: STALE_TIME_MS, retry: shouldRetry, retryDelay },
 };
 

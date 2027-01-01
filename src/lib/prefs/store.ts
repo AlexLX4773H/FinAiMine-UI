@@ -19,7 +19,7 @@ import {
   type StateValue,
 } from './schema';
 
-export interface PutOptions {
+interface PutOptions {
   /** The put must outlive the page (a flush as the tab closes). Only the server store has a request to keep alive, and only when the body is small enough for the browser to allow it. */
   keepalive?: boolean;
 }

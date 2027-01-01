@@ -1,6 +1,6 @@
 import type { ReadOutcome } from './types';
 
-export const MAX_FILE_MB = 10;
+const MAX_FILE_MB = 10;
 export const ACCEPTED = '.csv,.xlsx,.xls,.xlsm,.pdf,.txt,.tsv,.html,.htm';
 const EXTENSION = /\.(csv|xlsx|xls|xlsm|pdf|txt|tsv|html?)$/i;
 const TIMEOUT_MS = 45_000;

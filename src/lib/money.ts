@@ -44,7 +44,7 @@ export function usd(v: number | null | undefined, dp = 2): string {
   return `${s.negative ? MINUS : ''}$${s.text}`;
 }
 
-export function usdSigned(v: number | null | undefined, dp = 2): string {
+function usdSigned(v: number | null | undefined, dp = 2): string {
   if (isMissing(v)) return MISSING;
   const s = showUs(v, dp);
   const sign = s.negative ? MINUS : s.nonZero ? '+' : '';
@@ -84,7 +84,7 @@ function scaleUs(abs: number, units: typeof US_UNITS): { text: string; suffix: '
 
 const US_MONEY_UNITS = US_UNITS.slice(0, 3); // T, B, M
 
-export function usdBig(v: number | null | undefined): string {
+function usdBig(v: number | null | undefined): string {
   if (isMissing(v)) return MISSING;
   const abs = Math.abs(v);
   // Check plain rounding rollover into $1.00M.
@@ -97,7 +97,7 @@ export function usdBig(v: number | null | undefined): string {
   return `${v < 0 && nonZero ? MINUS : ''}$${scaled.text}${scaled.suffix}`;
 }
 
-export function usShares(v: number | null | undefined): string {
+function usShares(v: number | null | undefined): string {
   if (isMissing(v)) return MISSING;
   const abs = Math.abs(v);
   // Check plain rounding rollover into 1.00K.

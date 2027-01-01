@@ -1,7 +1,7 @@
 // Shared checks that keep personal identifiers out of portfolio names and matching requests.
 
-export const MAX_PORTFOLIO_NAME = 60;
-export const ALL_PORTFOLIOS_NAME = 'all portfolios';
+const MAX_PORTFOLIO_NAME = 60;
+const ALL_PORTFOLIOS_NAME = 'all portfolios';
 export const ACCOUNT_ID_MESSAGE = 'Leave account numbers, PAN and e-mail addresses out of the name.';
 export const EMPTY_NAME_MESSAGE = 'Give this portfolio a name.';
 export const LONG_NAME_MESSAGE = 'Use 60 characters or fewer.';

@@ -7,7 +7,7 @@ export const toMs = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number);
   return Date.UTC(y, m - 1, d);
 };
-export const toIso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const toIso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export const addDays = (iso: string, n: number) => toIso(toMs(iso) + n * DAY_MS);
 
 /** Calendar months, clamping the day to the target month's length (31 Mar minus 1 month is 28 Feb). */

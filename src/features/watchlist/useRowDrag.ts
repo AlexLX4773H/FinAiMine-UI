@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
 
 /** Our own type, so a drag of selected text or a link never looks like a row being moved. */
-export const DRAG_TYPE = 'application/x-finaimine-watch';
+const DRAG_TYPE = 'application/x-finaimine-watch';
 
 /**
  * Reorder by native drag and drop. `keys` are the draggable rows in order; the row above them (the pinned Nifty 50)

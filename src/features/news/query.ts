@@ -12,8 +12,8 @@ export interface NewsView {
   mine: boolean;
 }
 
-export const PAGE_SIZE = 30;
-export const SENTIMENTS: readonly SentimentLabel[] = ['bullish', 'bearish', 'neutral'];
+const PAGE_SIZE = 30;
+const SENTIMENTS: readonly SentimentLabel[] = ['bullish', 'bearish', 'neutral'];
 
 const MAX_SYMBOLS = 50;
 const MAX_SOURCE_LENGTH = 80;
@@ -32,7 +32,7 @@ function safeParams(search: string): URLSearchParams {
 }
 
 /** Upper-cases and keeps what could be a stock key, once each, in order. */
-export function cleanSymbols(raw: readonly string[]): string[] {
+function cleanSymbols(raw: readonly string[]): string[] {
   const out: string[] = [];
   for (const entry of raw) {
     const symbol = entry.trim().toUpperCase();

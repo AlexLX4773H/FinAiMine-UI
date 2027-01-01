@@ -22,15 +22,15 @@ import { alignToBars, firstVisibleIndex, pctChange, referenceIndex } from './com
 import { ticksClearOfLastPrice } from './kline.axisTicks';
 import { toIso } from './kline.dates';
 
-export const COMPARE_INDICATOR = 'FINAI_COMPARE';
-export const COMPARE_ID = 'finai_compare';
-export const COMPARE_AXIS = 'finai_percentage';
+const COMPARE_INDICATOR = 'FINAI_COMPARE';
+const COMPARE_ID = 'finai_compare';
+const COMPARE_AXIS = 'finai_percentage';
 const PRICE_PANE = 'candle_pane';
 const LINE_WIDTH = 2;
 const DASH: readonly number[] = [6, 4];
 
 /** What the adapter needs of a bar: `Row` in `kline.ts` is one. */
-export interface CompareRow {
+interface CompareRow {
   timestamp: number;
   /** Held at the last real close for a bar with none. This is what the library bases its percent axis on. */
   close: number;
@@ -39,20 +39,20 @@ export interface CompareRow {
 }
 
 /** One compared line as the library keeps it. Closes are by bar timestamp: a plain object, since the library clones a `Map` empty. */
-export interface CompareLine {
+interface CompareLine {
   color: string;
   dashed: boolean;
   closes: Record<number, number | null>;
 }
 
 /** The indicator's `extendData`. The library merges a new one into the old key by key, so what is gone is sent as `null`. */
-export interface CompareExtend {
+interface CompareExtend {
   version: number;
   lines: Record<string, CompareLine | null>;
 }
 
 /** Where the view is, as the axis and the lines both need it. */
-export interface CompareFrame {
+interface CompareFrame {
   /** The first bar on screen: the 0% of the axis. */
   first: number;
   /** The library's range, which includes a bar or two off either edge. */
@@ -65,7 +65,7 @@ export interface CompareFrame {
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** The one definition of the base. Both the axis and the lines call it, so they cannot read different bars. */
-export function compareFrame(chart: Chart): CompareFrame | null {
+function compareFrame(chart: Chart): CompareFrame | null {
   const { from, to } = chart.getVisibleRange();
   const list = chart.getDataList() ?? [];
   if (list.length === 0 || to <= from) return null;

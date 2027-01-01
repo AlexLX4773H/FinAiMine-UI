@@ -11,7 +11,7 @@ const PLOT_HEIGHT = 112;
 const LABEL_RESERVE = 18;
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
-export function formatCroreNumber(rupees: number | null): string {
+function formatCroreNumber(rupees: number | null): string {
   if (rupees === null || !Number.isFinite(rupees)) return '—';
   const cr = rupees / CRORE;
   const dp = Math.abs(cr) >= 100 || cr === 0 ? 0 : 1;

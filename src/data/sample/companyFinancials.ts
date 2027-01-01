@@ -138,7 +138,7 @@ const LOSS_MAKING_YEARS_CR: readonly [number, number][] = [
   [23480, -2940],
 ];
 
-export function isBankSymbol(symbol: string): boolean {
+function isBankSymbol(symbol: string): boolean {
   return BANK_SYMBOLS.has(symbol.toUpperCase());
 }
 

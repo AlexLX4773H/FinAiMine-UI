@@ -112,7 +112,7 @@ export function normaliseLayout(raw: unknown, fallback: ChartLayout = BUILT_IN):
  * away: it is always an area at a daily bar size, never an intraday range (1D/2D), and the only indicators it can hold are
  * formulas (a fund has no delivery, volume or sentiment, and its toolbar has no indicator menu).
  */
-export function normaliseFundLayout(raw: unknown): ChartLayout {
+function normaliseFundLayout(raw: unknown): ChartLayout {
   const whole = normaliseLayout(raw, FUND_LAYOUT);
   const range = whole.range === '1D' || whole.range === '2D' ? FUND_LAYOUT.range : whole.range;
   return { ...whole, range, type: 'area', interval: 'D', indicators: whole.indicators.filter((i) => isFormulaKind(i.kind)) };

@@ -9,7 +9,7 @@ export function round(x: number, dp: number): number {
 }
 export const r2 = (x: number) => round(x, 2);
 
-export function mulberry32(seed: number): Rand {
+function mulberry32(seed: number): Rand {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) | 0;

@@ -7,7 +7,7 @@
 import { pct } from '../../lib/format';
 import type { MapRange } from '../../lib/prefs/schema';
 
-export type Pole = 'up' | 'down';
+type Pole = 'up' | 'down';
 type LabelInk = 'bg' | 'platinum';
 
 export type StepThresholds = readonly [number, number, number, number];

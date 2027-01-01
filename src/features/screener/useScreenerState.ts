@@ -5,7 +5,7 @@ import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { parseScreenerQuery, toScreenerQuery, type FilterId, type ScreenerSort, type ScreenerState } from './filters';
 
 /** How long typing must pause before the search is written to the URL. */
-export const SEARCH_DEBOUNCE_MS = 200;
+const SEARCH_DEBOUNCE_MS = 200;
 
 export interface ScreenerControls {
   /** What the URL says. This is the screener's state: nothing about the view is held anywhere else. */

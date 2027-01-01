@@ -10,7 +10,7 @@ import type { ChatContext } from '../../data/contract';
 export const PENDING_DRAFT_KEY = 'finaimine:pending-chat-draft';
 export const PENDING_DRAFT_OWNER_KEY = 'finaimine:pending-chat-draft-owner';
 /** The owner's permanent id: a new account may carry an old name. */
-export const PENDING_DRAFT_ACCOUNT_KEY = 'finaimine:pending-chat-draft-account';
+const PENDING_DRAFT_ACCOUNT_KEY = 'finaimine:pending-chat-draft-account';
 
 export interface PendingChatDraft {
   sessionId: string | null;

@@ -98,7 +98,7 @@ export const RANGE_FALLBACK_MS = 1500;
 const NO_COLUMNS: TableColumn[] = [];
 
 /** What the chart is of. A fund's NAV is area only, with ranges, Compare and Layout, and its figures have 4 decimals. */
-export type ChartKind = 'stock' | 'fund';
+type ChartKind = 'stock' | 'fund';
 
 interface ChartWorkspaceProps {
   /** A stock's symbol, or a fund's code. */

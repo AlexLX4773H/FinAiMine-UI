@@ -4,7 +4,7 @@ import { weekdayDate } from '../../lib/format';
 import type { RangeKey } from '../../lib/prefs/schema';
 import type { Bar } from './bars';
 
-export const MIN_POLL_MS = 30_000;
+const MIN_POLL_MS = 30_000;
 export const ERROR_RETRY_MS = 60_000;
 export const INTRADAY_NO_DATA_REASON = 'No intraday prices yet';
 export const INTRADAY_OLD_SERVER_REASON = "Intraday prices aren't available on this server";
@@ -98,7 +98,7 @@ export function formatIstDateTimeFromMs(ms: number, timeZone = DEFAULT_TIME_ZONE
   return `${f.weekday.format(new Date(ms))}, ${formatClock(ms, timeZone)}`;
 }
 
-export function formatIstClockIso(iso: string | null | undefined, timeZone = DEFAULT_TIME_ZONE): string | null {
+function formatIstClockIso(iso: string | null | undefined, timeZone = DEFAULT_TIME_ZONE): string | null {
   if (!iso) return null;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;

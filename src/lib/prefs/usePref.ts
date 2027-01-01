@@ -80,7 +80,7 @@ export function usePrefSave(key: StateKey): () => Promise<boolean> {
 export type CountryPrefValue<K extends CountryPrefKey> = K extends 'prefs' ? UsPrefsState : StateValue<K>;
 
 /** Returns `us:<key>` on the US screen and `<key>` on the India screen. */
-export function useCountryPrefKey<K extends CountryPrefKey>(key: K): K | `us:${K}` {
+function useCountryPrefKey<K extends CountryPrefKey>(key: K): K | `us:${K}` {
   const country = useCountry();
   return keyForCountry(country.id, key);
 }

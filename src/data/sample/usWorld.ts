@@ -155,7 +155,7 @@ interface UsStockSeries {
   retByDate: Map<string, number>;
 }
 
-export interface UsStockData {
+interface UsStockData {
   info: UsUniverseStock;
   row: StockRow;
   detail: StockDetail;

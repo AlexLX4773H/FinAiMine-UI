@@ -26,7 +26,7 @@ const NO_F_SCORE = 'No Piotroski F-score available for this stock';
 const NO_MAGIC_RANK = 'Not ranked by the Magic Formula';
 
 /** What the column chooser calls each column. The star and the symbol are not a choice, so they are not here. */
-export const CHOOSABLE_LABELS: Partial<Record<ScreenerColumnId, string>> = {
+const CHOOSABLE_LABELS: Partial<Record<ScreenerColumnId, string>> = {
   name: 'Name',
   close: 'Close',
   ret_1d_pct: '1D',
@@ -47,7 +47,7 @@ export const CHOOSABLE_LABELS: Partial<Record<ScreenerColumnId, string>> = {
   spark_30: '30 sessions',
 };
 
-export const CHOOSABLE_IDS: readonly ScreenerColumnId[] = SCREENER_COLUMN_IDS.filter((id) => id in CHOOSABLE_LABELS);
+const CHOOSABLE_IDS: readonly ScreenerColumnId[] = SCREENER_COLUMN_IDS.filter((id) => id in CHOOSABLE_LABELS);
 
 /** Label for a choosable column in the given country. */
 export function choosableLabel(id: ScreenerColumnId, country: Country = COUNTRIES.in): string {

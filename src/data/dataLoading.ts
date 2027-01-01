@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { CountryId } from '../app/country/country';
 import { DataLoadingError } from './errors';
 
-export const DATA_LOADING_MAX_MS = 3 * 60 * 1000;
+const DATA_LOADING_MAX_MS = 3 * 60 * 1000;
 
 export interface DataLoadingTracker {
   shouldRetry(error: DataLoadingError, now?: number): boolean;

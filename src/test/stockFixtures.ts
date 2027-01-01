@@ -1,7 +1,7 @@
 // A stock detail with every figure present, for the tests of the stock page. Tests override what they care about.
 import type { StockDetail, StockModel, StockQuote } from '../data/contract';
 
-export const QUOTE: StockQuote = {
+const QUOTE: StockQuote = {
   date: '2026-12-09',
   close: 2941.1,
   change: 36.05,

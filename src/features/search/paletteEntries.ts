@@ -44,13 +44,13 @@ export interface AskEntry {
 export type Entry = Instrument | PageEntry | AskEntry;
 
 /** Never more than one: the words are the question, so there is no list to rank. */
-export const ASK_VALUE = 'ask:assistant';
+const ASK_VALUE = 'ask:assistant';
 
 /** The Nifty 50 has no page of its own: it lives on Markets. */
-export const INDEX_ROUTE = MARKETS.to;
+const INDEX_ROUTE = MARKETS.to;
 
-export const stockRoute = (symbol: string) => `/stocks/${encodeURIComponent(symbol)}`;
-export const fundRoute = (code: string) => `/funds/${encodeURIComponent(code)}`;
+const stockRoute = (symbol: string) => `/stocks/${encodeURIComponent(symbol)}`;
+const fundRoute = (code: string) => `/funds/${encodeURIComponent(code)}`;
 
 export function instrumentFromResult(result: SearchResult, country: Country = COUNTRIES.in): Instrument {
   const base = { id: result.id, name: result.name, last: result.last, change: result.ret_1d_pct, known: true };
