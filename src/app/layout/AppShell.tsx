@@ -21,7 +21,7 @@ import { PANEL_WIDTH_LIMITS, resolvePanelWidths, withPanelWidth, type PanelSide 
 import { ResizeHandle } from './ResizeHandle';
 import { SampleRibbon } from './SampleRibbon';
 import { SaveNotice } from './SaveNotice';
-import { ServiceBanner } from './ServiceBanner';
+import { AppServiceBanner } from './ServiceBanner';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
@@ -147,7 +147,7 @@ export function AppShell() {
         </a>
         <div className={styles.head}>
           <TopBar />
-          <ServiceBanner />
+          <AppServiceBanner />
           <SampleRibbon />
           <SaveNotice />
           <DataLoadingNotice />
