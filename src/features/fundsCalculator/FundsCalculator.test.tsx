@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FundsCalculator from '../../pages/FundsCalculator';
 import { renderApp, setWidth } from '../../test/harness';
@@ -40,6 +40,21 @@ beforeEach(() => {
   source.calculatorSearch.mockReset().mockImplementation((q: string, limit?: number) => sample.calculatorSearch(q, limit));
   source.calculatorNav.mockReset().mockImplementation((input) => sample.calculatorNav(input));
 });
+
+/** Opens the page, picks the Direct plan of the test fund, and types a custom period. */
+async function openWithCustomPeriod(user: UserEvent, start: string, end: string) {
+  await renderApp(<FundsCalculator />, { path: '/funds/calculator' });
+  const search = screen.getByRole('combobox', { name: 'Fund' });
+  await user.type(search, 'Test Equity');
+  await user.click(await screen.findByRole('option', { name: /Direct/i }));
+  await user.click(screen.getByRole('radio', { name: 'Custom' }));
+  const startInput = screen.getByLabelText('Start date');
+  const endInput = screen.getByLabelText('End date');
+  await user.clear(startInput);
+  await user.type(startInput, start);
+  await user.clear(endInput);
+  await user.type(endInput, end);
+}
 
 describe('FundsCalculator page', () => {
   it('switches to Expected return and shows hand-worked SIP and lump-sum values', async () => {
@@ -164,18 +179,7 @@ describe('FundsCalculator page', () => {
       ],
     });
 
-    await renderApp(<FundsCalculator />, { path: '/funds/calculator' });
-    const search = screen.getByRole('combobox', { name: 'Fund' });
-    await user.type(search, 'Test Equity');
-    await user.click(await screen.findByRole('option', { name: /Direct/i }));
-
-    await user.click(screen.getByRole('radio', { name: 'Custom' }));
-    const startInput = screen.getByLabelText('Start date');
-    const endInput = screen.getByLabelText('End date');
-    await user.clear(startInput);
-    await user.type(startInput, '2024-01-01');
-    await user.clear(endInput);
-    await user.type(endInput, '2024-04-01');
+    await openWithCustomPeriod(user, '2024-01-01', '2024-04-01');
 
     const comp = await screen.findByRole('region', { name: 'Direct vs Regular comparison' });
     expect(within(comp).getByText('Same schedule · 1 Feb 2024 to 1 Mar 2024')).toBeInTheDocument();
@@ -225,17 +229,7 @@ describe('FundsCalculator page', () => {
       ],
     });
 
-    await renderApp(<FundsCalculator />, { path: '/funds/calculator' });
-    const search = screen.getByRole('combobox', { name: 'Fund' });
-    await user.type(search, 'Test Equity');
-    await user.click(await screen.findByRole('option', { name: /Direct/i }));
-    await user.click(screen.getByRole('radio', { name: 'Custom' }));
-    const startInput = screen.getByLabelText('Start date');
-    const endInput = screen.getByLabelText('End date');
-    await user.clear(startInput);
-    await user.type(startInput, '2024-01-01');
-    await user.clear(endInput);
-    await user.type(endInput, '2024-03-01');
+    await openWithCustomPeriod(user, '2024-01-01', '2024-03-01');
 
     const comp = await screen.findByRole('region', { name: 'Direct vs Regular comparison' });
     expect(within(comp).queryByRole('table')).toBeNull();
@@ -277,17 +271,7 @@ describe('FundsCalculator page', () => {
       ],
     });
 
-    await renderApp(<FundsCalculator />, { path: '/funds/calculator' });
-    const search = screen.getByRole('combobox', { name: 'Fund' });
-    await user.type(search, 'Test Equity');
-    await user.click(await screen.findByRole('option', { name: /Direct/i }));
-    await user.click(screen.getByRole('radio', { name: 'Custom' }));
-    const startInput = screen.getByLabelText('Start date');
-    const endInput = screen.getByLabelText('End date');
-    await user.clear(startInput);
-    await user.type(startInput, '2024-01-01');
-    await user.clear(endInput);
-    await user.type(endInput, '2024-03-01');
+    await openWithCustomPeriod(user, '2024-01-01', '2024-03-01');
 
     const comp = await screen.findByRole('region', { name: 'Direct vs Regular comparison' });
     expect(within(comp).queryByRole('table')).toBeNull();
@@ -317,17 +301,7 @@ describe('FundsCalculator page', () => {
       ],
     });
 
-    await renderApp(<FundsCalculator />, { path: '/funds/calculator' });
-    const search = screen.getByRole('combobox', { name: 'Fund' });
-    await user.type(search, 'Test Equity');
-    await user.click(await screen.findByRole('option', { name: /Direct/i }));
-    await user.click(screen.getByRole('radio', { name: 'Custom' }));
-    const startInput = screen.getByLabelText('Start date');
-    const endInput = screen.getByLabelText('End date');
-    await user.clear(startInput);
-    await user.type(startInput, '2024-01-01');
-    await user.clear(endInput);
-    await user.type(endInput, '2024-03-01');
+    await openWithCustomPeriod(user, '2024-01-01', '2024-03-01');
 
     const gapPanel = await screen.findByRole('region', { name: 'NAV gap' });
     expect(gapPanel).toHaveTextContent(/20 Jan 2024/);

@@ -1,6 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { watchErrors } from './support';
+import { expectNoBlockingViolations, WCAG_TAGS, watchErrors } from './support';
 
 test('predictions page renders leaderboard, latest guesses, stock history and no blocking a11y issues', async ({ page }) => {
   const errors = watchErrors(page);
@@ -55,14 +54,7 @@ test('predictions page renders leaderboard, latest guesses, stock history and no
     await page.screenshot({ path: `${process.env.SHOT_DIR}/predictions-history-1440.png` });
   }
 
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  expect(
-    violations
-      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-      .map((v) => ({ id: v.id, targets: v.nodes.slice(0, 5).map((n) => n.target.join(' ')) })),
-  ).toEqual([]);
+  await expectNoBlockingViolations(page, '/predictions (stock history open)', { tags: WCAG_TAGS });
 
   await history.getByRole('button', { name: 'Close' }).click();
   await expect(history).toBeHidden();
@@ -134,14 +126,7 @@ test('predictions cards minimise persistently, have no overflow at 320px and 144
       .toBeLessThanOrEqual(0);
   }
 
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  expect(
-    violations
-      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-      .map((v) => ({ id: v.id, targets: v.nodes.slice(0, 5).map((n) => n.target.join(' ')) })),
-  ).toEqual([]);
+  await expectNoBlockingViolations(page, '/predictions (phone)', { tags: WCAG_TAGS });
 
   // Minimise every section card, reload, and verify all stay minimised.
   await page.getByRole('button', { name: 'Minimise Real guesses' }).click();

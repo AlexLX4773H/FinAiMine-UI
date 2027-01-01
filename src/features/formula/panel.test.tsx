@@ -3,38 +3,22 @@ import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../styles/tokens.css';
-import { lastArg, makeFake, sessions, type Fake } from '../../test/chartFakes';
+import { lastArg, sessions, setupChartFakes } from '../../test/chartFakes';
 import { Harness } from '../../test/harness';
 import { createMemoryStore, type MemoryStore } from '../../test/memoryStore';
 import { DEFAULTS, type ChartLayout, type IndicatorConfig, type SavedFormula } from '../../lib/prefs/schema';
 import { ChartWorkspace } from '../chart/ChartWorkspace';
-import type { ChartEngine } from '../chart/engine';
 import { chartColors } from '../chart/theme';
 
 const HISTORY = sessions('2025-06-02', 400);
 const series = chartColors().series;
 const EXAMPLE = '(close - sma(close,50)) / atr(14)';
 
-let fakes: Fake[];
+const { fakes, factory } = setupChartFakes();
 let store: MemoryStore;
-const factory = vi.fn((_element: HTMLElement): ChartEngine => {
-  const fake = makeFake();
-  fakes.push(fake);
-  return fake.engine;
-});
 
 beforeEach(() => {
-  fakes = [];
   store = createMemoryStore();
-  factory.mockClear();
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 afterEach(() => vi.unstubAllGlobals());

@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UnavailableError } from '../../data/errors';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
-import type { PrefsStore } from '../../lib/prefs/store';
 import { renderApp, setWidth } from '../../test/harness';
+import { emptyStore } from '../../test/memoryStore';
 import { urlOf } from '../../test/urlOf';
 import { TopBar } from './TopBar';
 
@@ -21,11 +21,6 @@ const env = vi.hoisted(() => ({
   dataMode: 'api' as 'api' | 'sample',
 }));
 vi.mock('../../env', () => ({ env }));
-
-const emptyStore: PrefsStore = {
-  get: async () => ({ value: null, version: 0 }),
-  put: async (_key, _value, version) => version + 1,
-};
 
 const ME = { username: 'alex', role: 'admin', predictions: true };
 const prefs = (c: PrefsController) => c.snapshot('prefs').value;

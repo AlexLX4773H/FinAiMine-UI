@@ -1,7 +1,6 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { utils, write } from 'xlsx';
-import { READY, watchErrors } from './support';
+import { expectNoBlockingViolations, READY, WCAG_TAGS, watchErrors } from './support';
 
 // These read real files through the real worker: a unit test calls the reader directly, so only here is the worker's own build exercised.
 
@@ -21,10 +20,8 @@ async function pickCsv(page: Page) {
   await expect(page.getByText('3 holdings found in the file.')).toBeVisible();
 }
 
-async function expectNoBlockingViolations(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
-  expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target.join(' ')) }))).toEqual([]);
-}
+const scanDialog = (page: Page) =>
+  expectNoBlockingViolations(page, 'upload dialog', { tags: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'], within: '[role="dialog"]' });
 
 test('a broker file is read, checked, requires a name, and is saved as a new portfolio', async ({ page }) => {
   const errors = watchErrors(page);
@@ -32,11 +29,11 @@ test('a broker file is read, checked, requires a name, and is saved as a new por
   await expect(READY['/portfolio'](page)).toBeVisible();
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
   await expect(page.getByLabel('Portfolio name')).toHaveValue('');
-  await expectNoBlockingViolations(page);
+  await scanDialog(page);
   await pickCsv(page);
   await expect(page.getByText("1 row can't be used")).toBeVisible();
   await expect(page.getByText(/Test_Person_1234567890/)).toHaveCount(0);
-  await expectNoBlockingViolations(page);
+  await scanDialog(page);
 
   await page.getByRole('button', { name: 'Save 2 holdings' }).click();
   await expect(page.getByRole('alert')).toContainText('Give this portfolio a name.');
@@ -216,18 +213,7 @@ test('maps switch timeframes cleanly without horizontal overflow', async ({ page
   await firstTile.hover();
   await expect(page.getByRole('tooltip').first()).toBeVisible();
 
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  // Same rule as a11y.spec.ts: unlabelled desktop treemap tiles are exempt under WCAG 2.5.8 (essential layout).
-  const counted = violations
-    .map((v) => (v.id === 'target-size' ? { ...v, nodes: v.nodes.filter((n) => !n.html.includes('data-label="none"')) } : v))
-    .filter((v) => v.nodes.length > 0);
-  expect(
-    counted
-      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-      .map((v) => ({ id: v.id, targets: v.nodes.slice(0, 5).map((n) => n.target.join(' ')) })),
-  ).toEqual([]);
+  await expectNoBlockingViolations(page, '/portfolio (holdings map)', { tags: WCAG_TAGS });
 
   await modeGroup.getByRole('radio', { name: 'Price change' }).click();
   await expect(holdingsMap.getByRole('heading', { level: 2 })).toContainText('colour = 1-year change');

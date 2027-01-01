@@ -3,6 +3,12 @@ import { ConflictError } from '../data/errors';
 import { createPrefsController, type PrefsController } from '../lib/prefs/controller';
 import type { PrefsStore } from '../lib/prefs/store';
 
+/** A store with nothing saved, which takes every save. */
+export const emptyStore: PrefsStore = {
+  get: async () => ({ value: null, version: 0 }),
+  put: async (_key, _value, version) => version + 1,
+};
+
 export interface MemoryStore {
   controller: PrefsController;
   /** Every put, in order. */

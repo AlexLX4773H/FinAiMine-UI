@@ -1,30 +1,7 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-import { ASK, READY, askAndWait } from './support';
+import { expect, test } from '@playwright/test';
+import { ASK, READY, askAndWait, expectNoBlockingViolations } from './support';
 
 const PATHS = ['/', '/portfolio', '/stocks', '/stocks/RELIANCE', '/stocks/XYZ', '/funds', '/funds/900101', '/news', '/tracking', '/assistant', '/watchlist', '/nope'];
-
-// The one place the 24px target size (WCAG 2.5.8) is not met on purpose: a tile of the Nifty map or the holdings map too small to carry a label (data-label="none"), 19 to 25px on a
-// wide screen. It relies on 2.5.8's "essential" exception: the tile's area is the stock's market cap (the holding's value), so its size is the information. (The "equivalent" exception
-// does not apply: the Stocks list and the search give every stock a full-size link, but not on the same page.) On a phone such tiles are merged into one Others tile
-// instead, so none is left. Only target-size nodes that are such a tile are set aside, found in the results and not excluded from the scan: a labelled tile, or
-// any other undersized target, still fails, and every other rule still runs on the tiles.
-const UNLABELLED_MAP_TILE = 'data-label="none"';
-
-/** Scans the page as it is and fails on a serious or critical finding; the others are reported. */
-async function expectNoBlockingViolations(page: Page, label: string) {
-  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();
-  const counted = violations
-    .map((v) => (v.id === 'target-size' ? { ...v, nodes: v.nodes.filter((n) => !n.html.includes(UNLABELLED_MAP_TILE)) } : v))
-    .filter((v) => v.nodes.length > 0);
-  const blocking = counted.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(
-    blocking.map((v) => ({ id: v.id, impact: v.impact, targets: v.nodes.slice(0, 5).map((n) => n.target.join(' ')) })),
-  ).toEqual([]);
-  // The moderate and minor ones are reported, not hidden, but they do not fail the run.
-  const rest = counted.filter((v) => v.impact !== 'serious' && v.impact !== 'critical');
-  if (rest.length > 0) console.log(`${label}: ${rest.map((v) => `${v.id} (${v.impact}) ${v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(' ; ')}`).join(', ')}`);
-}
 
 for (const path of PATHS) {
   test(`${path} has no serious or critical accessibility violations`, async ({ page }) => {

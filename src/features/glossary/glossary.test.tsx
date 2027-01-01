@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrefsController, type PrefsController } from '../../lib/prefs/controller';
-import type { PrefsStore } from '../../lib/prefs/store';
 import { PrefsContext } from '../../lib/prefs/usePref';
+import { emptyStore } from '../../test/memoryStore';
 import { Explain } from './Explain';
 import { TERMS, type TermId } from './terms';
 
@@ -42,11 +42,6 @@ const EXPECTED_TERMS = [
   'baseline',
   'direction_accuracy',
 ] as const satisfies readonly TermId[];
-
-const emptyStore: PrefsStore = {
-  get: async () => ({ value: null, version: 0 }),
-  put: async (_key, _value, version) => version + 1,
-};
 
 let controller: PrefsController | null = null;
 

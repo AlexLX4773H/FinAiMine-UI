@@ -1,5 +1,5 @@
 // A fake chart engine and a few bars, shared by the tests of the workspace around the chart.
-import { vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
 import type { Bar } from '../features/chart/bars';
 import type {
   ChartEngine,
@@ -151,4 +151,30 @@ export function makeFake(): Fake {
     }),
   };
   return { engine, crosshair, range, readouts, panes, compare, resize, drawingChange, tool, selection, note, drawings, alive };
+}
+
+/**
+ * For a test file that renders the workspace: `factory` makes a fake engine for each chart, and `fakes` holds the ones
+ * of the running test. Also gives the page the ResizeObserver jsdom lacks; the file unstubs its globals after each test.
+ */
+export function setupChartFakes() {
+  const fakes: Fake[] = [];
+  const factory = vi.fn((_element: HTMLElement): ChartEngine => {
+    const fake = makeFake();
+    fakes.push(fake);
+    return fake.engine;
+  });
+  beforeEach(() => {
+    fakes.length = 0;
+    factory.mockClear();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  });
+  return { fakes, factory };
 }
