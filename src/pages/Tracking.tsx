@@ -173,7 +173,7 @@ export default function Tracking() {
           {announcement}
         </p>
 
-        {dataUnavailable ? (
+        {dataUnavailable && searchQuery.data === undefined ? (
           <EmptyState>Tracking search is unavailable while Data is unreachable.</EmptyState>
         ) : activeQuery === '' ? (
           <p className={styles.hint}>Enter a symbol or company name to search available instruments.</p>
@@ -259,7 +259,7 @@ export default function Tracking() {
           </button>
         </div>
 
-        {dataUnavailable ? (
+        {dataUnavailable && requestsQuery.data === undefined ? (
           <EmptyState>Tracking requests are unavailable while Data is unreachable.</EmptyState>
         ) : requestsQuery.isError ? (
           <PanelError error={requestsQuery.error} onRetry={() => void requestsQuery.refetch()} />

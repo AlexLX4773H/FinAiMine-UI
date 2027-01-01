@@ -25,6 +25,7 @@ const HEALTH_TIMEOUT_MS = 5_000;
 const OFFLINE_POLL_MS = 10_000;
 const ONLINE_POLL_MS = 60_000;
 const RECHECK_COOLDOWN_MS = 2_000;
+const CONFIRM_DELAY_MS = 2_000;
 
 const DATA_QUERY_KEYS = new Set([
   'me',
@@ -95,6 +96,22 @@ export async function probeServiceHealth(url: string, fetchFn: typeof fetch = fe
   }
 }
 
+/**
+ * One lost request is not an outage, so a service not already known to be down gets a second check
+ * before it is called unreachable. One that is down needs only a single good check to come back.
+ */
+async function confirmServiceHealth(
+  url: string,
+  fetchFn: typeof fetch,
+  alreadyDown: boolean,
+  confirmDelayMs: number,
+): Promise<boolean> {
+  if (await probeServiceHealth(url, fetchFn)) return true;
+  if (alreadyDown) return false;
+  await new Promise((resolve) => setTimeout(resolve, confirmDelayMs));
+  return probeServiceHealth(url, fetchFn);
+}
+
 export interface ServiceStatusProviderProps {
   children: ReactNode;
   enabled?: boolean;
@@ -103,6 +120,8 @@ export interface ServiceStatusProviderProps {
   fetchFn?: typeof fetch;
   pollOfflineMs?: number;
   pollOnlineMs?: number;
+  /** Wait between a first failed check and the one that confirms it. */
+  confirmDelayMs?: number;
 }
 
 export function ServiceStatusProvider({
@@ -113,6 +132,7 @@ export function ServiceStatusProvider({
   fetchFn = fetch,
   pollOfflineMs = OFFLINE_POLL_MS,
   pollOnlineMs = ONLINE_POLL_MS,
+  confirmDelayMs = CONFIRM_DELAY_MS,
 }: ServiceStatusProviderProps) {
   const queryClient = useQueryClient();
   const [dataHealth, setDataHealth] = useState<ServiceHealth>(() => (enabled ? 'checking' : 'reachable'));
@@ -164,7 +184,8 @@ export function ServiceStatusProvider({
       dataInFlightRef.current = true;
       if (mountedRef.current) setCheckingData(true);
       try {
-        const ok = await probeServiceHealth(dataHealthUrl, fetchFn);
+        const alreadyDown = dataHealthRef.current === 'unreachable';
+        const ok = await confirmServiceHealth(dataHealthUrl, fetchFn, alreadyDown, confirmDelayMs);
         if (!mountedRef.current) return;
         const wasUnavailable = dataHealthRef.current === 'unreachable' || meUnavailableRef.current;
         const next: ServiceHealth = ok ? 'reachable' : 'unreachable';
@@ -178,7 +199,7 @@ export function ServiceStatusProvider({
         if (mountedRef.current) setCheckingData(false);
       }
     },
-    [enabled, dataHealthUrl, fetchFn, invalidateDataQueries],
+    [enabled, dataHealthUrl, fetchFn, confirmDelayMs, invalidateDataQueries],
   );
 
   const runAiProbe = useCallback(
@@ -191,7 +212,8 @@ export function ServiceStatusProvider({
       aiInFlightRef.current = true;
       if (mountedRef.current) setCheckingAi(true);
       try {
-        const ok = await probeServiceHealth(aiHealthUrl, fetchFn);
+        const alreadyDown = aiHealthRef.current === 'unreachable';
+        const ok = await confirmServiceHealth(aiHealthUrl, fetchFn, alreadyDown, confirmDelayMs);
         if (!mountedRef.current) return;
         const wasUnavailable = aiHealthRef.current === 'unreachable';
         const next: ServiceHealth = ok ? 'reachable' : 'unreachable';
@@ -205,7 +227,7 @@ export function ServiceStatusProvider({
         if (mountedRef.current) setCheckingAi(false);
       }
     },
-    [enabled, aiHealthUrl, fetchFn, invalidateAiQueries],
+    [enabled, aiHealthUrl, fetchFn, confirmDelayMs, invalidateAiQueries],
   );
 
   const recheckData = useCallback(() => {

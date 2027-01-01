@@ -1,9 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TrackingCandidate, TrackingRequest } from '../data/contract';
 import { ActionError, UnavailableError } from '../data/errors';
-import { renderApp } from '../test/harness';
+import { createTestClient, Harness, renderApp, type HarnessOptions } from '../test/harness';
 import Tracking from './Tracking';
 
 const source = vi.hoisted(() => ({
@@ -177,6 +177,27 @@ describe('Tracking page', () => {
     expect(screen.getByText('Tracking requests are unavailable while Data is unreachable.')).toBeInTheDocument();
     expect(source.trackingRequests).not.toHaveBeenCalled();
     expect(source.trackingSearch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the requests and results already loaded when Data drops', async () => {
+    const user = userEvent.setup();
+    source.trackingSearch.mockResolvedValue([CANDIDATES[0]]);
+    const client = createTestClient();
+    const app = (services: HarnessOptions['services']) => (
+      <Harness path="/tracking" client={client} services={services}>
+        <Tracking />
+      </Harness>
+    );
+    const view = render(app({}));
+    await user.type(screen.getByLabelText('Search by symbol or company name'), 'TATA');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByRole('button', { name: 'Request' });
+    const tables = screen.getAllByRole('table').length;
+
+    view.rerender(app({ data: 'unreachable', dataUnavailable: true }));
+    expect(screen.getAllByRole('table')).toHaveLength(tables);
+    expect(screen.getByRole('button', { name: 'Request' })).toBeDisabled();
+    expect(screen.queryByText(/unavailable while Data is unreachable/)).toBeNull();
   });
 
   it('shows panel error when requests fetch fails', async () => {
